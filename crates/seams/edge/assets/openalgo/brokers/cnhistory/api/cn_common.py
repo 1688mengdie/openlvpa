@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 import sqlite3
 import threading
@@ -9,9 +10,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-import requests
-
-from utils.constants import VALID_EXCHANGES
+from utils.httpx_client import get_httpx_client
 
 FUT_EXCHANGES = {"SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"}
 STOCK_EXCHANGES = {"SH", "SZ", "BJ"}
@@ -32,6 +31,7 @@ FUT_PRODUCT_EXCHANGE = {
     "IF": "CFFEX", "IH": "CFFEX", "IC": "CFFEX", "IM": "CFFEX",
     "T": "CFFEX", "TF": "CFFEX", "TS": "CFFEX", "TL": "CFFEX",
     "LC": "GFEX", "SI": "GFEX", "PS": "GFEX",
+    "SC": "INE", "LU": "INE", "NR": "INE", "BC": "INE", "EC": "INE",
 }
 
 INDICES = [
@@ -68,32 +68,9 @@ SINA_FUT_TYPE = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60}
 
 TZ_SH = ZoneInfo("Asia/Shanghai")
 COLUMNS = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
+logger = logging.getLogger(__name__)
 DB_PATH = Path(__file__).resolve().parents[3] / "db" / "cnhistory_klines.db"
 _WRITE_LOCK = threading.Lock()
-
-
-def _ensure_exchanges():
-    for ex in ("SH", "SZ", "BJ", "SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"):
-        if ex not in VALID_EXCHANGES:
-            VALID_EXCHANGES.append(ex)
-
-
-_ensure_exchanges()
-
-
-def register_public_keys(brokers=("cnhistory", "cnquotes")):
-    try:
-        from database.broker_keys_db import get_broker_keys, save_broker_keys
-
-        for b in brokers:
-            stored = get_broker_keys(b)
-            if stored is None or not stored.api_key:
-                save_broker_keys(b, {"api_key": "public", "api_secret": "public"}, redirect_url="")
-    except Exception:
-        pass
-
-
-register_public_keys()
 
 
 def _db_conn():
@@ -233,7 +210,7 @@ def _fetch_em_klines(symbol, exchange, interval, start_ts, end_date_str):
         params["lmt"] = 1000000
     else:
         params.update({"beg": 0, "end": 20500101, "lmt": 10000})
-    r = requests.get(
+    r = get_httpx_client().get(
         "https://push2his.eastmoney.com/api/qt/stock/kline/get",
         params=params, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"}, timeout=15,
     )
@@ -254,7 +231,7 @@ def _fetch_tx_day(symbol, exchange, interval, start_ts, end_date_str):
     rows = {}
     cursor_end = end_date_str
     for _ in range(12):
-        r = requests.get(
+        r = get_httpx_client().get(
             "https://ifzq.gtimg.cn/appstock/app/fqkline/get",
             params={"param": f"{code},{period},{beg},{cursor_end},640,qfq"},
             headers={"Referer": "https://qt.gtimg.cn/"}, timeout=12,
@@ -281,8 +258,11 @@ def _fetch_tx_day(symbol, exchange, interval, start_ts, end_date_str):
 
 def _fetch_tx_min(symbol, exchange, interval):
     code = tx_code(symbol, exchange)
-    m_period = {"1m": "m1", "5m": "m5", "15m": "m15", "30m": "m30", "1h": "m60"}.get(interval, "m5")
-    r = requests.get(
+    periods = {"1m": "m1", "5m": "m5", "15m": "m15", "30m": "m30", "1h": "m60"}
+    if interval not in periods:
+        raise ValueError(f"Unsupported Tencent minute interval: {interval}")
+    m_period = periods[interval]
+    r = get_httpx_client().get(
         "https://ifzq.gtimg.cn/appstock/app/kline/mkline",
         params={"param": f"{code},{m_period},,320"},
         headers={"Referer": "https://qt.gtimg.cn/"}, timeout=12,
@@ -306,7 +286,7 @@ def _fetch_sina_fut(symbol, interval, start_ts):
         if not ftype:
             return []
         url = f"https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_dev=/InnerFuturesNewService.getFewMinLine?symbol={sym}&type={ftype}"
-        r = requests.get(url, headers=headers, timeout=15)
+        r = get_httpx_client().get(url, headers=headers, timeout=15)
         r.raise_for_status()
         m = re.search(r"=\((.*)\);?\s*$", r.text, re.S)
         arr = json.loads(m.group(1)) if m else None
@@ -317,7 +297,7 @@ def _fetch_sina_fut(symbol, interval, start_ts):
     end_param = ""
     for _ in range(8):
         url = f"https://stock2.finance.sina.com.cn/futures/api/jsonp.php/var%20_dev=/InnerFuturesNewService.getDailyKLine?symbol={sym}{end_param}"
-        r = requests.get(url, headers=headers, timeout=15)
+        r = get_httpx_client().get(url, headers=headers, timeout=15)
         r.raise_for_status()
         m = re.search(r"=\((.*)\);?\s*$", r.text, re.S)
         arr = json.loads(m.group(1)) if m else None
@@ -345,6 +325,10 @@ def _fetch_sina_fut(symbol, interval, start_ts):
     return [(int(r.ts), float(r.open), float(r.high), float(r.low), float(r.close), float(r.volume), float(r.oi)) for r in grouped.itertuples()]
 
 
+def periods_cn():
+    return ("1m", "5m", "15m", "30m", "1h")
+
+
 def fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts):
     exchange = exchange.upper()
     if interval in ("D", "W", "M"):
@@ -352,22 +336,32 @@ def fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts):
         if exchange in FUT_EXCHANGES:
             return _fetch_sina_fut(symbol, interval, start_ts)
         rows = []
+        em_err = None
         try:
             rows = _fetch_em_klines(symbol, exchange, interval, start_ts, end_str)
-        except Exception:
-            rows = []
+        except Exception as exc:
+            em_err = exc
         if not rows:
             rows = _fetch_tx_day(symbol, exchange, interval, start_ts, end_str)
+            if not rows and em_err is not None:
+                raise em_err
         return rows
     if exchange in FUT_EXCHANGES:
+        if interval not in SINA_FUT_TYPE:
+            raise ValueError(f"Unsupported Sina futures minute interval: {interval}")
         return _fetch_sina_fut(symbol, interval, start_ts)
+    if interval not in EM_KLT and interval not in periods_cn():
+        raise ValueError(f"Unsupported stock minute interval: {interval}")
     rows = []
+    em_err = None
     try:
         rows = _fetch_em_klines(symbol, exchange, interval, start_ts, "")
-    except Exception:
-        rows = []
+    except Exception as exc:
+        em_err = exc
     if not rows:
         rows = _fetch_tx_min(symbol, exchange, interval)
+        if not rows and em_err is not None:
+            raise em_err
     return rows
 
 
@@ -399,15 +393,12 @@ def get_cached_history(symbol, exchange, interval, start_date, end_date):
         rows = [tuple(r) for r in base_df.itertuples(index=False, name=None)] if not base_df.empty else []
         agg = [r for r in _aggregate(rows, bucket) if start_ts <= r[0] <= end_ts]
         return pd.DataFrame(agg, columns=COLUMNS)
-    if interval not in ("1m", "5m", "15m", "30m", "1h", "D", "W", "M"):
-        return pd.DataFrame(columns=COLUMNS)
+    if interval not in TIMEFRAME_MAP:
+        raise ValueError(f"Unsupported cnhistory interval: {interval}")
     with _WRITE_LOCK:
         with _db_conn() as conn:
             if not _is_covered(conn, symbol, exchange, interval, start_ts, end_ts):
-                try:
-                    fetched = fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts)
-                except Exception:
-                    fetched = None
+                fetched = fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts)
                 if fetched:
                     rows_in = sorted({r[0]: r for r in fetched}.values(), key=lambda r: r[0])
                     conn.executemany(
@@ -441,7 +432,7 @@ def fetch_snapshots(pairs):
     for i in range(0, len(stock_pairs), 50):
         batch = stock_pairs[i:i + 50]
         codes = [tx_code(s, e) for s, e in batch]
-        r = requests.get("https://qt.gtimg.cn/q=" + ",".join(codes), headers=headers, timeout=10)
+        r = get_httpx_client().get("https://qt.gtimg.cn/q=" + ",".join(codes), headers=headers, timeout=10)
         r.raise_for_status()
         for line in r.content.decode("gbk", errors="replace").splitlines():
             if '="' not in line:
@@ -452,17 +443,15 @@ def fetch_snapshots(pairs):
             f = body.split("~")
             if len(f) < 35 or not f[3]:
                 continue
-            bids = [{"price": _float(f[9 + 2 * k]), "quantity": int(_float(f[10 + 2 * k]) * 100), "orders": 0} for k in range(5)]
-            asks = [{"price": _float(f[19 + 2 * k]), "quantity": int(_float(f[20 + 2 * k]) * 100), "orders": 0} for k in range(5)]
+            bids = [{"price": _float(f[9 + 2 * k]), "quantity": int(_float(f[10 + 2 * k]) * 100), } for k in range(5)]
+            asks = [{"price": _float(f[19 + 2 * k]), "quantity": int(_float(f[20 + 2 * k]) * 100), } for k in range(5)]
             item = {
                 "open": _float(f[5]), "high": _float(f[33]), "low": _float(f[34]),
                 "ltp": _float(f[3]), "prev_close": _float(f[4]), "volume": int(_float(f[6]) * 100),
                 "oi": 0, "bid": bids[0]["price"], "ask": asks[0]["price"],
-                "bid_qty": bids[0]["quantity"], "ask_qty": asks[0]["quantity"],
                 "bids": bids, "asks": asks,
                 "upper_circuit": _float(f[47]) if len(f) > 48 else 0,
                 "lower_circuit": _float(f[48]) if len(f) > 48 else 0,
-                "last_trade_quantity": int(_float(f[6]) * 100),
             }
             raw_code = f[2]
             for s, e in batch:
@@ -472,7 +461,7 @@ def fetch_snapshots(pairs):
     if fut_pairs:
         headers_s = {"Referer": "https://finance.sina.com.cn", "User-Agent": "Mozilla/5.0"}
         codes = ["nf_" + str(s).strip().upper() for s, _ in fut_pairs]
-        r = requests.get("https://hq.sinajs.cn/list=" + ",".join(codes), headers=headers_s, timeout=10)
+        r = get_httpx_client().get("https://hq.sinajs.cn/list=" + ",".join(codes), headers=headers_s, timeout=10)
         r.raise_for_status()
         lines = r.content.decode("gbk", errors="replace").splitlines()
         by_sym = {}
@@ -492,10 +481,10 @@ def fetch_snapshots(pairs):
             else:
                 op, hi, lo, ltp, prev, bid, ask, oi, vol = f[2], f[3], f[4], f[8], f[5], f[6], f[7], f[13], f[14]
                 b0, a0 = 28, 36
-            bids = [{"price": _float(f[b0 + 2 * k]), "quantity": int(_float(f[b0 + 2 * k + 1])), "orders": 0} for k in range(4)]
-            asks = [{"price": _float(f[a0 + 2 * k]), "quantity": int(_float(f[a0 + 2 * k + 1])), "orders": 0} for k in range(4)]
-            bids.append({"price": 0, "quantity": 0, "orders": 0})
-            asks.append({"price": 0, "quantity": 0, "orders": 0})
+            bids = [{"price": _float(f[b0 + 2 * k]), "quantity": int(_float(f[b0 + 2 * k + 1])), } for k in range(4)]
+            asks = [{"price": _float(f[a0 + 2 * k]), "quantity": int(_float(f[a0 + 2 * k + 1])), } for k in range(4)]
+            bids.append({"price": 0, "quantity": 0, })
+            asks.append({"price": 0, "quantity": 0, })
             op_v, hi_v, lo_v, ltp_v, prev_v = _float(op), _float(hi), _float(lo), _float(ltp), _float(prev)
             prev_v = prev_v or _float(f[10]) or op_v
             ltp_v = ltp_v or prev_v
@@ -508,7 +497,6 @@ def fetch_snapshots(pairs):
                 "open": op_v, "high": hi_v, "low": lo_v,
                 "ltp": ltp_v, "prev_close": prev_v, "volume": int(_float(vol)),
                 "oi": int(_float(oi)), "bid": bid_v, "ask": ask_v,
-                "bid_qty": bids[0]["quantity"], "ask_qty": asks[0]["quantity"],
                 "bids": bids, "asks": asks, "upper_circuit": 0, "lower_circuit": 0,
                 "last_trade_quantity": 0,
             }
@@ -532,8 +520,8 @@ def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), day
                 ).all()
             finally:
                 sess.close()
-            seen = {('600519', 'SH'), ('600000', 'SH')}
-            picks = [('600519', 'SH'), ('600000', 'SH')]
+            seen = set()
+            picks = []
             for target_ex, quota in (('SH', 68), ('SZ', 70)):
                 cnt = 0
                 for c, e, n in sorted(stocks, key=lambda r: (r[0], r[1])):
@@ -546,8 +534,8 @@ def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), day
                     if cnt >= quota:
                         break
             pool += picks
-        except Exception:
-            pool += [('600519', 'SH'), ('600000', 'SH')]
+        except Exception as exc:
+            logger.warning("Failed to load stock pool from SymToken: %s", exc)
         pool += [(f"{str(prod).upper()}0", ex) for prod, ex in FUT_PRODUCT_EXCHANGE.items()]
         pool = list(dict.fromkeys(pool))[:260]
     else:
@@ -565,15 +553,20 @@ def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), day
         sym, ex, iv = item
         start_s, end_s = windows[iv]
         df = pd.DataFrame()
+        last_err = None
         for attempt in range(3):
             try:
                 df = get_cached_history(sym, ex, iv, start_s, end_s)
-            except Exception:
-                df = pd.DataFrame()
-            if not df.empty:
+                last_err = None
+            except Exception as exc:
+                last_err = exc
+                logger.warning("preload %s.%s %s attempt %d failed: %s", sym, ex, iv, attempt + 1, exc)
+            if not df.empty or last_err is None:
                 break
             if attempt < 2:
                 time.sleep(0.5)
+        if last_err is not None:
+            raise last_err
         if df.empty:
             return iv, 0, None, None
         return iv, len(df), int(df["timestamp"].min()), int(df["timestamp"].max())

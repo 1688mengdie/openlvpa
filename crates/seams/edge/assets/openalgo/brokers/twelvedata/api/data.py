@@ -2,12 +2,12 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from broker.cnhistory.api.http_feed import COLUMNS, cached_history, depth_from_quote, make_quote, multiquotes
+from broker.twelvedata.api.http_feed import COLUMNS, cached_history, depth_from_quote, make_quote, multiquotes
 from broker.twelvedata.api.td_client import get_token, http_json
 
 TIMEFRAME_MAP = {"D": "1day", "1m": "1min", "5m": "5min", "15m": "15min", "30m": "30min", "1h": "1h"}
 timeframe_map = TIMEFRAME_MAP
-TZ_SH = ZoneInfo("Asia/Shanghai")
+TZ_US = ZoneInfo("America/New_York")
 
 
 def _sym(s):
@@ -17,7 +17,7 @@ def _sym(s):
 def _ts(s):
     s = str(s).strip()
     fmt = "%Y-%m-%d" if len(s) <= 10 else "%Y-%m-%d %H:%M:%S"
-    return int(datetime.strptime(s[:10] if len(s) <= 10 else s[:19], fmt).replace(tzinfo=TZ_SH).timestamp())
+    return int(datetime.strptime(s[:10] if len(s) <= 10 else s[:19], fmt).replace(tzinfo=TZ_US).timestamp())
 
 
 def fetch_bars(symbol, exchange, interval, start_date, end_date, auth_token=None):

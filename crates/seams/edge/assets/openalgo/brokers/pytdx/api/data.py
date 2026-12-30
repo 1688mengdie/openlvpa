@@ -2,10 +2,10 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from broker.cnhistory.api.http_feed import COLUMNS, cached_history, depth_from_quote
+from broker.pytdx.api.http_feed import COLUMNS, QUOTE_KEYS, cached_history, depth_from_quote
 from broker.pytdx.api.tdx_client import call
 
-TIMEFRAME_MAP = {"D": 9, "1m": 7, "5m": 0, "15m": 1, "30m": 2, "1h": 3}
+TIMEFRAME_MAP = {"D": 4, "1m": 8, "5m": 0, "15m": 1, "30m": 2, "1h": 3}
 timeframe_map = TIMEFRAME_MAP
 TZ_SH = ZoneInfo("Asia/Shanghai")
 
@@ -28,13 +28,15 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
     cat = TIMEFRAME_MAP.get(interval)
     if cat is None:
         raise ValueError(f"Unsupported pytdx interval: {interval}")
-    market = _market(exchange)
+    ex = str(exchange).upper()
+    market = _market(ex)
     sym = str(symbol).strip().split(".")[-1]
+    is_index = (ex == "SH" and sym.startswith("000")) or (ex == "SZ" and sym.startswith("399"))
 
     def load():
         out = {}
         for page in range(8):
-            chunk = call(lambda api, m=market, s=sym, st=page * 800: api.get_security_bars(cat, m, s, st, 800)) or []
+            chunk = call(lambda api, m=market, s=sym, st=page * 800: (api.get_index_bars if is_index else api.get_security_bars)(cat, m, s, st, 800)) or []
             if not chunk:
                 break
             for it in chunk:
@@ -53,8 +55,8 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
 
 
 def _map_quote(q):
-    bids = [{"price": float(q.get(f"bid{i}", 0) or 0), "quantity": float(q.get(f"bid_vol{i}", 0) or 0), "orders": 0} for i in range(1, 6)]
-    asks = [{"price": float(q.get(f"ask{i}", 0) or 0), "quantity": float(q.get(f"ask_vol{i}", 0) or 0), "orders": 0} for i in range(1, 6)]
+    bids = [{"price": float(q.get(f"bid{i}", 0) or 0), "quantity": float(q.get(f"bid_vol{i}", 0) or 0)} for i in range(1, 6)]
+    asks = [{"price": float(q.get(f"ask{i}", 0) or 0), "quantity": float(q.get(f"ask_vol{i}", 0) or 0)} for i in range(1, 6)]
     return {
         "ltp": float(q.get("price", 0) or 0), "open": float(q.get("open", 0) or 0),
         "high": float(q.get("high", 0) or 0), "low": float(q.get("low", 0) or 0),
@@ -89,7 +91,8 @@ class BrokerData:
         return fetch_bars(symbol, exchange, interval, start_date, end_date)
 
     def get_quotes(self, symbol, exchange):
-        return fetch_quote(symbol, exchange)
+        q = fetch_quote(symbol, exchange)
+        return {k: q.get(k, 0) for k in QUOTE_KEYS}
 
     def get_multiquotes(self, symbols):
         pairs = [(str(it["symbol"]).strip().split(".")[-1], str(it["exchange"]).upper()) for it in symbols]
@@ -98,7 +101,7 @@ class BrokerData:
         for it, p in zip(symbols, pairs):
             q = raw.get(p)
             if q and q["ltp"] > 0:
-                out.append({"symbol": it["symbol"], "exchange": it["exchange"], "data": q})
+                out.append({"symbol": it["symbol"], "exchange": it["exchange"], "data": {k: q.get(k, 0) for k in QUOTE_KEYS}})
             else:
                 out.append({"symbol": it["symbol"], "exchange": it["exchange"], "error": f"pytdx returned no quote for {p[0]}"})
         return out

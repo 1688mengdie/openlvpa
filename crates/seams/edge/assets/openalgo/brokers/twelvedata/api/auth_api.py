@@ -6,9 +6,9 @@ def authenticate_broker(code=None):
     if not tok:
         return None, "Please configure your Twelve Data API Key in Broker Configuration"
     try:
-        j = http_json("/time_series", {"symbol": "AAPL", "interval": "1day", "outputsize": 5, "apikey": tok})
-        if j.get("status") != "ok" or not j.get("values"):
-            return None, j.get("message") or "Twelve Data verification returned no bars"
+        j = http_json("/stocks", {"mic_code": "XNYS", "apikey": tok})
+        if not j.get("data"):
+            return None, "Twelve Data /stocks metadata request returned no instruments for this key"
         return tok, None
     except Exception as exc:
         return None, str(exc)

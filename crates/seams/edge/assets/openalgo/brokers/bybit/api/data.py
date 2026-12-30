@@ -1,5 +1,5 @@
 import pandas as pd
-from broker.cnhistory.api.http_feed import (
+from broker.bybit.api.http_feed import (
     COLUMNS, depth_from_quote, http_get, make_quote, multiquotes,
 )
 
@@ -36,7 +36,7 @@ def fetch_quote(symbol, exchange):
         raise ValueError(f"Bybit ticker error: {payload.get('retMsg') or symbol}")
     r = rows[0]
     return make_quote(r.get("lastPrice"), r.get("prevPrice24h"), r.get("highPrice24h"), r.get("lowPrice24h"),
-                      r.get("prevPrice24h"), r.get("volume24h"), 0, r.get("bid1Price"), r.get("ask1Price"), r.get("bid1Size"), r.get("ask1Size"))
+                      r.get("prevPrice24h"), r.get("volume24h"), 0, r.get("bid1Price"), r.get("ask1Price"))
 
 
 class BrokerData:
@@ -45,7 +45,7 @@ class BrokerData:
         self.timeframe_map = TIMEFRAME_MAP
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
-        from broker.cnhistory.api.http_feed import cached_history
+        from broker.bybit.api.http_feed import cached_history
         return cached_history("bybit", symbol, exchange, interval, start_date, end_date,
                               lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
 

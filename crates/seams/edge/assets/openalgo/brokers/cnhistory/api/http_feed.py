@@ -1,3 +1,4 @@
+import importlib
 import sqlite3
 import threading
 import time
@@ -12,15 +13,11 @@ import requests
 from websocket_proxy.base_adapter import BaseBrokerWebSocketAdapter
 
 COLUMNS = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
-TIMEFRAME_MAP = {
-    "1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m",
-    "1h": "1h", "2h": "2h", "4h": "4h", "D": "1d", "W": "1w",
-}
 DB_PATH = Path(__file__).resolve().parents[3] / "db" / "cnhistory_klines.db"
 _WRITE_LOCK = threading.Lock()
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OpenLVPA/1.0"})
-QUOTE_KEYS = ("bid", "ask", "bid_qty", "ask_qty", "open", "high", "low", "ltp", "prev_close", "volume", "oi")
+QUOTE_KEYS = ("bid", "ask", "open", "high", "low", "ltp", "prev_close", "volume", "oi")
 
 
 def http_get(url, params=None, headers=None):
@@ -72,15 +69,18 @@ def _covered(conn, ns, symbol, exchange, interval, start_ts, end_ts):
     rows = conn.execute(
         "SELECT start_ts, end_ts FROM feed_ranges WHERE ns=? AND symbol=? AND exchange=? AND interval=? "
         "AND start_ts<=? AND end_ts>=? ORDER BY start_ts",
-        (ns, symbol, exchange, interval, start_ts + 5 * 86400, end_ts - 5 * 86400),
+        (ns, symbol, exchange, interval, start_ts, end_ts),
     ).fetchall()
-    cur = start_ts - 5 * 86400
+    cur = start_ts
     for s, e in rows:
-        if s <= cur + 5 * 86400:
-            cur = max(cur, e)
-            if cur >= end_ts:
-                return True
-    return False
+        if e < cur:
+            continue
+        if s > cur:
+            return False
+        cur = max(cur, e + 1)
+        if cur > end_ts:
+            return True
+    return cur > end_ts
 
 
 def _normalize(bars):
@@ -112,6 +112,7 @@ def cached_history(ns, symbol, exchange, interval, start_date, end_date, fetch_f
     try:
         bars = _normalize(fetch_fn(start_date, end_date))
         if not bars.empty:
+            lo, hi = int(bars["timestamp"].min()), int(bars["timestamp"].max())
             with _WRITE_LOCK:
                 conn = _conn()
                 try:
@@ -120,13 +121,23 @@ def cached_history(ns, symbol, exchange, interval, start_date, end_date, fetch_f
                         "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                         [(ns, symbol, exchange, interval, *[float(v) if i > 0 else int(v) for i, v in enumerate(r)]) for r in bars.itertuples(index=False, name=None)],
                     )
+                    old_ranges = conn.execute(
+                        "SELECT start_ts, end_ts FROM feed_ranges WHERE ns=? AND symbol=? AND exchange=? AND interval=? ORDER BY start_ts",
+                        (ns, symbol, exchange, interval),
+                    ).fetchall()
+                    merged_ranges = []
+                    for s, e in sorted(old_ranges + [(lo, hi)]):
+                        if merged_ranges and s <= merged_ranges[-1][1] + 1:
+                            merged_ranges[-1][1] = max(merged_ranges[-1][1], e)
+                        else:
+                            merged_ranges.append([s, e])
                     conn.execute(
-                        "DELETE FROM feed_ranges WHERE ns=? AND symbol=? AND exchange=? AND interval=? AND start_ts>=? AND end_ts<=?",
-                        (ns, symbol, exchange, interval, int(bars["timestamp"].min()), int(bars["timestamp"].max())),
+                        "DELETE FROM feed_ranges WHERE ns=? AND symbol=? AND exchange=? AND interval=?",
+                        (ns, symbol, exchange, interval),
                     )
-                    conn.execute(
+                    conn.executemany(
                         "INSERT OR REPLACE INTO feed_ranges (ns,symbol,exchange,interval,start_ts,end_ts) VALUES (?,?,?,?,?,?)",
-                        (ns, symbol, exchange, interval, int(bars["timestamp"].min()), int(bars["timestamp"].max())),
+                        [(ns, symbol, exchange, interval, s, e) for s, e in merged_ranges],
                     )
                     conn.commit()
                 finally:
@@ -140,30 +151,34 @@ def cached_history(ns, symbol, exchange, interval, start_date, end_date, fetch_f
         finally:
             conn.close()
     except Exception:
-        if not local.empty:
+        if covered and not local.empty:
             return local
         raise
 
 
-def make_quote(ltp, open_=0, high=0, low=0, prev_close=0, volume=0, oi=0, bid=0, ask=0, bid_qty=0, ask_qty=0):
+def make_quote(ltp, open_=0, high=0, low=0, prev_close=0, volume=0, oi=0, bid=0, ask=0):
     q = {
         "ltp": float(ltp or 0), "open": float(open_ or 0), "high": float(high or 0), "low": float(low or 0),
         "prev_close": float(prev_close or 0), "volume": float(volume or 0), "oi": float(oi or 0),
-        "bid": float(bid or 0), "ask": float(ask or 0), "bid_qty": float(bid_qty or 0), "ask_qty": float(ask_qty or 0),
+        "bid": float(bid or 0), "ask": float(ask or 0),
     }
     return {k: q[k] for k in QUOTE_KEYS}
 
 
 def depth_from_quote(q, bids=None, asks=None):
-    bids = bids or []
-    asks = asks or []
+    bids = list(bids or [])[:5]
+    asks = list(asks or [])[:5]
+    if not bids or not asks or not any(float(b.get("price") or 0) > 0 for b in bids) or not any(float(a.get("price") or 0) > 0 for a in asks):
+        raise ValueError("Market depth is not supported by this market-data source")
+    norm = lambda rows: ([{"price": float(r.get("price") or 0), "quantity": float(r.get("quantity") or 0)} for r in rows] + [{"price": 0.0, "quantity": 0.0}] * 5)[:5]
+    bids, asks = norm(bids), norm(asks)
     return {
         "bids": bids, "asks": asks,
         "high": q.get("high", 0), "low": q.get("low", 0), "ltp": q.get("ltp", 0),
-        "ltq": 0, "open": q.get("open", 0), "prev_close": q.get("prev_close", 0),
+        "open": q.get("open", 0), "prev_close": q.get("prev_close", 0),
         "volume": q.get("volume", 0), "oi": q.get("oi", 0),
-        "totalbuyqty": sum(b.get("quantity", 0) for b in bids),
-        "totalsellqty": sum(a.get("quantity", 0) for a in asks),
+        "totalbuyqty": sum(b["quantity"] for b in bids),
+        "totalsellqty": sum(a["quantity"] for a in asks),
     }
 
 
@@ -179,7 +194,7 @@ def multiquotes(fetch_quote, symbols):
 
 
 def get_margin_data(auth_token):
-    return {"status": "success", "availablecash": "0", "collateral": "0", "m2mcash": "0", "netcash": "0"}
+    raise RuntimeError("This market-data source has no funds account; margin query is not supported")
 
 
 def make_order_api(broker_id, label):
@@ -199,10 +214,10 @@ def make_order_api(broker_id, label):
         return {"status": "error", "message": msg}, 400
 
     def _book(auth_token):
-        return {"status": "success", "data": []}
+        return {"status": "error", "message": msg}
 
     def _holdings(auth_token):
-        return []
+        return {"status": "error", "message": msg}
 
     return {
         "place_order_api": _unsupported_order, "place_smartorder_api": _unsupported_order,
@@ -229,7 +244,7 @@ def make_ws_adapter(broker_id, fetch_quote):
         def initialize(self, broker_name, user_id, auth_data=None):
             self.broker_name = broker_name
             self.user_id = user_id
-            self.auth_token = (auth_data or {}).get("auth_token", f"{broker_id}-public-session")
+            self.auth_token = (auth_data or {}).get("auth_token") or ""
             return self._create_success_response("Initialized")
 
         def connect(self):
@@ -281,25 +296,26 @@ def make_ws_adapter(broker_id, fetch_quote):
                     now_ms = int(time.time() * 1000)
                     data = {
                         "symbol": symbol, "exchange": exchange, "mode": mode, "timestamp": now_ms,
-                        "ltp": raw["ltp"], "ltt": now_ms, "volume": raw["volume"], "open": raw["open"],
+                        "ltp": raw["ltp"], "volume": raw["volume"], "open": raw["open"],
                         "high": raw["high"], "low": raw["low"], "close": raw["prev_close"],
-                        "last_trade_quantity": 0, "last_quantity": 0, "average_price": 0,
-                        "total_buy_quantity": 0, "total_sell_quantity": 0, "oi": raw.get("oi", 0),
                     }
+                    if raw.get("oi") is not None:
+                        data["oi"] = raw["oi"]
                     if mode == 3:
-                        data["depth"] = {
-                            "buy": [{"price": raw.get("bid", 0), "quantity": raw.get("bid_qty", 0)}],
-                            "sell": [{"price": raw.get("ask", 0), "quantity": raw.get("ask_qty", 0)}],
-                        }
+                        try:
+                            mod = importlib.import_module(f"broker.{broker_id}.api.data")
+                            d = mod.BrokerData(getattr(self, "auth_token", None)).get_depth(symbol, exchange)
+                            data["depth"] = {
+                                "buy": [{"price": b["price"], "quantity": b["quantity"]} for b in (d.get("bids") or [])[:5]],
+                                "sell": [{"price": a["price"], "quantity": a["quantity"]} for a in (d.get("asks") or [])[:5]],
+                            }
+                            if not data["depth"]["buy"] or not data["depth"]["sell"]:
+                                raise ValueError("empty depth")
+                        except Exception as exc:
+                            self.logger.warning(f"{broker_id} depth poll failed {symbol}:{exchange}: {exc}")
+                            continue
                     self.publish_market_data(f"{exchange}_{symbol}_{_MODE_NAMES[mode]}", data)
                 self._stop_event.wait(self._poll_interval)
 
     _PollAdapter.__name__ = f"{broker_id.capitalize()}WebSocketAdapter"
     return _PollAdapter
-
-
-CRYPTO_FALLBACK = [
-    "BTC", "ETH", "BNB", "SOL", "XRP", "ADA", "DOGE", "AVAX", "LINK", "DOT",
-    "TRX", "MATIC", "TON", "LTC", "BCH", "NEAR", "UNI", "ATOM", "FIL", "APT",
-    "ARB", "OP", "SUI", "INJ", "PEPE", "SHIB", "ETC", "HBAR", "ICP", "XLM",
-]

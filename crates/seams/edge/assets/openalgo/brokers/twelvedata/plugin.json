@@ -1,10 +1,13 @@
 {
-  "Plugin Name": "Twelve Data",
+  "Plugin Name": "twelvedata",
+  "Plugin URI": "https://twelvedata.com",
   "Description": "Twelve Data market data plugin for OpenLVPA",
   "Version": "1.0.0",
-  "broker_type": "US_stock",
-  "leverage_config": false,
+  "Author": "Twelve Data",
+  "Author URI": "https://github.com/1688mengdie/openlvpa",
   "supported_exchanges": [
     "US"
-  ]
+  ],
+  "broker_type": "IN_stock",
+  "leverage_config": false
 }

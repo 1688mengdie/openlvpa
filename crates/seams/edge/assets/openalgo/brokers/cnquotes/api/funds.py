@@ -1,8 +1,2 @@
 def get_margin_data(auth_token):
-    return {
-        "status": "success",
-        "availablecash": "0",
-        "collateral": "0",
-        "m2mcash": "0",
-        "netcash": "0",
-    }
+    raise RuntimeError("This market-data source has no funds account; margin query is not supported")

@@ -1,9 +1,10 @@
 {
-  "Plugin Name": "CN TqSdk",
+  "Plugin Name": "cntqsdk",
+  "Plugin URI": "https://www.shinnytech.com/tqsdk/",
   "Description": "TqSdk futures counter trading broker (TqAccount live or TqKq simulation) with TqSdk market data",
   "Version": "1.0.0",
-  "broker_type": "IN_stock",
-  "leverage_config": false,
+  "Author": "ShinnyTech / OpenLVPA",
+  "Author URI": "https://github.com/1688mengdie/openlvpa",
   "supported_exchanges": [
     "SHFE",
     "DCE",
@@ -11,5 +12,7 @@
     "CFFEX",
     "GFEX",
     "INE"
-  ]
+  ],
+  "broker_type": "IN_stock",
+  "leverage_config": false
 }

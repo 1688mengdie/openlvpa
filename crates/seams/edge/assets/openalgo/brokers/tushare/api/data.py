@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pandas as pd
-from broker.cnhistory.api.http_feed import COLUMNS, cached_history, depth_from_quote, make_quote, multiquotes
+from broker.tushare.api.http_feed import COLUMNS, cached_history, depth_from_quote, make_quote, multiquotes
 from broker.tushare.api.ts_client import call, get_token, parse_ts, ts_code
 
 TIMEFRAME_MAP = {"D": "daily", "5m": "5min", "15m": "15min", "30m": "30min", "1h": "60min"}

@@ -3,6 +3,7 @@ import threading
 import time
 
 from broker.cngm.api.data import BrokerData
+from database.auth_db import get_auth_token
 from websocket_proxy.base_adapter import BaseBrokerWebSocketAdapter
 
 _MODE_NAMES = {1: "LTP", 2: "QUOTE", 3: "DEPTH"}
@@ -12,19 +13,23 @@ class CngmWebSocketAdapter(BaseBrokerWebSocketAdapter):
     def __init__(self, use_shared_zmq=False, shared_publisher=None):
         super().__init__(use_shared_zmq=use_shared_zmq, shared_publisher=shared_publisher)
         self.auth_token = None
+        self.user_id = None
         self.subscriptions = {}
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread = None
         self._poll_interval = float(os.getenv("CN_GM_POLL_INTERVAL", "2"))
 
-    def initialize(self, broker_name, user_id, auth_data=None):
+    def initialize(self, broker_name, user_id, auth_data=None, force=False, **kwargs):
         self.broker_name = broker_name
         self.user_id = user_id
-        self.auth_token = (auth_data or {}).get("auth_token")
+        self.auth_token = (auth_data or {}).get("auth_token") or get_auth_token(user_id, bypass_cache=bool(force))
         return self._create_success_response("Initialized")
 
     def connect(self):
+        self.auth_token = self.auth_token or get_auth_token(self.user_id, bypass_cache=True)
+        if not self.auth_token:
+            return self._create_error_response("NO_AUTH_TOKEN", "No valid auth token for user; log in to CN GM first")
         self._start_thread()
         return self._create_success_response("Connected")
 
@@ -61,45 +66,44 @@ class CngmWebSocketAdapter(BaseBrokerWebSocketAdapter):
                 self._thread.start()
 
     def _poll_loop(self):
-        failures = 0
         while not self._stop_event.is_set():
             with self._lock:
                 subs = list(self.subscriptions)
-            delay = self._poll_interval
-            if subs and self.auth_token:
+            token = get_auth_token(self.user_id, bypass_cache=True) or self.auth_token
+            self.auth_token = token
+            if subs and token:
+                snaps = {}
                 try:
-                    data = BrokerData(self.auth_token)
-                    uniq = {}
+                    data = BrokerData(token)
                     for s, e, _ in subs:
-                        uniq[(s, e)] = data.get_quotes(s, e)
-                    failures = 0
+                        try:
+                            snaps[(s, e)] = data.get_quotes(s, e)
+                        except Exception as exc:
+                            self.logger.warning(f"CngmWebSocketAdapter quote poll failed for {s}.{e}: {exc}")
                 except Exception as exc:
-                    failures += 1
-                    if failures == 1 or failures % 10 == 0:
-                        self.logger.warning(f"Cngm quote poll failed: {exc}")
-                    uniq = {}
-                    delay = max(self._poll_interval, 5)
+                    self.logger.warning(f"CngmWebSocketAdapter poll init failed: {exc}")
                 now_ms = int(time.time() * 1000)
                 for symbol, exchange, mode in subs:
-                    raw = uniq.get((symbol, exchange))
+                    raw = snaps.get((symbol, exchange))
                     if not raw:
                         continue
                     frame = {
-                        "symbol": symbol, "exchange": exchange, "mode": mode,
-                        "timestamp": now_ms, "ltp": raw["ltp"], "ltt": now_ms,
-                        "volume": raw["volume"], "open": raw["open"], "high": raw["high"],
-                        "low": raw["low"], "close": raw["prev_close"],
-                        "last_trade_quantity": 0, "last_quantity": 0,
-                        "average_price": 0, "total_buy_quantity": 0, "total_sell_quantity": 0,
+                        "symbol": symbol, "exchange": exchange, "mode": mode, "timestamp": now_ms,
+                        "ltp": raw["ltp"], "volume": raw["volume"], "open": raw["open"],
+                        "high": raw["high"], "low": raw["low"], "close": raw["prev_close"],
                     }
                     if mode == 3:
+                        try:
+                            depth = data.get_depth(symbol, exchange)
+                        except Exception as exc:
+                            self.logger.warning(f"CngmWebSocketAdapter depth fetch failed for {symbol}.{exchange}: {exc}")
+                            continue
                         frame["oi"] = raw["oi"]
                         frame["upper_circuit"] = raw.get("upper_circuit", 0)
                         frame["lower_circuit"] = raw.get("lower_circuit", 0)
-                        try:
-                            frame["depth"] = data.get_depth(symbol, exchange)
-                        except Exception:
-                            pass
+                        frame["depth"] = {"buy": depth["bids"], "sell": depth["asks"]}
+                        frame["total_buy_quantity"] = depth.get("totalbuyqty", 0)
+                        frame["total_sell_quantity"] = depth.get("totalsellqty", 0)
                     topic = f"{exchange}_{symbol}_{_MODE_NAMES[mode]}"
                     self.publish_market_data(topic, frame)
-            self._stop_event.wait(delay)
+            self._stop_event.wait(self._poll_interval)

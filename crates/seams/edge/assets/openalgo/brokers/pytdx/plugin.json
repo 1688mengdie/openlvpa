@@ -1,11 +1,14 @@
 {
-  "Plugin Name": "TongDaXin (TDX)",
+  "Plugin Name": "pytdx",
+  "Plugin URI": "https://github.com/rainx/pytdx",
   "Description": "TongDaXin (TDX) market data plugin for OpenLVPA",
   "Version": "1.0.0",
-  "broker_type": "IN_stock",
-  "leverage_config": false,
+  "Author": "pytdx",
+  "Author URI": "https://github.com/1688mengdie/openlvpa",
   "supported_exchanges": [
     "SH",
     "SZ"
-  ]
+  ],
+  "broker_type": "IN_stock",
+  "leverage_config": false
 }

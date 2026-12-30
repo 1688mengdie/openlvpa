@@ -1,9 +1,10 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-import requests
+from utils.httpx_client import get_httpx_client
 
-from broker.cnhistory.database.master_contract_db import contract_row, upsert_contracts
+from broker._shared.contract_store import contract_row, upsert_contracts
+from broker.cntqsdk.api.contract_map import to_tq_symbol
 
 PRODUCT_EXCHANGE = {
     "RB": "SHFE", "HC": "SHFE", "CU": "SHFE", "AL": "SHFE", "ZN": "SHFE",
@@ -43,24 +44,22 @@ def _fetch_sina_batch(batch):
     headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}
     url = "https://hq.sinajs.cn/list=" + ",".join("nf_" + item[4].upper() for item in batch)
     out = {}
-    try:
-        r = requests.get(url, headers=headers, timeout=8)
-        for line in r.content.decode("gbk", errors="replace").splitlines():
-            if '="' not in line:
-                continue
-            left, right = line.split('="', 1)
-            code = left.split("nf_")[-1].strip().upper()
-            fields = right.rsplit('"', 1)[0].split(",")
-            if not fields[0]:
-                continue
-            try:
-                price = float(fields[3] or 0)
-            except ValueError:
-                continue
-            if price > 0:
-                out[code] = (fields[0], price)
-    except Exception:
-        pass
+    r = get_httpx_client().get(url, headers=headers, timeout=8)
+    r.raise_for_status()
+    for line in r.content.decode("gbk", errors="replace").splitlines():
+        if '="' not in line:
+            continue
+        left, right = line.split('="', 1)
+        code = left.split("nf_")[-1].strip().upper()
+        fields = right.rsplit('"', 1)[0].split(",")
+        if not fields[0]:
+            continue
+        try:
+            price = float(fields[3] or 0)
+        except ValueError:
+            continue
+        if price > 0:
+            out[code] = (fields[0], price)
     return out
 
 
@@ -79,7 +78,7 @@ def master_contract_download(*args, **kwargs):
 
     def add(ex, local, display_symbol, name):
         rows[(display_symbol, ex)] = contract_row(
-            display_symbol, ex, name or display_symbol, f"{ex}.{local}", 1, "FUT", token=f"{ex}:{local}"
+            display_symbol, ex, name or display_symbol, to_tq_symbol(local, ex), 1, "FUT", token=to_tq_symbol(local, ex)
         )
 
     candidates = _candidate_codes()
@@ -96,4 +95,6 @@ def master_contract_download(*args, **kwargs):
         for sym in aliases:
             add(ex, local, sym, f"{hit[0]} ({sym})")
 
+    if not rows:
+        raise RuntimeError("Sina futures quotes returned no active contracts")
     return upsert_contracts(rows.values())

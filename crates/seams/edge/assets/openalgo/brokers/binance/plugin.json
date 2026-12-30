@@ -1,10 +1,13 @@
 {
-  "Plugin Name": "Binance Crypto",
+  "Plugin Name": "binance",
+  "Plugin URI": "https://www.binance.com",
   "Description": "Binance Crypto market data plugin for OpenLVPA",
   "Version": "1.0.0",
-  "broker_type": "crypto",
-  "leverage_config": false,
+  "Author": "Binance",
+  "Author URI": "https://github.com/1688mengdie/openlvpa",
   "supported_exchanges": [
     "CRYPTO"
-  ]
+  ],
+  "broker_type": "crypto",
+  "leverage_config": false
 }

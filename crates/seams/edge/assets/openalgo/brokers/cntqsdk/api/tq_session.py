@@ -6,12 +6,6 @@ import time
 import uuid
 from pathlib import Path
 
-from utils.constants import VALID_EXCHANGES
-
-for ex in ("SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"):
-    if ex not in VALID_EXCHANGES:
-        VALID_EXCHANGES.append(ex)
-
 TQDEPS = Path(__file__).resolve().parents[3] / "tqdeps"
 if TQDEPS.is_dir() and str(TQDEPS) not in sys.path:
     sys.path.append(str(TQDEPS))

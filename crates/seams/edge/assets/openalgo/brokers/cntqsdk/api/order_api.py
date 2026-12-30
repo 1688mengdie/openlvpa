@@ -62,13 +62,14 @@ def cancel_order(orderid, auth):
             while time.time() < deadline:
                 api.wait_update(deadline=min(deadline, time.time() + 0.3))
                 order = _get_order(api, orderid)
-                if order is not None and (order.status == "FINISHED" or order.volume_left == 0):
-                    return True
                 if order is not None and order.is_error:
                     raise RuntimeError(order.last_msg or "cancel rejected")
-            return True
+                if order is not None and (order.status == "FINISHED" or order.volume_left == 0):
+                    return True
+            return False
 
-        session.call(_cancel)
+        if not session.call(_cancel):
+            return _err_pair(f"Cancel order {orderid} confirmation timeout", 504)
         return {"status": "success", "orderid": str(orderid)}, 200
     except Exception as exc:
         return _err_pair(exc, 502)
@@ -94,12 +95,12 @@ def modify_order(data, auth):
         merged = dict(original)
         merged.update({k: v for k, v in (data or {}).items() if v is not None})
         merged.setdefault("product", "NRML")
+        c_res, c_code = cancel_order(orderid, auth)
+        if c_code != 200:
+            return _err_pair(f"Failed to cancel original order {orderid}: {c_res.get('message')}", c_code)
         res, resp, new_id = _place(merged, auth)
         if res.status != 200:
             return {"status": "error", "message": resp.get("message", "Re-place failed")}, res.status
-        c_res, c_code = cancel_order(orderid, auth)
-        if c_code != 200:
-            return _err_pair(f"New order {new_id} placed but failed to cancel original order: {c_res.get('message')}", 502)
         return {"status": "success", "orderid": str(new_id)}, 200
     except Exception as exc:
         return _err_pair(exc, 502)
@@ -140,22 +141,42 @@ def close_all_positions(api_key, auth_token):
             api = session.api
             positions = api.get_position()
             items = positions.values() if hasattr(positions, "values") else []
-            results = []
+            placed = []
             for pos in list(items):
+                symbol = f"{pos.exchange_id}.{pos.instrument_id}"
                 long_qty = int(pos.pos_long or 0)
                 short_qty = int(pos.pos_short or 0)
-                if long_qty > 0:
-                    results.append(api.insert_order(f"{pos.exchange_id}.{pos.instrument_id}", "SELL", "CLOSE", long_qty).order_id)
-                if short_qty > 0:
-                    results.append(api.insert_order(f"{pos.exchange_id}.{pos.instrument_id}", "BUY", "CLOSE", short_qty).order_id)
-            api.wait_update(deadline=time.time() + 3)
-            return len(results)
+                long_td = int(getattr(pos, "pos_long_today", 0) or 0) if pos.exchange_id in ("SHFE", "INE") else 0
+                short_td = int(getattr(pos, "pos_short_today", 0) or 0) if pos.exchange_id in ("SHFE", "INE") else 0
+                legs = []
+                if long_td > 0:
+                    legs.append(("SELL", "CLOSETODAY", long_td))
+                if long_qty - long_td > 0:
+                    legs.append(("SELL", "CLOSE", long_qty - long_td))
+                if short_td > 0:
+                    legs.append(("BUY", "CLOSETODAY", short_td))
+                if short_qty - short_td > 0:
+                    legs.append(("BUY", "CLOSE", short_qty - short_td))
+                for direction, offset, vol in legs:
+                    placed.append(api.insert_order(symbol, direction, offset, vol))
+            deadline = time.time() + 8
+            while time.time() < deadline and any(not (o.is_error or o.status == "FINISHED") for o in placed):
+                api.wait_update(deadline=min(deadline, time.time() + 0.3))
+            failures = [
+                f"{o.instrument_id}: {o.last_msg or ('status=' + str(o.status) + f', volume_left={o.volume_left}')}"
+                for o in placed if o.is_error or o.status != "FINISHED" or int(o.volume_left or 0) > 0
+            ]
+            if failures:
+                return 0, failures
+            return len(placed), []
 
-        n = session.call(_close)
-        return {"status": "success", "message": f"Submitted close requests for {n} positions"}, 200
+        n, failures = session.call(_close)
+        if failures:
+            timed_out = any("volume_left=" in m and "last_msg" not in m for m in failures)
+            return _err_pair("Close all positions not confirmed: " + "; ".join(failures), 504 if timed_out else 502)
+        return {"status": "success", "message": f"Confirmed close of {n} position orders"}, 200
     except Exception as exc:
         return _err_pair(exc, 502)
-
 
 def _status_str(order):
     if order.is_error:
@@ -256,4 +277,4 @@ def get_trade_book(auth):
 
 
 def get_holdings(auth):
-    return {"status": "success", "data": []}
+    return {"status": "error", "message": "CN TqSdk holdings are not available for this account; query positions instead"}
