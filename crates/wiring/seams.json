@@ -271,7 +271,7 @@
         {
           "file": "src/miniapp_desktop/mod.rs",
           "function": "stop_instance",
-          "head": "    miniapp_api::miniapp_worker_stop(crate::host::State::from(app.state()), instance.app_id)\n        .await?;",
+          "head": "    miniapp_api::miniapp_worker_stop(app.state(), instance.app_id).await?;",
           "replacement": "    miniapp_api::miniapp_stop_js_worker_only(&app.state(), &instance.app_id).await;"
         },
         {
