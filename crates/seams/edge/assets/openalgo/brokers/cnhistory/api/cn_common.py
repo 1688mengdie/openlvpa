@@ -428,6 +428,7 @@ def fetch_snapshots(pairs):
     result = {}
     stock_pairs = [(s, e) for s, e in pairs if e.upper() in STOCK_EXCHANGES]
     fut_pairs = [(s, e) for s, e in pairs if e.upper() in FUT_EXCHANGES]
+    crypto_pairs = [(s, e) for s, e in pairs if e.upper() in ("CRYPTO", "BINANCE")]
     headers = {"Referer": "https://qt.gtimg.cn/", "User-Agent": "Mozilla/5.0"}
     for i in range(0, len(stock_pairs), 50):
         batch = stock_pairs[i:i + 50]
@@ -504,6 +505,38 @@ def fetch_snapshots(pairs):
             item = by_sym.get(str(s).strip().upper())
             if item:
                 result[(s, e.upper())] = item
+    if crypto_pairs:
+        from broker.cnhistory.hist1m.sync_1m import _fapi_get
+        try:
+            tickers = _fapi_get("/fapi/v1/ticker/24hr")
+        except Exception:
+            tickers = []
+        tmap = {t.get("symbol"): t for t in (tickers or []) if isinstance(t, dict)}
+        for s, e in crypto_pairs:
+            sym = str(s).strip().upper()
+            try:
+                t = tmap.get(sym) or _fapi_get("/fapi/v1/ticker/24hr", {"symbol": sym})
+                oi_val = None
+                try:
+                    oi_r = _fapi_get("/fapi/v1/openInterest", {"symbol": sym})
+                    if oi_r and oi_r.get("openInterest") is not None:
+                        oi_val = float(oi_r["openInterest"])
+                except Exception:
+                    oi_val = None
+                book = _fapi_get("/fapi/v1/depth", {"symbol": sym, "limit": 5})
+                bids = [{"price": float(b[0]), "quantity": float(b[1])} for b in (book.get("bids") or [])]
+                asks = [{"price": float(a[0]), "quantity": float(a[1])} for a in (book.get("asks") or [])]
+                if not bids or not asks:
+                    continue
+                result[(s, e.upper())] = {
+                    "open": _float(t.get("openPrice")), "high": _float(t.get("highPrice")),
+                    "low": _float(t.get("lowPrice")), "ltp": _float(t.get("lastPrice")),
+                    "prev_close": _float(t.get("openPrice")), "volume": _float(t.get("volume")),
+                    "oi": oi_val, "bid": bids[0]["price"], "ask": asks[0]["price"],
+                    "bids": bids, "asks": asks, "upper_circuit": 0, "lower_circuit": 0,
+                }
+            except Exception as exc:
+                logger.warning("crypto snapshot failed for %s: %s", sym, exc)
     return result
 
 

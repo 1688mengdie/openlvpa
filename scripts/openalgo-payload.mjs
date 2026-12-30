@@ -134,7 +134,23 @@ function patchOpenAlgoNativeDataRoutes(app) {
   const importAnchor = '    broker_module = import_broker_module(broker)\n';
   const routeInsert = (argsExpr) =>
     `    from services.lvpa_data_route import resolve_data_route\n    broker, auth_token = resolve_data_route(${argsExpr})\n`;
-  insertInFunction('services/history_service.py', 'def get_history_with_auth(', importAnchor, routeInsert, 'broker, symbol, exchange, auth_token');
+  replaceOnce(
+    'utils/constants.py',
+    '    "D",\n    "W",\n    "M",\n    "Q",\n    "Y",\n]',
+    '    "D",\n    "W",\n    "M",\n    "Q",\n    "Y",\n    "aggTrades",\n]',
+  );
+  insertInFunction(
+    'services/history_service.py',
+    'def get_history_with_auth(',
+    importAnchor,
+    () =>
+      '    from services.lvpa_data_route import resolve_data_route\n' +
+      '    if interval == "aggTrades":\n' +
+      '        broker, auth_token = "cnhistory", (auth_token or "cnhistory")\n' +
+      '    else:\n' +
+      '        broker, auth_token = resolve_data_route(broker, symbol, exchange, auth_token)\n',
+    'broker, symbol, exchange, auth_token',
+  );
   insertInFunction('services/quotes_service.py', 'def get_quotes_with_auth(', importAnchor, routeInsert, 'broker, symbol, exchange, auth_token');
   insertInFunction('services/quotes_service.py', 'def get_multiquotes_with_auth(', importAnchor, routeInsert, 'broker, valid_symbols[0].get("symbol", ""), valid_symbols[0].get("exchange", ""), auth_token');
   insertInFunction('services/depth_service.py', 'def get_depth_with_auth(', importAnchor, routeInsert, 'broker, symbol, exchange, auth_token');

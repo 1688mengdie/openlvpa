@@ -147,3 +147,39 @@ def get_local_1m_bars(symbol, exchange, start_ms=None, end_ms=None, interval="1m
                 columns=out_cols,
             )
     return pd.DataFrame(columns=out_cols)
+
+
+def query_agg_trades(symbol, start_ms=None, end_ms=None, root=None, limit=None):
+    cols = COLUMNS + ["trade_id", "price", "qty", "is_buyer_maker", "side"]
+    base = Path(root) if root is not None else store.default_dir()
+    conn = store.open_db(base, "crypto", readonly=True)
+    if conn is None:
+        return pd.DataFrame(columns=cols)
+    try:
+        clauses = ["symbol=?"]
+        args = [str(symbol).strip().upper()]
+        if start_ms is not None:
+            clauses.append("ts>=?")
+            args.append(int(start_ms))
+        if end_ms is not None:
+            clauses.append("ts<=?")
+            args.append(int(end_ms))
+        sql = "SELECT trade_id, ts, price, qty, is_buyer_maker FROM agg_trades WHERE " + " AND ".join(clauses) + " ORDER BY trade_id ASC"
+        if limit is not None:
+            sql += " LIMIT ?"
+            args.append(int(limit))
+        rows = conn.execute(sql, args).fetchall()
+    finally:
+        conn.close()
+    if not rows:
+        return pd.DataFrame(columns=cols)
+    out = pd.DataFrame(
+        [
+            (int(ts_ms) // 1000, float(price), float(price), float(price), float(price), float(qty),
+             None, int(trade_id), float(price), float(qty), int(is_maker), "sell" if int(is_maker) else "buy")
+            for trade_id, ts_ms, price, qty, is_maker in rows
+        ],
+        columns=cols,
+    )
+    out["oi"] = out["oi"].astype(object)
+    return out
