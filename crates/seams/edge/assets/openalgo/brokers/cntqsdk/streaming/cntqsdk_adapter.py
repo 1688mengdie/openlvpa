@@ -4,7 +4,6 @@ import time
 
 from broker.cntqsdk.api.data import BrokerData
 from broker._shared import delta_est
-from broker._shared.market_api import post_internal
 from database.auth_db import get_auth_token
 from websocket_proxy.base_adapter import BaseBrokerWebSocketAdapter
 
@@ -68,18 +67,10 @@ class CntqsdkWebSocketAdapter(BaseBrokerWebSocketAdapter):
                 self._thread.start()
 
     def _quote(self, data, symbol, exchange):
-        try:
-            return data.get_quotes(symbol, exchange)
-        except ValueError:
-            body = post_internal("/lvpa-internal/market/quotes", {"symbol": symbol, "exchange": exchange, "broker": "cntqsdk", "name": self.user_id})
-            return body.get("data") if body.get("status") == "success" else None
+        return data.get_quotes(symbol, exchange)
 
     def _depth(self, data, symbol, exchange):
-        try:
-            return data.get_depth(symbol, exchange)
-        except ValueError:
-            body = post_internal("/lvpa-internal/market/depth", {"symbol": symbol, "exchange": exchange, "broker": "cntqsdk", "name": self.user_id})
-            return body.get("data") if body.get("status") == "success" else None
+        return data.get_depth(symbol, exchange)
 
     def _poll_loop(self):
         while not self._stop_event.is_set():

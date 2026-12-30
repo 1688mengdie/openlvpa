@@ -4,6 +4,7 @@ import json
 import os
 import secrets
 import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -138,13 +139,22 @@ def run_child(port):
     ns = runpy.run_path(str(app_dir / "app.py"), run_name="__openalgo__")
     flask_app = ns["app"]
     sio = ns["socketio"]
-    from broker._shared.market_api import bp
-    flask_app.register_blueprint(bp)
-    flask_app.csrf.exempt(bp)
     host_ip = os.getenv("FLASK_HOST_IP", "127.0.0.1")
     debug = os.getenv("FLASK_DEBUG", "False").lower() in ("true", "1", "t")
     reloader_options = {"exclude_patterns": ["*/strategies/*", "*/log/*", "*.log", "*.bak"]}
     sio.run(flask_app, host=host_ip, port=port, debug=debug, use_reloader=False, allow_unsafe_werkzeug=True, reloader_options=reloader_options)
+
+
+def _clean_child_env(env):
+    cleaned = dict(env)
+    if "SSL_CERT_FILE" in cleaned:
+        try:
+            ssl.create_default_context(cafile=cleaned["SSL_CERT_FILE"])
+        except (OSError, ssl.SSLError, ValueError):
+            cleaned.pop("SSL_CERT_FILE", None)
+    if "REQUESTS_CA_BUNDLE" in cleaned and not Path(cleaned["REQUESTS_CA_BUNDLE"]).is_file():
+        cleaned.pop("REQUESTS_CA_BUNDLE", None)
+    return cleaned
 
 
 def supervise(port, host_pid):
@@ -183,7 +193,7 @@ def supervise(port, host_pid):
         data_child = subprocess.Popen(
             [str(py_exe), "-X", "utf8", str(runtime_dir / "lvpa_data_server.py"), "--port", str(data_port), "--token", data_token, "--app-dir", str(app_dir)],
             cwd=str(app_dir),
-            env={**os.environ, "PYTHONUTF8": "1"},
+            env=_clean_child_env({**os.environ, "PYTHONUTF8": "1"}),
             stdin=subprocess.DEVNULL,
             stdout=data_log_fh,
             stderr=subprocess.STDOUT,
@@ -193,7 +203,7 @@ def supervise(port, host_pid):
         child = subprocess.Popen(
             [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--child", str(port)],
             cwd=str(app_dir),
-            env={**os.environ, "FLASK_PORT": str(port)},
+            env=_clean_child_env({**os.environ, "FLASK_PORT": str(port)}),
             stdin=subprocess.DEVNULL,
             stdout=log_fh,
             stderr=subprocess.STDOUT,
