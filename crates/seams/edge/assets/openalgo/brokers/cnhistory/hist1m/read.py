@@ -181,5 +181,5 @@ def query_agg_trades(symbol, start_ms=None, end_ms=None, root=None, limit=None):
         ],
         columns=cols,
     )
-    out["oi"] = out["oi"].astype(object)
+    out["oi"] = pd.Series([None] * len(out), index=out.index, dtype=object)
     return out

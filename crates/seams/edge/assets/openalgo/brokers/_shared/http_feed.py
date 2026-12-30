@@ -139,8 +139,7 @@ def merge_oi(df, oi_map):
     if df is None or df.empty:
         return df
     out = df.copy()
-    out["oi"] = [oi_map.get(int(t)) for t in out["timestamp"]]
-    out["oi"] = out["oi"].astype(object)
+    out["oi"] = pd.Series([oi_map.get(int(t)) for t in out["timestamp"]], index=out.index, dtype=object)
     return out
 
 
