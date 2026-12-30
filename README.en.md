@@ -36,7 +36,7 @@ OpenLVPA assembles two upstream projects at **seed synthesis time** without rewr
 | Area | Capability |
 |:--|:--|
 | Native OpenBitFun inheritance | Full NSH native runtime, sessions, terminal/Git/file tools, Skills, MCP and remote access, plus CodeBuddy and Qoder adapter wrappers (no trimmed public interfaces, WASM runtime preserved) |
-| Extensions | Tool-level search hard timeout (10s per search aborts the underlying search and fails with a narrow-your-scope hint) and LNFU dispatch-enum porting (`SessionControl`/`SessionMessage` and `AgentSpawn` accept custom mode/subagent types) |
+| Extensions | Tool-level search hard timeout (Grep/Glob over 10s aborts the underlying search and fails with a hint to narrow path, file type, or pattern scope and retry) and LNFU dispatch-enum porting (`SessionControl`/`SessionMessage` and `AgentSpawn` accept custom mode/subagent types) |
 | China futures & broker plugins | Native plugins `cngm` (JinRong/CNGM terminal `gmterm-serv` required, auto local token), `cntqsdk` (Tianqin, independent account login), `cnhistory`, `cnquotes`, alongside upstream brokers on native `/api/v1/*` routes |
 | Data foundation | Real `oi` from CNGM history; Tianqin `delta` estimated from live bid/ask tick rules into a separate WAL SQLite store (labelled as estimate, volume-conserving, no fabricated back-history); crypto 1m bars, OI and on-demand `aggTrades` persisted under `app/db/history_1m/` with disk guard and single-source OI continuity |
 | Sixiang & Qiankun | Native custom indicators `sixiang.js` (sub-pane) and `qiankun.js` (`onchart` 8-colour candle replacement), fixed constants, native `POST /api/v1/history` only, missing `oi`/`delta` becomes `null` (never zero-filled) |

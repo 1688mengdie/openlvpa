@@ -36,7 +36,7 @@ NSH 支持用 Markdown 文件（YAML frontmatter + 正文提示词）自定义 M
 2. **不要写 `prompt` 键**：frontmatter 里没有 `prompt` 字段，提示词正文写在第二个 `---` 之后。
 3. **Subagent 不会自动挂动态 MCP 工具**：`AgentRegistry::get_agent_tool_policy` 对 `SubAgent`/`Hidden` 只取 `entry.agent.default_tools()`（`query.rs:184–196`），不走 Mode 的 `merge_dynamic_mode_tools`（`L167–171`）。所以子 Agent 要用 OpenAlgo MCP，必须在 frontmatter `tools` 里显式列出 `mcp__openalgo__<工具名>` 全名。同时加载时校验名单来自 `get_all_registered_tool_names()`（`registry/custom.rs` `scan_custom_agents`），未注册工具会被过滤掉。
 
-MCP 工具全名规则（`mcp_tool_bridge.rs:5–29`）：`"mcp__" + normalize(server_id) + "__" + normalize(tool_name)`，其中非字母数字/`_`/`-` 的字符替换为 `_`。配置键为 `openalgo`（`MCPServerConfig.id` 即 `mcpServers` 的键名，`lifecycle.rs` / `tools.rs` 以该 `id` 调 `load_tools_from_server`），因此 `get_quote` 在 NSH 内的全名是 **`mcp__openalgo__get_quote`**。若配置键改成别的名字，全名前缀随之改变，需同步改角色 `tools`。
+MCP 工具全名规则（`third_party/agent-sdk/src/crates/runtime/src/tool_contracts/mcp_tool_bridge.rs:5–29` 的 `build_mcp_tool_bridge_name`）：`"mcp__" + normalize(server_id) + "__" + normalize(tool_name)`，其中非 ASCII 字母数字/`_`/`-` 的字符替换为 `_`。`server_id` 即 MCP 配置 `mcpServers` 的键名（`MCPServerConfig.id`），配置键为 `openalgo` 时 `get_quote` 在 NSH 内的全名是 **`mcp__openalgo__get_quote`**。加载校验 `validate_custom_agent_definition`（`custom_agent.rs:434–497`）只按 `get_all_registered_tool_names()` 过滤未注册工具名（`readonly: true` 本身不剔除 MCP 工具，仅 `review: true` 才按 `readonly_tools` 过滤）；若在 MCP 服务未连接时加载角色，`mcp__openalgo__*` 尚未注册会被过滤，需连上 MCP 后新建会话或重启 NSH。若配置键改成别的名字，全名前缀随之改变，需同步改角色 `tools`。
 
 ## 3. 本指南附带的 4 个角色模板
 

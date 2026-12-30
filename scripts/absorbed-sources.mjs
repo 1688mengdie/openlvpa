@@ -194,7 +194,6 @@ const RELEASE_VERSION = '1.0.0';
 
 const PRODUCT_DOCS = [
   'README.md',
-  'README.zh-CN.md',
   'README.en.md',
   'INSTALL.md',
   'CONTRIBUTING.md',
