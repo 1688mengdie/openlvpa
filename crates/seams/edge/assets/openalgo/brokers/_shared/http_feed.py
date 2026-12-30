@@ -41,7 +41,7 @@ def _conn(ns):
         "CREATE TABLE IF NOT EXISTS feed_klines ("
         "ns TEXT NOT NULL, symbol TEXT NOT NULL, exchange TEXT NOT NULL, interval TEXT NOT NULL, "
         "ts INTEGER NOT NULL, open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, "
-        "close REAL NOT NULL, volume REAL NOT NULL, oi REAL NOT NULL DEFAULT 0, "
+        "close REAL NOT NULL, volume REAL NOT NULL, oi REAL, "
         "PRIMARY KEY (ns, symbol, exchange, interval, ts))"
     )
     conn.execute(
@@ -119,7 +119,7 @@ def cached_history(ns, symbol, exchange, interval, start_date, end_date, fetch_f
                 conn.executemany(
                     "INSERT OR REPLACE INTO feed_klines (ns,symbol,exchange,interval,ts,open,high,low,close,volume,oi) "
                     "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    [(ns, symbol, exchange, interval, *[float(v) if i > 0 else int(v) for i, v in enumerate(r)]) for r in bars.itertuples(index=False, name=None)],
+                    [(ns, symbol, exchange, interval, int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), (None if r[6] is None or r[6] != r[6] else float(r[6]))) for r in bars.itertuples(index=False, name=None)],
                 )
                 conn.execute(
                     "INSERT OR REPLACE INTO feed_ranges (ns,symbol,exchange,interval,start_ts,end_ts) VALUES (?,?,?,?,?,?)",
@@ -133,6 +133,15 @@ def cached_history(ns, symbol, exchange, interval, start_date, end_date, fetch_f
                 conn.close()
     merged = _normalize(pd.concat([local, bars], ignore_index=True)) if not bars.empty else local
     return merged[(merged["timestamp"] >= start_ts) & (merged["timestamp"] <= end_ts)].reset_index(drop=True) if not merged.empty else merged
+
+
+def merge_oi(df, oi_map):
+    if df is None or df.empty:
+        return df
+    out = df.copy()
+    out["oi"] = [oi_map.get(int(t)) for t in out["timestamp"]]
+    out["oi"] = out["oi"].astype(object)
+    return out
 
 
 def make_quote(ltp, open_=0, high=0, low=0, prev_close=0, volume=0, oi=0, bid=0, ask=0):

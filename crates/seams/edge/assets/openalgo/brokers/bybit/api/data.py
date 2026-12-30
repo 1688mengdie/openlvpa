@@ -1,4 +1,5 @@
 import pandas as pd
+from broker._shared.http_feed import cached_history, merge_oi
 from broker.bybit.api.http_feed import (
     COLUMNS, depth_from_quote, http_get, make_quote, multiquotes,
 )
@@ -14,6 +15,31 @@ def _ms(d, end=False):
     return int(dt.timestamp() * 1000) + (86399999 if end else 0)
 
 
+def fetch_oi_map(symbol, start_ms, end_ms):
+    sym = str(symbol).upper()
+    out = {}
+    cursor = int(start_ms)
+    for _ in range(200):
+        payload = http_get(f"{BASE}/v5/market/open-interest", {
+            "category": "linear", "symbol": sym, "intervalTime": "5min",
+            "startTime": cursor, "endTime": int(end_ms), "limit": 200,
+        }).json()
+        if payload.get("retCode") != 0:
+            raise ValueError(f"Bybit open-interest error: {payload.get('retMsg')}")
+        items = (payload.get("result") or {}).get("list") or []
+        if not items:
+            break
+        for x in items:
+            t = int(x["timestamp"])
+            if int(start_ms) <= t <= int(end_ms) and x.get("openInterest") not in (None, ""):
+                out[t // 1000] = float(x["openInterest"])
+        nxt = max(int(x["timestamp"]) for x in items) + 300_000
+        if nxt <= cursor:
+            break
+        cursor = nxt
+    return out
+
+
 def fetch_bars(symbol, exchange, interval, start_date, end_date):
     iv = TIMEFRAME_MAP.get(interval)
     if not iv:
@@ -25,7 +51,7 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
     if payload.get("retCode") != 0:
         raise ValueError(f"Bybit kline error {payload.get('retCode')}: {payload.get('retMsg')}")
     rows = (payload.get("result") or {}).get("list") or []
-    out = [(int(r[0]) // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), 0.0) for r in rows]
+    out = [(int(r[0]) // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), None) for r in rows]
     return pd.DataFrame(out, columns=COLUMNS)
 
 
@@ -35,8 +61,11 @@ def fetch_quote(symbol, exchange):
     if payload.get("retCode") != 0 or not rows:
         raise ValueError(f"Bybit ticker error: {payload.get('retMsg') or symbol}")
     r = rows[0]
-    return make_quote(r.get("lastPrice"), r.get("prevPrice24h"), r.get("highPrice24h"), r.get("lowPrice24h"),
-                      r.get("prevPrice24h"), r.get("volume24h"), 0, r.get("bid1Price"), r.get("ask1Price"))
+    q = make_quote(r.get("lastPrice"), r.get("prevPrice24h"), r.get("highPrice24h"), r.get("lowPrice24h"),
+                   r.get("prevPrice24h"), r.get("volume24h"), None, r.get("bid1Price"), r.get("ask1Price"))
+    oi_v = r.get("openInterest")
+    q["oi"] = float(oi_v) if oi_v not in (None, "") else None
+    return q
 
 
 class BrokerData:
@@ -45,9 +74,9 @@ class BrokerData:
         self.timeframe_map = TIMEFRAME_MAP
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
-        from broker.bybit.api.http_feed import cached_history
-        return cached_history("bybit", symbol, exchange, interval, start_date, end_date,
-                              lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
+        df = cached_history("bybit_linear", symbol, exchange, interval, start_date, end_date,
+                            lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
+        return merge_oi(df, fetch_oi_map(symbol, _ms(start_date), _ms(end_date, True)))
 
     def get_quotes(self, symbol, exchange):
         return fetch_quote(symbol, exchange)

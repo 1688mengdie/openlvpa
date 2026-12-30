@@ -1,4 +1,5 @@
 import pandas as pd
+from broker._shared.http_feed import cached_history, merge_oi
 from broker.okx.api.http_feed import (
     COLUMNS, depth_from_quote, http_get, make_quote, multiquotes,
 )
@@ -10,16 +11,42 @@ BASE = "https://www.okx.com"
 
 def inst_id(symbol):
     s = str(symbol).strip().upper().replace("-", "")
+    if s.endswith("SWAP"):
+        s = s[:-4]
     for q in ("USDT", "USDC", "USD"):
         if s.endswith(q) and s != q:
-            return s[:-len(q)] + "-" + q
-    return s
+            return s[:-len(q)] + "-" + q + "-SWAP"
+    raise ValueError(f"Unsupported OKX linear swap symbol: {symbol}")
 
 
 def _ms_date(d, end=False):
     from datetime import datetime
     dt = datetime.strptime(str(d)[:10], "%Y-%m-%d")
     return int(dt.timestamp() * 1000) + (86399999 if end else 0)
+
+
+def fetch_oi_map(symbol, start_ms, end_ms):
+    iid = inst_id(symbol)
+    out = {}
+    cursor_end = int(end_ms)
+    for _ in range(200):
+        payload = http_get(f"{BASE}/api/v5/rubik/stat/contracts/open-interest-history", {
+            "instId": iid, "period": "5m", "after": cursor_end,
+        }).json()
+        if payload.get("code") != "0":
+            raise ValueError(f"OKX open-interest-history error: {payload.get('msg')}")
+        rows = payload.get("data") or []
+        if not rows:
+            break
+        for r in rows:
+            t = int(r[0])
+            if int(start_ms) <= t <= int(end_ms) and len(r) > 2 and r[2] is not None:
+                out[t // 1000] = float(r[2])
+        oldest = min(int(r[0]) for r in rows)
+        if oldest <= int(start_ms) or oldest >= cursor_end:
+            break
+        cursor_end = oldest - 1
+    return out
 
 
 def fetch_bars(symbol, exchange, interval, start_date, end_date):
@@ -43,8 +70,8 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
             break
         for r in rows:
             t = int(r[0])
-            if s_ms <= t <= e_ms:
-                out.append((t // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), 0.0))
+            if s_ms <= t <= e_ms and (len(r) < 9 or str(r[8]) == "1"):
+                out.append((t // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), None))
         oldest = min(int(r[0]) for r in rows)
         if oldest <= s_ms or len(rows) < 2:
             break
@@ -58,8 +85,14 @@ def fetch_quote(symbol, exchange):
     if payload.get("code") != "0" or not rows:
         raise ValueError(f"OKX ticker error: {payload.get('msg') or symbol}")
     r = rows[0]
-    return make_quote(r.get("last"), r.get("open24h"), r.get("high24h"), r.get("low24h"),
-                      r.get("open24h"), r.get("vol24h"), 0, r.get("bidPx"), r.get("askPx"))
+    oi_payload = http_get(f"{BASE}/api/v5/public/open-interest", {"instType": "SWAP", "instId": inst_id(symbol)}).json()
+    oi_rows = oi_payload.get("data") or []
+    if oi_payload.get("code") != "0" or not oi_rows or oi_rows[0].get("oiCcy") is None:
+        raise ValueError(f"OKX open-interest error: {oi_payload.get('msg') or symbol}")
+    q = make_quote(r.get("last"), r.get("open24h"), r.get("high24h"), r.get("low24h"),
+                   r.get("open24h"), r.get("vol24h"), None, r.get("bidPx"), r.get("askPx"))
+    q["oi"] = float(oi_rows[0]["oiCcy"])
+    return q
 
 
 class BrokerData:
@@ -68,9 +101,9 @@ class BrokerData:
         self.timeframe_map = TIMEFRAME_MAP
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
-        from broker.okx.api.http_feed import cached_history
-        return cached_history("okx", symbol, exchange, interval, start_date, end_date,
-                              lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
+        df = cached_history("okx_swap", symbol, exchange, interval, start_date, end_date,
+                            lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
+        return merge_oi(df, fetch_oi_map(symbol, _ms_date(start_date), _ms_date(end_date, True)))
 
     def get_quotes(self, symbol, exchange):
         return fetch_quote(symbol, exchange)
