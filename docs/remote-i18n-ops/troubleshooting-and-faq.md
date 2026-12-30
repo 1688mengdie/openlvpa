@@ -1,0 +1,423 @@
+# 故障排查与常见问题 FAQ
+
+本篇按「症状 → 底层原因 → 正确定位与处理」组织，覆盖 MCP、MiniApp 释放、后端启动、券商会话、指标数据、下单超时、进程残留、策略调度时区与远控访问。文中路径约定：
+
+- `<用户配置根>`：默认 `%APPDATA%\openbitfun`（若设置了 `OPENBITFUN_USER_ROOT` 则为该变量值）
+- `<MiniApp根>`：`<用户配置根>\data\miniapps\openalgo`
+
+## 快速诊断清单
+
+遇到任何异常，先按顺序核对这 6 项再动手改配置：
+
+```
+┌───────────────────────────────────────────────────────────────────────────┐
+│  OpenLVPA 快速诊断清单                                                     │
+├───────────────────────────────────────────────────────────────────────────┤
+│  [ ] 1. 宿主桌面端是否在运行？OpenAlgo MiniApp 是从「空间」卡片打开的吗？     │
+│  [ ] 2. <MiniApp根>\openalgo-runtime.json 存在吗？里面 port 是多少？         │
+│  [ ] 3. MCP 配置 args[2] 写的 host:port 与上面 port 一致吗（不是 18741）？   │
+│  [ ] 4. 会话模式是 Standard/Ultimate/Creative 还是 Minimal（极简不挂 MCP）？│
+│  [ ] 5. 改完 MCP 配置后，在「设置 → MCP 服务器」点过启动/重连了吗？           │
+│  [ ] 6. 券商会话是否过期/日切？日志 <MiniApp根>\logs\server.log 报了什么？   │
+└───────────────────────────────────────────────────────────────────────────┘
+```
+
+## 故障速查总表
+
+| # | 症状 | 首要根因方向 | 跳转 |
+|:--|:--|:--|:--|
+| 1 | Agent 会话里找不到 `openalgo` MCP 工具 / 工具数为 0 | 极简模式不挂 MCP，或 `args` 第 3 项端口写错、未点界面重连 | [FAQ-1](#faq-1) |
+| 2 | MCP 只有 37 个工具，看不到 `place_order` 等 14 个工具 | 开了 `OPENALGO_MCP_READ_ONLY=1`，属正常保护 | [FAQ-2](#faq-2) |
+| 3 | MCP 连上但某个工具集（如 `research`）缺失 | `OPENALGO_MCP_TOOLSETS` 裁剪或设错导致回退/空集 | [FAQ-3](#faq-3) |
+| 4 | 直接改 `app.json` 后 MCP 仍连旧配置或进程没拉起 | 文件监听只重载配置不自动拉起新子进程，需界面重连 | [FAQ-4](#faq-4) |
+| 5 | MiniApp 显示的还是旧版界面/旧词表 | `version`+`hash` 未变触发 Skip，或 `local_override` 保护 | [FAQ-5](#faq-5) |
+| 6 | 打开了错误的 MiniApp 落点（版本混杂） | 共享用户根与自定义 `OPENBITFUN_USER_ROOT` 混用 | [FAQ-6](#faq-6) |
+| 7 | OpenAlgo MiniApp 打不开、卡在启动错误页 | 托管 Python 启动失败、后端异常退出或健康检查未过 | [FAQ-7](#faq-7) |
+| 8 | 动态端口占用/防火墙/安全软件拦截 | `free_port` 分配后绑定受限或安全软件拦截子进程 | [FAQ-8](#faq-8) |
+| 9 | 掘金 `cngm` 登录失败或提示缺 Token | 本机 `gmterm-serv` 未启动/未登录，或 Token 过期与死桥 | [FAQ-9](#faq-9) |
+| 10 | 天勤 `cntqsdk` 登录失败或模式不对 | 快期用户名密码错，或 `TqKq`/`TqAccount` 环境变量理解反了 | [FAQ-10](#faq-10) |
+| 11 | 券商每天/隔段时间要重新登录 | 券商 Token 生命周期、日切规则或单会话互斥 | [FAQ-11](#faq-11) |
+| 12 | 四象/乾坤指标不出线、显示「无主动买卖量数据」 | 缺真实 `oi`/`delta`，天勤历史估算未在线累积 | [FAQ-12](#faq-12) |
+| 13 | 持仓量出现假 `P` 跳变或 `aggTrades` 查不到 | 跨所混接 OI 或误用已拆除 `/api/v1/orderflow` | [FAQ-13](#faq-13) |
+| 14 | 1m 本地库数据没更新 | 磁盘安全闸低于阈值暂停同步，或 cwd/目录写错 | [FAQ-14](#faq-14) |
+| 15 | 下单超时返回 `retry_safe: false` | 写操作超时无幂等键，券商可能已收到单 | [FAQ-15](#faq-15) |
+| 16 | 桌面或远控界面点了外链打不开 | 浏览器弹窗拦截或宿主 `openExternal` 权限受限 | [FAQ-16](#faq-16) |
+| 17 | 退出后担心黑窗/孤儿进程残留 | 窗口未真正退出宿主，或需按精确路径辨认 MiniApp `python.exe` | [FAQ-17](#faq-17) |
+| 18 | 策略定时到点不跑或差了 2.5 小时 | 调度硬编码 IST（`Asia/Kolkata`），比北京时间晚 2.5 小时 | [FAQ-18](#faq-18) |
+| 19 | 升级重释放后自写策略脚本/OpenScript 不见了 | 不在 `KEEP` 与 `indicators` 豁免名单内，被 `prune_stale` 清理 | [FAQ-19](#faq-19) |
+| 20 | 远控手机/浏览器打开报网络连接失败 | 误用旧 `127.0.0.1` 直连链接，未走 NSH 原生 `window.app` 桥 | [FAQ-20](#faq-20) |
+| 21 | 文档/免责声明/AGPL 完整源码入口在哪 | 右下角常驻链接、仓库文档与 `DISCLAIMER.md` | [FAQ-21](#faq-21) |
+
+---
+
+## MCP 连接与工具权限
+
+### FAQ-1：MCP 连不上、工具数为 0 或 `mcpserver.py` 报错退出 {#faq-1}
+
+**症状**：在 Agent 会话中 `@` 提及 MCP 找不到 `openalgo`，或工具列表里没有任何 `openalgo` 工具，MCP 卡片显示连接失败/退出码非 0。
+
+**底层原因与逐项排查**：
+
+1. **当前会话处于极简模式（Minimal）**：
+   - 源码 `modes/minimal.rs` 中 `include_dynamic_mcp_tools() -> false`，默认工具只有 `Read, Edit, Write, ExecCommand, WriteStdin, ExecControl`，**极简模式设计上就不挂载动态 MCP 工具，也没有军团派发工具**。
+   - **处理**：新建会话时把会话模式切换为 `Standard`（标准）、`Ultimate`（极致）或 `Creative`（创造），再测试 MCP。
+2. **`args` 参数个数或第 3 项格式写错**：
+   - `mcpserver.py` 源码开头硬性要求 `len(sys.argv) >= 3`（不足直接抛 `ValueError("API key and host must be provided as command line arguments")`）。
+   - 正确 `args` 必须是 **3 个元素**：
+     - `args[0]`：`<MiniApp根>\app\mcp\mcpserver.py`（完整路径，带 `.py`）
+     - `args[1]`：64 位 OpenAlgo API Key（对应 Python `sys.argv[1]`）
+     - `args[2]`：**完整 `http://127.0.0.1:<实际port>`**（对应 Python `sys.argv[2]`）
+   - 常见错法：
+     - `args[2]` 只写了裸端口号 `"54321"` 或只写了 `"127.0.0.1"`（SDK `api(host=...)` 需要完整 URL）；
+     - 照抄旧文档写成 `http://127.0.0.1:18741` 或 `http://127.0.0.1:5000`——本发行后端每次启动用 `free_port()` 动态分配端口，没有 `18741` 也没有 `proxy_port`；
+     - 以为 stdio 模式会从环境变量 `OPENALGO_PORT` / `HOST_SERVER` 读端口——`mcpserver.py` stdio 分支**只读 `sys.argv[1]` 和 `sys.argv[2]`**。
+   - **处理**：用记事本/Node 读取 `<MiniApp根>\openalgo-runtime.json` 的 `port` 字段，拼成 `http://127.0.0.1:<port>` 填入 `args` 最后一项。
+3. **`command` 路径不对**：`command` 必须指向 MiniApp 自带的托管 Python：`<MiniApp根>\python\python.exe`（即 `python/python.exe`），不要用系统 `python.exe`（系统 Python 没装 `tqsdk`、OpenAlgo SDK 等依赖，会 `ModuleNotFoundError`）。
+4. **配置文件层级嵌套写错**：
+   - 若你手改的是文件 `<用户配置根>\config\app.json`，外层键是 `"mcp_servers": { "mcpServers": { "openalgo": { ... } } }`。
+   - 若你在 NSH 界面 **设置 → MCP 服务器 → JSON 视图** 里编辑，看到的顶层是 **`{"mcpServers": { ... }}`**（不带外层 `mcp_servers`）。两个地方照抄同一文本会导致嵌套多一层 `mcp_servers` 或缺层，MCP 服务无法识别。
+5. **OpenAlgo 后端本身没在运行**：MCP stdio 进程起来后只是通过 HTTP 调 OpenAlgo Flask 接口；后端没启动时 `tools/list` 虽可能注册工具但调用 `get_quote` 会连接失败。先在 NSH 打开一次 OpenAlgo MiniApp 卡片让后端启动并确认 `<MiniApp根>\openalgo-runtime.json` 已更新。
+
+**标准 MCP 配置参考模板（界面 JSON 视图用，直接手改 `config/app.json` 时外面再包一层 `"mcp_servers": {...}`）**：
+
+```json
+{
+  "mcpServers": {
+    "openalgo": {
+      "command": "<MiniApp根绝对路径>\\python\\python.exe",
+      "args": [
+        "<MiniApp根绝对路径>\\app\\mcp\\mcpserver.py",
+        "<64位API_KEY>",
+        "http://127.0.0.1:<从openalgo-runtime.json读取的port>"
+      ],
+      "env": {
+        "OPENALGO_MCP_READ_ONLY": "1"
+      },
+      "enabled": true,
+      "autoStart": true
+    }
+  }
+}
+```
+
+### FAQ-2：MCP 只见 37 个工具，没有 `place_order`、`analyzer_toggle` 等 {#faq-2}
+
+**症状**：MCP 能正常连上，`tools/list` 返回 **37** 个工具而不是源码里统计的 51 个。
+
+**底层原因**：这是你（或默认安全模板）配置了 `"OPENALGO_MCP_READ_ONLY": "1"` 的正常保护结果。`mcpserver.py` 判断真值集合为 `{"1","true","yes","on"}`（不区分大小写），把 `write=True` 或 `destructive=True` 的 **14 个写工具**过滤掉，且这些工具**根本不注册进 `tools/list`**（不是调用时才报权限错误）：
+
+- `orders` 工具集全部 11 个（含 `place_order`、`place_smart_order`、`place_basket_order`、`modify_order`、`cancel_order`、`cancel_all_orders`、`close_all_positions`、`analyzer_toggle` 等；注意 `analyzer_toggle` 因改动账户模式被归为写工具）；
+- `utility` 工具集里的 3 个外发告警工具（`send_telegram_alert`、`send_slack_alert`、`send_discord_alert`）。
+
+**处理**：
+
+- 做研究、看盘与军团量价分析时，**保持只读开启就是最佳状态**，可用工具是 `orders` 之外的 37 个只读工具（含 `account` 9 个、`marketdata` 17 个、`research` 9 个、`utility` 2 个）。
+- 若确认需要在受控环境中让 Agent 用写工具：先在 Analyzer 模拟模式下验证，再到 MCP 配置 `env` 中移除 `OPENALGO_MCP_READ_ONLY`（或设为 `"0"`），保存后重连 MCP。实盘环境不建议对 Agent 关闭只读保护，配合 `semi_auto` 人工审批更稳。
+
+### FAQ-3：想按工具集裁剪工具，结果工具数变 0 或比预期少 {#faq-3}
+
+**底层原因**：`OPENALGO_MCP_TOOLSETS` 是逗号分隔的 toolset 白名单，只接受以下 **5 个精确名字**（自动转小写、去空格）：
+
+- `orders`（11 个，全写）
+- `account`（9 个，全只读）
+- `marketdata`（17 个，全只读）
+- `utility`（5 个，其中 3 个写）
+- `research`（9 个，全只读）
+
+行为细节：
+
+- 若解析后的有效集合为空（例如全是拼错的名字），代码**回退为全部 5 个 toolset**，同时把未知名字记入 `UNKNOWN_TOOLSETS`。
+- 若有效集合非空，未列出的 toolset 里的工具**全部不注册**。
+- 与只读叠加举例：`OPENALGO_MCP_TOOLSETS="orders"` 且 `OPENALGO_MCP_READ_ONLY="1"` 时，`orders` 11 个全是写工具被过滤光，**最终注册 0 个工具**。
+
+**处理**：研究型军团推荐配置 `"OPENALGO_MCP_TOOLSETS": "marketdata,account,research,utility"`（若再开只读，`utility` 只留 2 个只读工具），或直接不设 `OPENALGO_MCP_TOOLSETS` 只用 `OPENALGO_MCP_READ_ONLY=1` 获得全部 37 个只读工具。
+
+### FAQ-4：直接手改 `config/app.json` 后 MCP 还是旧参数 {#faq-4}
+
+**底层原因**：宿主对 `app.json` 的文件监听会重新加载配置文本，但**不会自动拉起或替换新增/变更的 MCP stdio 子进程**。旧子进程仍在内存里用旧 `args` 跑，直到被显式 reconcile/重启。
+
+**处理**：打开 NSH **设置 → MCP 服务器**，找到 `openalgo` 卡片点击 **停止 / 启动**（或 **重连 / 重启**）按钮；或者进入该页面的 **JSON 视图编辑器** 粘贴 `{"mcpServers": {...}}` 后点保存，由前端保存动作触发 MCP reconcile。修改后让 Agent 先调只读的 `get_openalgo_version` 或 `analyzer_status` 验证新连接真实可用。
+
+## MiniApp 版本、释放与后端启动
+
+### FAQ-5：升级安装后打开 MiniApp 显示的还是旧版界面 {#faq-5}
+
+**底层原因（源码精确机制）**：
+
+1. **`.builtin-manifest.json` 的 `version` + `hash` 命中 Skip**：内置播种器比较落点 `<MiniApp根>\.builtin-manifest.json` 里的 `version` 与 `hash` 和安装包内置资产是否完全一致，完全一致就 `Skip` 不重写。
+2. **本地定制覆盖标记 `local_override`**：若你之前用创造模式或自定义工具改过内置 MiniApp 源文件并触发了 `local_override` 标记，`builtin.rs` 会返回 `PreservedLocalOverride` **故意保留本地版本不覆盖**，只在详情里显示有新版本可更新。
+3. **打开的不是同一个落点**：你可能改了/看的是 A 目录（例如开发模式或自定义 `OPENBITFUN_USER_ROOT` 启动的实例），而正式桌面端读的是共享目录 `%APPDATA%\openbitfun\data\miniapps\openalgo`。
+
+**处理步骤（安全、不删共享根）**：
+
+1. 先核实当前 MiniApp 的真实目录：查看正在运行的桌面进程环境或打开 `<MiniApp根>`（默认 `%APPDATA%\openbitfun\data\miniapps\openalgo`）查看 `.builtin-manifest.json` 与 `source\ui.js` 的修改时间。
+2. 在 NSH 中打开「空间」→ 点 OpenAlgo 卡片菜单进入 **详情 / Manage**，查看版本信息及是否标记了本地修改（`local_override`）。
+3. 若确认是自己不再需要的 `local_override` 本地改动，在详情页通过宿主提供的「恢复内置版本 / 重置为内置」类入口清除本地覆盖标记（或在备份后按 [目录与备份](directories-and-backup.md) 第 6.3 节仅重置 `data\miniapps\openalgo` 这一个目录，让新版安装包完整重释放）。
+4. **绝对不要**为了「刷新一下」去删整个 `%APPDATA%\openbitfun` 用户配置根——那会连同你的 `agents\`、模型配置、`config\app.json` 一起删掉。
+
+### FAQ-6：不确定自己打开的 MiniApp 目录与版本落点 {#faq-6}
+
+**定位方法**：OpenAlgo 是共享用户配置目录，任何宿主只要 `dataNamespace` 是 `openbitfun` 且没设 `OPENBITFUN_USER_ROOT`，都用同一个目录。若你在跑 `pnpm run desktop:dev -- --isolated-data` 或自己设了环境变量的开发实例，它的用户配置根在 checkout 内 `.openbitfun/desktop-dev/` 下（或你指定的目录）。
+
+**核实命令（只读，不修改任何文件）**：
+
+```powershell
+# 查看默认共享落点的版本清单与运行端口
+$MiniRoot = Join-Path $env:APPDATA 'openbitfun\data\miniapps\openalgo'
+Get-Content (Join-Path $MiniRoot '.builtin-manifest.json') -Raw
+Get-Content (Join-Path $MiniRoot 'openalgo-runtime.json') -Raw
+Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWriteTime, Length
+```
+
+对比你在界面里看到的版本/界面布局与 `ui.js` 最后修改时间是否吻合本次安装时间。
+
+### FAQ-7：OpenAlgo MiniApp 打不开、提示启动失败或一直转圈 {#faq-7}
+
+**底层原因**：引导壳执行 `python/python.exe openalgo_start.py` 超时（`timeout: 60000` 60 秒）或返回非零退出码，或者后端进程起来后在 `/health/status` 健康检查前崩溃。
+
+**正确定位步骤**：
+
+1. **先看 MiniApp 自身日志（最准确的一手报错）**：
+   - `<MiniApp根>\logs\server.log`：Flask-SocketIO 后端子进程的真实 stdout/stderr，Python 异常堆栈（缺模块、数据库损坏、密钥解密失败、端口绑定失败）都写在这里。
+   - `<MiniApp根>\logs\supervisor.log`：后端 supervisor 进程的启动/拉起日志。
+   - `<MiniApp根>\app\log\` 下 OpenAlgo 应用自身的日志文件（按日期/类型命名）。
+
+   用 PowerShell 快速看最后 50 行（只读）：
+
+   ```powershell
+   $MiniRoot = Join-Path $env:APPDATA 'openbitfun\data\miniapps\openalgo'
+   Get-Content (Join-Path $MiniRoot 'logs\server.log') -Tail 50
+   Get-Content (Join-Path $MiniRoot 'logs\supervisor.log') -Tail 30
+   ```
+
+2. **检查后端子进程是否存活**：查看 `openalgo-runtime.json` 中的 `child_pid`、`supervisor_pid` 与 `port`，确认对应进程是否存在：
+
+   ```powershell
+   $rt = Get-Content (Join-Path $env:APPDATA 'openbitfun\data\miniapps\openalgo\openalgo-runtime.json') -Raw | ConvertFrom-Json
+   Get-Process -Id $rt.child_pid, $rt.supervisor_pid -ErrorAction SilentlyContinue
+   ```
+
+3. **健康检查接口自测（在桌面本机 PowerShell 里跑，不是手机）**：用上面读到的 `$rt.port` 测试本机回环健康接口（预期返回包含 `"serviceId":"openalgo"` 的 JSON）：
+
+   ```powershell
+   Invoke-RestMethod "http://127.0.0.1:$($rt.port)/health/status" -TimeoutSec 5
+   ```
+
+4. **常见具体原因对应处理**：
+   - `.env` 权限只读或被杀毒软件锁定导致首次写密钥失败：确保 MiniApp 目录可写（装在 `%LOCALAPPDATA%\Programs` 和用户配置目录下通常不会有权限问题，若手动改过 ACL 请恢复当前用户完全控制）。
+   - 磁盘满或 `app/db` 损坏：查看 `server.log` 是否有 `database is malformed` 或磁盘写入失败，按 [目录与备份](directories-and-backup.md) 恢复备份。
+   - 释放目录残缺（例如外部杀毒软件隔离了 `python\` 下某个 DLL 或 `python.exe`）：确认 `<MiniApp根>\python\python.exe` 与 `<MiniApp根>\app\app.py` 都存在；缺失时恢复隔离项后按 6.3 节只重置 `openalgo` MiniApp 目录触发完整重释放。
+
+### FAQ-8：端口占用、防火墙或安全软件拦截后端 {#faq-8}
+
+**底层原因**：OpenAlgo 后端通过 `socket.bind(("127.0.0.1", 0))` 向操作系统申请一个空闲端口，由 OS 直接分配可用端口号，因此**不存在固定 `18741` 被占导致顺延失败的问题**（后端也不监听 `0.0.0.0`，只默认绑 `127.0.0.1`）。但仍有两类真实干扰：
+
+- 第三方「端口保护/ARP 防火墙/HIPS」类安全软件拦截未知签名的 `python.exe` 监听本地 socket 或拦截 WebSocket（默认 `WEBSOCKET_PORT` `8765`）；
+- 安全软件实时扫描对 `python\Lib\site-packages` 大量文件首次读取限速，导致 60 秒启动超时。
+
+**处理**：把 `<MiniApp根>\python\python.exe` 与 `<MiniApp根>\app` 加入安全软件的受信任/白名单目录；确认防火墙允许本机回环（127.0.0.1）通信，然后重新打开 MiniApp 触发 `openalgo_start.py` 重启。
+
+### FAQ-9：掘金 `cngm` 登录失败、提示 Token 错误或连接被拒 {#faq-9}
+
+**症状与底层原因**：
+
+- 报错「请输入 GM Token（api_key）或启动并登录本机掘金终端后重试」：说明你没在 Broker Configuration 填 `BROKER_API_KEY`（GM Token），且自动调 `local_token` 从本机掘金终端取 token 也没拿到——**99% 是本机掘金终端 `gmterm-serv` 没启动或没登录**。
+- 报错含 `connection refused`、`10061`、`serv_addr`、`bridge process exited`、`broken pipe`、`无法连接到终端服务`：说明掘金本地 RPC 终端服务地址不可达或桥接子进程曾经退出。
+
+**处理步骤**：
+
+1. 启动本机**掘金量化终端**并用你的掘金账号登录成功（仅启动 OpenLVPA 不会替你启动掘金终端）。
+2. 打开任务管理器或用 PowerShell 确认掘金终端服务进程存在（进程名常见为 `goldminer3.exe`、`gmterm-serv.exe`）：
+
+   ```powershell
+   Get-Process | Where-Object { $_.ProcessName -match 'goldminer|gmterm' } | Select-Object ProcessName, Id, StartTime
+   ```
+
+3. 掘金插件的 `gm_session.py` 已带**死桥复用修复**：检测到上述断连特征会重建桥接，不需要手工杀 Python；但前提仍是掘金终端本身在线。确认掘金终端登录后，回到 OpenAlgo `/broker` **重新发起一次 `cngm` 登录**。
+4. 若仍失败，到掘金终端「系统设置 / 密钥管理」确认或复制 GM Token，在 OpenAlgo **Broker Configuration → `cngm`** 中显式填入 API Key 字段（`api_key`），`api_secret` 填 `account_id`（可选，留空默认处理）后保存再登录。
+5. 检查历史 `oi` 与 `delta` 是否全为 `null` 时：确认掘金行情权限与交易所代码（`SHFE`/`DCE` 等）匹配，不要用掘金不支持的股票指数交易所代码查期货。
+
+### FAQ-10：天勤 `cntqsdk` 登录失败或分不清模拟/实盘 {#faq-10}
+
+**底层原因与处理**：
+
+1. **账号密码含义**：`cntqsdk` 界面上的 API Key（`BROKER_API_KEY`）和 Secret（`BROKER_API_SECRET`）是**天勤（快期）账户的用户名和密码**（传给 `TqAuth`），不是期货公司资金账号密码。填反或拿期货资金账号填进去会导致 `TqAuth` 鉴权失败。
+2. **`TqKq`（快期模拟）与 `TqAccount`（实盘）切换在 `app/.env`**：
+   - `app\.env` 中 `TQ_BROKER_ID`、`TQ_ACCOUNT_ID`、`TQ_ACCOUNT_PASSWORD` **三个都非空**才进入 `TqAccount` 实盘模式；任一留空即回退 `TqKq()` 模拟模式。
+   - 若你以为自己在模拟盘，却发现单子去了实盘期货户（或反之），立即打开 `<MiniApp根>\app\.env` 检查这三行 `TQ_*` 值，改对后重启 OpenAlgo MiniApp 后端再登录。
+   - 天勤账号密码独立登录，**不需要掘金终端运行**；不启动掘金终端不影响 `cntqsdk` 行情与持仓量链路。
+3. **网络与时间同步**：天勤服务器对本地系统时间偏差敏感。若系统时间慢/快几分钟导致握手或行情异常，在 Windows「日期和时间设置」开启自动同步时间后再重试。
+
+### FAQ-11：券商经常提示要重新登录，或切券商后行为异常 {#faq-11}
+
+**底层原因**：
+
+- **Token 生命周期与日切**：期货券商会话通常每日结算后（日切）或券商服务器维护后作废；掘金 GM Token 到期、天勤日切重连都会导致旧会话失效。OpenAlgo 自身的网页登录状态还没过期时，券商 Token 也可能已失效。
+- **10 分钟登录窗口**：从 `/broker` 点「Login with ...」生成的一次性登录状态有效期只有 **10 分钟**，且只能用一次、要求同一浏览器来源。放久了再点回调链接或分享给别人点都会被拒（提示「This broker login was not started from OpenAlgo...」）。
+- **单实例单活跃券商会话**：OpenAlgo 一个实例同一时间只连一个券商账户。在 `/broker` 切换券商时若有旧策略或 Agent 在后台持续调接口，切换中途失败会保留旧会话。
+
+**处理**：到 `/broker` 重新发起登录；日切或收盘后先暂停 Python 策略/OpenScript 部署与 MCP 写操作，完成重新登录、确认 Dashboard 资金刷新后再恢复。
+
+## 指标、OI 与 1m 数据
+
+### FAQ-12：四象/乾坤指标不出线、空白或表格显示「无主动买卖量数据」 {#faq-12}
+
+**底层原因（代码口径）**：四象和乾坤都严格遵循「缺真实数据不伪造、不补零」。它们的 `P`（OI 差分）与 `N`（`delta`）任何一方为 `null` 时，`JD = P + N` 和 `JK = P - N` 都不会计算（保持 `null`）。在 OpenAlgo 指标契约里 `null` 代表缺口（gap），图表自然画不出连续线。
+
+**逐项定位**：
+
+1. **当前合约本身不支持 `oi`/`delta`**：股票现货、指数没有期货持仓量概念，部分指标选择器（如原生 Open Interest）对 cash/index 直接抑制 OI；四象/乾坤需要选期货合约或加密永续合约。
+2. **天勤 `delta` 是实时盘口估算，不补更早历史**：
+   - `delta_est.py` 只有当报价里同时有有效最新价 `ltp`、买一 `bid`、卖一 `ask` 且满足 `ask >= bid` 时，才按「成交价 ≥ 卖一记主动买、≤ 买一记主动卖」累积进 `cn_delta_est.db`。
+   - 刚启动天勤会话时，**今天早盘更早的几小时如果后端不在线就没有快照记录**，那段历史的 `delta` 就是缺口。让天勤会话保持在线一段时间（四象/乾坤每 30 秒刷新一次），看实时新形成的 K 线或较晚时段。
+   - 确认估算库文件已在生成：`<MiniApp根>\app\db\history_1m\cn_delta_est.db`（若设了 `OPENALGO_1M_DIR` 则在对应目录）。
+3. **掘金 `oi` 有但 `delta` 无**：掘金插件保证主连与普通合约历史带真实 `oi`，但某次历史响应若缺 `delta` 字段，四象/乾坤同样会因 `N === null` 显示缺口。此时先检查是否已登录 `cngm` 会话（未登录券商时数据源路由可能回退到 `cnhistory` 公共源，公共源历史未必有完整 `delta`）。
+4. **打开方式检查**：确认指标添加在期货合约的 `/charts` 图表上，且网络面板/后端日志没有鉴权失败（`/api/v1/history` 需要有效会话或 `apikey`；在 MiniApp 内由 `worker.js` 自动补会话 `apikey`，若用外部网页直连则必须自己传 `apikey`）。
+
+**切记**：不要把 `null` 改成 `0` 来「让线出来」——`0` 会被当成真实的零变动数值，违背量价持仓分析的真实语义（见 [四象与乾坤专篇](../strategy/sixiang-qiankun.md)）。
+
+### FAQ-13：持仓量出现假 `P` 跳变，或找不到 `/api/v1/orderflow` 接口 {#faq-13}
+
+**底层原因**：
+
+- **假 `P` 跳变**：把不同交易所或不同合约的 OI 序列拼在一起做差分（例如 A 段用币安 OI、B 段切到 OKX 或本地空档补 0）会算出虚假的巨额增减仓 `P`。OpenLVPA 的 OI 历史与实时快照设计为同源连续序列，本身不跨所差分；如果你自己写外部脚本拼接数据，必须保证 `symbol`、合约月份与交易所来源一致。
+- **`/api/v1/orderflow` 404**：该私有旁路**已彻底拆除**（OpenAlgo 源码与种子补丁全树 0 命中），旧文档或 `canon-final/策略实现指南.md` 早期行号里提到的 `orderflow` 示例已失效。不要再去请求它，也不要尝试恢复私有旁路路由。
+
+**正确做法**：统一调用原生 **`POST /api/v1/history`**（在 MiniApp 页面内由 `window.app.call('http')` 转发），参数带 `symbol`、`exchange`、`interval`、`start_date`、`end_date`：
+
+- 查 K 线：`interval` 传 `"1m"`、`"5m"`、`"D"` 等标准周期；
+- 查按需逐笔 `aggTrades`：`interval` 传 `"aggTrades"`，`exchange` 必须为 `CRYPTO`（`history_service` 会自动强制路由 `broker="cnhistory"` 查本地 `agg_trades` 归档表；数据不足时先保持后端在线让归档同步累积，不伪造更早逐笔）。
+
+### FAQ-14：本地 1m 历史库很久没新增 K 线 {#faq-14}
+
+**底层原因与排查**：
+
+1. **磁盘安全闸触发（最常见）**：同步器 `sync_1m.py` 每轮跑之前都检查 `disk_ok`——目标盘可用空间必须 ≥ `OPENALGO_MIN_FREE_GB`（默认 **20 GiB**）。低于阈值时日志会打警告 `1m sync paused: free disk ... below threshold` 并暂停写入以保护磁盘。查看 `<MiniApp根>\logs\server.log` 有无这行警告，清理磁盘或把 `OPENALGO_1M_DIR` 指向空间充足的大盘（改环境变量后需重启后端）。
+2. **同步节奏理解偏差**：`sync_1m.start_background()` 是 daemon 循环线程——启动后 **sleep 5 秒**开始首轮，每轮结束后 **sleep 60 秒**再跑下一轮。它没有「延迟 120 秒」「每 30 分钟拉日 zip/月 zip」的机制，增量延迟约 1 分钟级。
+3. **看错目录**：默认落点是 `<MiniApp根>\app\db\history_1m\` 下的 `crypto_1m.db` 和 `cn_futures_1m.db`，不是 `data\history_1m\`。如果你手动运行过下载脚本但没设 `--root` 对齐 `default_dir()`，可能下载到了别处。手动下载务必先 `cd` 到 `<MiniApp根>\app` 再运行 `<MiniApp根>\python\python.exe -m broker.cnhistory.hist1m.download`。
+
+## 下单、外链与进程
+
+### FAQ-15：MCP 下单超时返回 `retry_safe: false`（或 `verify_first: true`） {#faq-15}
+
+**底层原因**：`mcpserver.py` 中写操作遇到 `httpx.TimeoutException` 或 OpenAlgo SDK 返回 `timeout_error` 时，`_fail`/`_write_result` 返回 `retry_safe=False, verify_first=True`。因为下单请求**没有客户端幂等键**，超时可能是「券商已成交但响应在路上丢了」，盲目重发会造成重复下单。（对比：只读操作超时 `retry_safe=True`；`connection_error` 表示根本没连上、请求未提交，才可安全重试。）
+
+**处理步骤（严格按顺序）**：
+
+1. **绝不立刻重发同一个 `place_order` / `place_smart_order` / `place_basket_order`**。
+2. 调用只读工具核查真实状态（这些只读工具在 `OPENALGO_MCP_READ_ONLY=1` 下也能用）：
+   - `get_order_book`：查委托簿里是否已多出这笔委托、状态是 pending 还是 complete；
+   - `get_trade_book`：查成交簿里是否已有对应成交记录；
+   - `get_position_book`：查持仓数量是否已发生相应变化；
+   - 若响应里给到了具体 `order_id` 且返回指引 `verify_with` 指定了 `get_order_status`，按指定工具传该 `order_id` 精确查单。
+3. 核对完毕后，由你本人决定是否需要补单、撤单（`cancel_order`）或平仓。若同时打开了 `semi_auto` 模式，实盘单本来就会先卡在 Action Center 等审批，到 Action Center 看一眼队列也能判断单子有没有真正发出去。
+
+### FAQ-16：界面上的官方论坛、GitHub 或「完整源码 (AGPL-3.0)」外链打不开 {#faq-16}
+
+**底层原因与处理**：
+
+- 外链代码统一调用 `window.app.system.openExternal(raw)`（原生桥 `bridge_builder.rs`），依赖宿主「允许打开外部链接」权限（`meta.json` 中 `permissions.host.open_external` 为 `true`）。
+- **在远控（手机/远端浏览器）下**：若系统或浏览器拦截了未直接由用户点击手势触发的弹窗（例如外链藏在异步回调后），允许该站点的「弹出式窗口和重定向」后**手动再点一次链接**。
+- **在桌面下**：检查系统默认浏览器是否已设置；Windows 默认浏览器异常时可先设置默认浏览器再试。
+- 右下角「完整源码 (AGPL-3.0)」链接是固定在页面右下角的独立 DOM（不随内部路由切换消失）。若它临时没出现，刷新 MiniApp 界面即可重新挂载。
+
+### FAQ-17：担心黑窗、退出后有孤儿 `python.exe` 进程残留 {#faq-17}
+
+**现行种子已有的防护（源码事实）**：
+
+- **全程无黑窗**：`openalgo_start.py` 定义 `_CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW`，启动后端和 supervisor 子进程均带该标志；宿主 `shell.exec` 的 `create_command` 本身也是原生无窗口创建。MCP stdio 子进程的 stderr 在合成补丁中由 `Stdio::piped()` 改为 `Stdio::null()`，防止 stderr 管道缓冲写满引发断管重连风暴（进程窗口同样由宿主无窗拉起）。
+- **Job Object 进程树绑定**：后端进程放在命名 Job Object（`Local\OpenLVPA.OpenAlgo.<hash>`，设 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）内。supervisor 监听宿主注入的 `OPENLVPA_HOST_PID`（NSH 主进程 PID），宿主进程退出后 Job 内整棵后端进程树随之终止。
+- **停止脚本精准不误杀**：当宿主触发 `miniapp_worker_stop` 停止 MiniApp worker 时，会对 `openalgo` 调 `openalgo_stop.py`：先 `TerminateJobObject` 停本 Job 树，再对 `openalgo-runtime.json` 里的 `supervisor_pid` / `child_pid` 用 `QueryFullProcessImageNameW` 核实可执行文件路径**严格等于 `<MiniApp根>\python\python.exe`** 才结束进程。
+- **MCP 进程独立稳定**：OpenAlgo 启停脚本只处理自己 Job 与上述 PID，**从不无差别强杀 MCP 的 `mcpserver.py` 进程或其它 Python 进程**。MCP 的 stdio 生命周期由 NSH MCP 管理器管理。
+
+**正确退出方式**：
+
+- 关闭桌面主窗口或从应用菜单选择退出（而不是只关 OpenAlgo 的 MiniApp 标签页——部分窗口销毁路径只停 JS worker 而保留后端以便下次秒开，这是设计取舍）。宿主进程一旦退出，Job Object 会回收后端进程树。
+
+**若怀疑异常残留，先按命令行精确辨认，严禁无差别强杀**：
+
+> **严禁执行** `taskkill /IM python.exe /F` 或 `Get-Process python | Stop-Process -Force`！本机可能同时跑着掘金桥接、其它 MiniApp 或你的 MCP `mcpserver.py`，无差别杀 Python 会误杀它们。
+
+正确的做法是用 WMI/CIM 按**可执行路径或命令行精确匹配当前 `<MiniApp根>`** 来辨认（先只看不动，确认无误后再决定结束）：
+
+```powershell
+$PyDir = Join-Path $env:APPDATA 'openbitfun\data\miniapps\openalgo\python'
+# 第一步：只列出 ExecutablePath 位于该 MiniApp 自带 python\ 目录下的 python.exe（不杀任何进程）
+$procs = Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object {
+  $_.ExecutablePath -and $_.ExecutablePath.StartsWith($PyDir, [System.StringComparison]::OrdinalIgnoreCase)
+}
+$procs | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine | Format-List
+
+# 第二步：只有确认上面列出的 PID 全部是该 MiniApp 的后端残留（例如已是孤儿、宿主早已退出）时，
+# 核对 PID 列表后按明确 PID 结束（把下面数组换成你亲眼核对过的 PID）
+# $confirmedPids = @(12345, 12346)
+# foreach ($pidToStop in $confirmedPids) { Stop-Process -Id $pidToStop -Force }
+```
+
+上面的 `StartsWith` 精确匹配该 MiniApp 自带的 `python\` 目录（如 `C:\Users\Administrator\AppData\Roaming\openbitfun\data\miniapps\openalgo\python\python.exe`），不会命中其它软件或其它 MiniApp 的 Python。若只是想重启干净的 MCP 进程，优先在 **设置 → MCP 服务器** 点停止/启动卡片按钮。
+
+## 策略、释放与远控
+
+### FAQ-18：Python 策略定时时间到点不触发，或者比预期晚了/早了 2.5 小时 {#faq-18}
+
+**底层原因（硬编码 IST）**：`blueprints/python_strategy.py` 源码写死 `IST = pytz.timezone("Asia/Kolkata")`，`BackgroundScheduler` 与 `CronTrigger` 全部使用该时区。OpenScript 的 24h `HH:MM` 调度（`openscript.md` 说明）同样按 IST 解释。**它既不是服务器本地时区，也不能通过参数改成北京时间。**
+
+印度标准时间 IST 是 UTC+5:30，北京时间（UTC+8）比 IST 快 **2.5 小时**——也就是说你在北京时间 09:00 看，如果按北京时间直觉填了 `09:00`，调度器会在 IST 09:00（即北京时间 **11:30**）才触发，整整晚了 2.5 小时。
+
+**换算方法与实例**：**页面填写的 `schedule_start` / `schedule_stop` = 期望的北京时间 − 2 小时 30 分**。
+
+| 期望北京时间（UTC+8） | 应填入页面的 IST 时间（`HH:MM`） | 场景示例 |
+|:--|:--|:--|
+| `09:00` | `06:30` | 国内期货日盘开盘前后启动策略 |
+| `10:15` | `07:45` | 国内商品期货第一节休息（小节的跨段休市注意按交易所日历核对策略逻辑） |
+| `21:00` | `18:30` | 国内期货夜盘开盘（21:00）前启动 |
+| `23:00` | `20:30` | 部分品种夜盘收盘时段 |
+| `09:30` | `07:00` | A 股连续竞价开始 |
+
+**其它检查点**：
+
+- 检查 `strategy_configs.json` 里的 `schedule_days`（如 `["mon","tue","wed","thu","fri"]`）是否包含今天，注意国内期货夜盘跨自然日零点归属问题（周五夜盘与周一凌晨在交易所交易日归属上和自然周几不同，调度器按自然星期的 IST 日期跑，重要夜盘建议核对日期并在脚本内用交易所交易日历判断，例如 `cnhistory`/合约元数据节假日判断工具 `check_holiday`/`get_holidays`）。
+- 确认策略开关 `is_running` / `is_scheduled` 状态正确，运行日志看 `<MiniApp根>\app\log\strategies\` 下对应脚本日志。
+
+### FAQ-19：升级或重释放后，自写的 Python 策略、OpenScript 或 `strategy_configs.json` 不见了 {#faq-19}
+
+**底层原因（精确规则）**：内置释放函数 `seed_openalgo_runtime` 的 `KEEP` 只有 `[".env", "data", "db", "keys", "storage.json"]`（针对 `app/` 顶层），子目录里唯一的豁免特判是 `strategies/indicators`。
+
+所以：
+
+- **会被删**：`app/strategies/scripts/` 下自写脚本、`app/strategies/strategy_configs.json`、`app/strategies/openscript/` 下 `.oscript` 源码；
+- **会保留**：`app/strategies/indicators/` 里的其它自写 `.js` 指标（但同名 `sixiang.js`、`qiankun.js` 被覆写），以及 `app/data/`、`app/db/` 整个目录。
+
+**处理与长期防护**：
+
+1. 如果你升级前按 [目录与备份](directories-and-backup.md) 备份过外部目录，把 `scripts` 和 `strategy_configs.json` 拷回 `<MiniApp根>\app\strategies\` 下（OpenScript 拷回 `openscript/` 或在 Scripts 界面重新粘贴源码保存编译）。
+2. 以后养成「**母本在持久目录，运行位按需同步**」的习惯：把自写脚本母本放在 `<MiniApp根>\app\data\strategies-master\`（`app\data` 在 `KEEP` 中，重释放绝不清理）或你自己的项目目录（如 git 仓库），每次重释放后从母本复制到 `app\strategies\` 运行位。这也与策略实现指南「持久源放 `U\data` 而非 `U\app`」的原则一致。
+
+### FAQ-20：远控手机或浏览器打开 MiniApp 提示网络连接失败 / 请求 `127.0.0.1` 失败 {#faq-20}
+
+**底层原因**：正常内置 MiniApp 界面（当前 `ui.js` 内联的 React bundle）所有回环请求都会被 `entry.tsx` 拦截并走 `window.app.call('http', ...)`，**不会从手机浏览器直连 `127.0.0.1`**。如果你遇到手机浏览器直连 `127.0.0.1` 失败，只可能是以下三种情况之一：
+
+1. **你直接访问了一个旧的外部 URL**（如收藏夹里的 `http://127.0.0.1:18741/...` 或桌面端口 `http://192.168.x.x:.../charts`）：这绕过了 MiniApp `srcdoc` + `window.app` 桥。OpenAlgo 后端默认只绑 `127.0.0.1`，手机直接敲 IP 是连不上的。**必须从远控客户端里的 NSH「空间」→ OpenAlgo MiniApp 卡片进入**。
+2. **加载的还是旧版残留的 HTML/JS 缓存**：浏览器缓存了旧版页面或旧 `compiled.html`。在手机浏览器强刷（清缓存）该远控 WebUI 页面，或在桌面关闭 MiniApp 后按 FAQ-5 确认新版已释放再试。
+3. **远控连接本身断了或设备上下文选错**：桌面电脑休眠断网、宿主关闭，或者远控端当前选中的设备上下文不是运行 OpenAlgo 的那台桌面电脑。检查桌面端在线状态（「设置 → 设备与聊天应用」看该设备是否在线），确认远端打开的是桌面设备上的「空间」。
+
+补充：**WebSocket 行情或提醒在远控端延迟高**时，先检查桌面到券商行情源的网络与远控链路质量，不必也不能在手机上手工去连 `127.0.0.1:8765`——WebSocket 也是 `worker.js` 在桌面代为连接再推送的。
+
+### FAQ-21：文档入口、免责声明入口与 AGPL 完整源码链接在哪里？ {#faq-21}
+
+**真实落点位置**：
+
+- **OpenAlgo MiniApp 界面内**：
+  - 右下角常驻「完整源码 (AGPL-3.0)」链接，点击经 `system.openExternal` 在浏览器打开 `https://github.com/1688mengdie/openlvpa`。该仓库即 OpenLVPA 公开对应源码仓（包含全部合成补丁源码、MiniApp 定制源码与构建脚本，履行 AGPL-3.0 提供对应源码的义务）。
+  - 界面内官方论坛、OpenAlgo 上游 GitHub（`https://github.com/marketcalls/openalgo`）等外链保持上游原样，经 `system.openExternal` 打开。
+- **安装包与释放目录内的许可文件**：
+  - MiniApp `app\` 目录下随释放带有 `LICENSE-MIT`、`LICENSE-AGPL-3.0`、`NOTICE` 以及许可说明文件 `OPENALGO_LICENSE.txt`（明确主体 MIT、OpenAlgo 部分 `AGPL-3.0-only` 无自定义附加条款，以及上游与本仓库对应源码地址）。
+- **仓库与 `.lvpa` 文档体系**：
+  - 免责声明专篇：仓库根 [DISCLAIMER.md](../../DISCLAIMER.md)（中文正文附英文要点，说明不构成投资建议、期货/期权/加密衍生品杠杆可能损失全部本金、MCP 建议开只读、第三方接口风险与 AS IS 担保免责）。
+  - 文档导航总入口：[docs/INDEX.md](../INDEX.md)；新手入门、AGENT 配置与策略指南、README 中均提供指向免责声明的入口。
+  - 在仓库源码或 `.lvpa` 成品中查看文档时直接打开这些 `.md` 文件即可；MiniApp 界面内的「完整源码 (AGPL-3.0)」链接在桌面与远控中均可经原生桥打开仓库主页进而浏览文档。
+
+## 常见卡点与下一步
+
+- 按上述步骤仍定位不到根因：先收集 `<MiniApp根>\logs\server.log` 末尾 100 行、MCP 连接报错摘要（**脱敏掉 API Key、Token 和密码后再发**），到 `https://github.com/1688mengdie/openlvpa/issues` 提 Issue（安全漏洞请按 [SECURITY.md](../../SECURITY.md) 走 GitHub 私密 Security Advisory，不要在公开 Issue 贴凭据）。
+- 继续阅读：[目录与备份](directories-and-backup.md)（弄清重释放保留边界）、[OpenAlgo MCP 配置](../agent/openalgo-mcp.md)（核对完整参数与工具清单）。
