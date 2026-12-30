@@ -2,7 +2,7 @@
 
 [中文版](./SECURITY_CN.md)
 
-OpenLVPA is a desktop-grade AI agent runtime (OpenBitFun / NSH 2.0 kernel) combined with a quantitative trading MiniApp and local backend (OpenAlgo). It runs on your own machine with broad capabilities: filesystem, terminal, Git, MCP child processes, remote control, and access to broker accounts and market/trading APIs. Because of this reach, we take security reports seriously.
+OpenLVPA is an open-source Chinese localization and integration distribution package for multi-agent collaborative quantitative trading, integrating and localizing OpenBitFun (desktop AI agent runtime, NSH 2.0 kernel) and OpenAlgo (quantitative trading MiniApp and local backend). It is an unofficial community integration distribution, not an official release of OpenBitFun or OpenAlgo. It runs on your own machine with broad capabilities: filesystem, terminal, Git, MCP child processes, remote control, and access to broker accounts and market/trading APIs. Because of this reach, we take security reports seriously.
 
 ## Supported Versions
 

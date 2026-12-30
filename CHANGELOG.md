@@ -16,6 +16,8 @@
 
 > 首版正式版本号 `1.0.0`，GitHub tag 计划为 `v1.0.0`。本节为发行说明基线；最终产物大小、实际 SHA256 与隔离全链路实跑摘要由构建/验收段在真跑后回填至 `scripts/release-notes/1.0.0.md`。未经实跑前不声称已完成发行验收。
 
+OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），非 OpenBitFun 或 OpenAlgo 官方发行版，不取代上游；首版 `1.0.0` 是整合包发行版号（底座为 OpenBitFun NSH 2.0.0 内核基线 + OpenAlgo），上游原生能力归上游作者与贡献者所有。
+
 ### Added · 新增与双源合成能力
 
 - **双源互补主体**：以 OpenBitFun（NSH `2.0.0` 原生框架基线，`main` 分支最新）为主体，合成 OpenAlgo（`https://github.com/marketcalls/openalgo`，`main` 分支最新）原生运行时作为同等地位的**完整内置 MiniApp**。OpenAlgo 原始源码与本体构建链不改，所有针对 OpenAlgo 的定制经 OpenBitFun/种子侧合成接缝生效。

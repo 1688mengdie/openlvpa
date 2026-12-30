@@ -1,3 +1,5 @@
+License layering note (OpenLVPA 1.0.0): This file contains the MIT License text and applies to OpenLVPA original integration patches and code (excluding OpenAlgo-derived parts) and to OpenBitFun portions (upstream Copyright (c) 2026 CWing, https://github.com/GCWing/BitFun). OpenAlgo and OpenAlgo-derived integration parts are licensed under AGPL-3.0-only (see LICENSE-AGPL-3.0). See NOTICE and DISCLAIMER.md for the complete license layering and attribution.
+
 MIT License
 
 Copyright (c) 2026 CWing

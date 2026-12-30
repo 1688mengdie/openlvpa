@@ -2,7 +2,7 @@
 
 [English](./CONTRIBUTING.md)
 
-感谢你关注 OpenLVPA！OpenLVPA 把 OpenBitFun（NSH 2.0 多 Agent 运行时、跨设备远控与原生多语）与 OpenAlgo（量化交易、券商接口、行情数据底座与 MiniApp 运行时）合成为一件完整可交付的软件。本指南说明在不破坏种子/吸收树/成品边界的前提下如何提交代码、文档与复核。
+感谢你关注 OpenLVPA！OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），把 OpenBitFun（NSH 2.0 多 Agent 运行时、跨设备远控与原生多语）与 OpenAlgo（量化交易、券商接口、行情数据底座与 MiniApp 运行时）两套上游开源软件做汉化、原生机制整合与量化链路整合。它是非官方社区整合发行包、不取代上游；`1.0.0` 是整合包发行版号（底座 OpenBitFun NSH 2.0.0 内核 + OpenAlgo），上游原生能力归上游作者。本指南说明在不破坏种子/吸收树/成品边界的前提下如何提交代码、文档与复核。
 
 ## 行为准则
 

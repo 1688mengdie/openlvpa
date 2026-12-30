@@ -2,7 +2,7 @@
 
 > [OpenLVPA 首页](README.md) · [English README](README.en.md) · [下载核验（详版）](docs/releasing/verify-downloads.zh-CN.md)
 
-OpenLVPA 桌面发行版是原生 NSH 应用（Windows Inno Setup 安装包），内置托管 Python 与 OpenAlgo MiniApp 运行时。**安装版日常使用不需要预装系统 Python、Node.js 或 Rust**；只有从源码构建才需要开发工具链（且源码链会自动补齐大部分工具）。
+OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），非 OpenBitFun 或 OpenAlgo 上游官方发行版，与上游无隶属、赞助或背书关系（详见 [免责声明](DISCLAIMER.md)）。OpenLVPA `1.0.0` 是整合包发行版号，底座为 OpenBitFun（NSH 2.0.0 内核基线）+ OpenAlgo。本安装包是原生 NSH 桌面应用（Windows Inno Setup 安装包），内置托管 Python 与 OpenAlgo MiniApp 运行时。**安装版日常使用不需要预装系统 Python、Node.js 或 Rust**；只有从源码构建才需要开发工具链（且源码链会自动补齐大部分工具）。
 
 ## 一、系统要求
 

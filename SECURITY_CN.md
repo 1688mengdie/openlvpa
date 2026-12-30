@@ -2,7 +2,7 @@
 
 [English](./SECURITY.md)
 
-OpenLVPA 是运行在你本机的桌面级 AI Agent 运行时（OpenBitFun / NSH 2.0 内核），并内置了量化交易 MiniApp 与本地后端（OpenAlgo）。它具备文件系统、终端、Git、MCP 子进程、远程控制以及券商行情/交易接口访问等广泛能力。正因为权限范围与资金安全紧密相关，我们非常重视安全问题，并感谢社区帮助我们保护用户。
+OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），非 OpenBitFun 或 OpenAlgo 官方发行版、不取代上游。它在你的本机运行桌面级 AI Agent 运行时（OpenBitFun / NSH 2.0 内核），并内置了量化交易 MiniApp 与本地后端（OpenAlgo）。它具备文件系统、终端、Git、MCP 子进程、远程控制以及券商行情/交易接口访问等广泛能力。正因为权限范围与资金安全紧密相关，我们非常重视安全问题，并感谢社区帮助我们保护用户。
 
 ## 受支持的版本
 

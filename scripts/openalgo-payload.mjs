@@ -77,7 +77,7 @@ export function buildOpenAlgoRuntime(project, environment) {
     filter: (from) => !/(^|[\\/])(\.git|\.github|\.venv|node_modules|__pycache__|\.env)([\\/]|$)/.test(from) && !lstatSync(from).isSymbolicLink(),
   });
   writeFileSync(join(app, '.env'), mergeEnvText(readFileSync(join(app, '.sample.env'), 'utf8')), 'utf8');
-  for (const name of ['LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
+  for (const name of ['LICENSE', 'LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
     cpSync(fileURLToPath(new URL('../' + name, import.meta.url)), join(app, name));
   }
   writeFileSync(join(app, 'OPENALGO_LICENSE.txt'), [
@@ -115,7 +115,7 @@ export function buildOpenAlgoRuntime(project, environment) {
 
 function collectMiniAppDocs() {
   const docs = {};
-  for (const name of ['README.md', 'README.zh-CN.md', 'README.en.md', 'INSTALL.md', 'DISCLAIMER.md', 'CHANGELOG.md', 'LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
+  for (const name of ['README.md', 'README.zh-CN.md', 'README.en.md', 'INSTALL.md', 'DISCLAIMER.md', 'CHANGELOG.md', 'LICENSE', 'LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
     const from = join(REPOSITORY_ROOT, name);
     if (existsSync(from)) docs[name] = readFileSync(from, 'utf8');
   }

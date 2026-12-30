@@ -3,12 +3,14 @@
 [简体中文](README.zh-CN.md)（亦见 [README.md](README.md)） | [English](README.en.md)
 
 <h1>OpenLVPA</h1>
-<p><b>NSH 2.0 多 Agent 军团、跨设备远控与原生多语 × OpenAlgo 全链路量化交易</b></p>
-<p>建立在 OpenBitFun（NSH 2.0.0 原生框架基线）之上，内置 OpenAlgo 为同等地位的原生 MiniApp。<br/>当前首版发行版本：<b>OpenLVPA 1.0.0</b>（对应 GitHub tag <code>v1.0.0</code>）。</p>
+<p><b>多 Agent 协同量化交易开源软件汉化整合包（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包）</b></p>
+<p>以 OpenBitFun（NSH 2.0.0 原生框架基线）与 OpenAlgo 两套开源上游为主体做汉化、原生机制整合与量化链路整合，OpenAlgo 作为同等地位的原生内置 MiniApp 嵌入。<br/>当前首版发行版本：<b>OpenLVPA 1.0.0</b>（对应 GitHub tag <code>v1.0.0</code>）。</p>
 
 </div>
 
-> **版本说明**：OpenLVPA `1.0.0` 建立在宿主 **NSH `2.0.0` 原生框架基线**之上。安装包版本、产品版本字段统一为 OpenLVPA 发行版本 `1.0.0`；安装包名为 `OpenLVPA-Desktop-1.0.0-windows-x64.exe`，窗口标题与部分内部组件保留 OpenBitFun 原生标识。
+> **非官方汉化整合包归属与风险声明**：OpenLVPA 是社区/第三方开源软件汉化整合包，**非 OpenBitFun 或 OpenAlgo 上游官方发行版**，与上游作者无隶属、赞助或背书关系；`OpenBitFun`、`OpenAlgo`、券商与交易所名称及商标仅用于标识上游来源与兼容对象，权利归各自权利人所有。期货、期权、加密衍生品与杠杆交易风险极高，可能损失全部本金，AI 输出与回测结果不构成投资建议——详见 [免责声明](DISCLAIMER.md)。
+
+> **版本说明**：OpenLVPA `1.0.0` 是本整合包的发行版号，建立在宿主 **NSH `2.0.0` 原生框架基线**之上，不代表替代上游或自研超越上游。安装包版本、产品版本字段统一为 OpenLVPA 发行版本 `1.0.0`；安装包名为 `OpenLVPA-Desktop-1.0.0-windows-x64.exe`（整合发行物命名与外观），窗口标题与部分内部组件保留 OpenBitFun 原生标识。
 
 ## 目录
 
@@ -22,7 +24,9 @@
 
 ## 定位与双源互补
 
-OpenLVPA 不是另起炉灶的交易终端，而是把两颗上游原生能力在**种子合成阶段**缝合成一件软件：成品主体继承 OpenBitFun 原生实现，只叠加 CodeBuddy/Qoder 适配器 wrapper、workspace 路径转换与扩展强化；OpenAlgo 不改本体源码与本体构建链，构建成原生运行时后作为**完整的内置 MiniApp**释放到用户配置目录，与源码完全解耦、可热更新，由 NSH 2.0.0 前端启停。
+OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），定位类比游戏整合包：OpenLVPA 是整合发行包与发布主体名，不是另起炉灶、取代上游的独立自研软件品牌。上游 `OpenBitFun`（<https://github.com/GCWing/BitFun>）与 `OpenAlgo`（<https://github.com/marketcalls/openalgo>）的原始能力、原生版权与许可证归各自上游作者与贡献者所有；OpenLVPA 在**种子合成阶段**把两套上游原生能力缝合成一件可交付的整合软件。
+
+本整合包相对上游的贡献与修改主要是：汉化 i18n（简中 `zh-CN`、繁中 `zh-TW`、英文 `en-US` 词表与原生多语接入）、OpenAlgo 以原生内置 MiniApp 整合与原生桥适配（`window.app` RPC、`system.openExternal` 外链）、国内期货与加密数据源/自建券商插件适配（`cngm`/`cntqsdk`/`cnhistory`/`cnquotes` 等）、LNFU 派发枚举机制参考与多 Agent 量化会话链路整合、CodeBuddy/Qoder 适配器集成与搜索工具 10 秒硬超时扩展。成品主体继承 OpenBitFun 原生实现，只叠加 workspace 路径转换与必要接缝补丁；OpenAlgo 不改原料源码与本体构建链，构建成原生运行时后作为**完整的内置 MiniApp**释放到用户配置目录，与源码完全解耦、可热更新，由 NSH 2.0.0 前端启停。
 
 | 来源 | 自带长板 | 补对方哪块短板 |
 |:--|:--|:--|
@@ -112,8 +116,7 @@ pnpm run desktop:dev
 
 - **非官方整合声明**：OpenLVPA 是社区/第三方开源软件汉化整合包，非 OpenBitFun 或 OpenAlgo 上游官方发行版，与上游作者无隶属、赞助或背书关系；`OpenBitFun`、`OpenAlgo`、券商与交易所名称及商标仅用于标识上游来源与兼容对象，其权利归各自权利人所有（见 [DISCLAIMER.md](DISCLAIMER.md)）。
 
-- **主体许可**：OpenLVPA 主体（含 OpenBitFun 派生的装配、适配器 wrapper 与平台接缝）沿用 **MIT**（见 [LICENSE](LICENSE) / [LICENSE-MIT](LICENSE-MIT)）。OpenBitFun 上游归属：`https://github.com/GCWing/BitFun.git`（Copyright (c) 2026 CWing），并含上游声明中的 OpenAlgo Desktop 组件归属，详见 [NOTICE](NOTICE)。
-- **OpenAlgo 部分许可**：OpenAlgo 上游代码及针对 OpenAlgo 的定制、MiniApp 适配、中文词表与券商/数据定制补丁采用 **AGPL-3.0-only**（无 Section 7 附加条款，见 [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0) 与 [NOTICE](NOTICE)）。
+- **许可证分层说明**：本仓库与成品根目录的 `LICENSE`（顶部附许可分层说明、正文为标准 MIT 全文）、`LICENSE-MIT`、`LICENSE-AGPL-3.0` 与 `NOTICE` 一一对应：OpenLVPA 整合补丁与原创代码（不含 OpenAlgo 衍生部分）以及 OpenBitFun 上游及其衍生主体均采用 **MIT**（OpenBitFun 版权 `Copyright (c) 2026 CWing`，上游 <https://github.com/GCWing/BitFun>）；OpenAlgo 上游代码及针对 OpenAlgo 的衍生整合（OpenAlgo 侧 MiniApp 适配、中文简繁词表、OpenAlgo 侧定制券商/数据插件与 `scripts/openalgo-*` 合成脚本）采用 **AGPL-3.0-only**（无 Section 7 附加条款，见 [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0) 与 [NOTICE](NOTICE)）。LNFU 仅作机制参考、未直接搬运源码。
 - **完整源码仓库**：
   - OpenLVPA 定制合成代码、文档与发行源码：<https://github.com/1688mengdie/openlvpa>（OpenAlgo MiniApp 界面右下角常驻「完整源码 (AGPL-3.0)」链接即指向此仓，经 `system.openExternal` 打开）
   - OpenAlgo 上游源码：<https://github.com/marketcalls/openalgo>

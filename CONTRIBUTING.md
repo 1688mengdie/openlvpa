@@ -4,9 +4,9 @@
 
 ## 中文导读
 
-感谢参与 OpenLVPA！中文完整贡献指南见 **[CONTRIBUTING_CN.md](CONTRIBUTING_CN.md)**。核心要点：种子仓（git 远端这份）是唯一交付物与唯一写面；`openbitfun` / `openalgo` 吸收树只读零改动；`.lvpa/` 是每次重展开生成的成品、不入远端且禁止就地改后当作持久成果。分支用 `feat/<issue号>-<短名>` / `fix/<issue号>-<短名>` / `docs/<短名>` / `chore/<短名>`；commit 一行不超过 72 字符、末尾带 issue 号；PR 首行必须保留 `Closes #<issue号>`（军团 PR 契约兼容）。本仓**不引入 CI/e2e 构建门禁工作流**，也不写未经源码正读核实的命令、路径、端口或功能。
+感谢参与 OpenLVPA！OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），非上游官方发行版、不取代上游；首版 `1.0.0` 为整合包发行版号（底座 OpenBitFun NSH 2.0.0 内核 + OpenAlgo）。中文完整贡献指南见 **[CONTRIBUTING_CN.md](CONTRIBUTING_CN.md)**。核心要点：种子仓（git 远端这份）是唯一交付物与唯一写面；`openbitfun` / `openalgo` 吸收树只读零改动；`.lvpa/` 是每次重展开生成的成品、不入远端且禁止就地改后当作持久成果。分支用 `feat/<issue号>-<短名>` / `fix/<issue号>-<短名>` / `docs/<短名>` / `chore/<短名>`；commit 一行不超过 72 字符、末尾带 issue 号；PR 首行必须保留 `Closes #<issue号>`（军团 PR 契约兼容）。本仓**不引入 CI/e2e 构建门禁工作流**，也不写未经源码正读核实的命令、路径、端口或功能。
 
-Thanks for your interest in OpenLVPA! OpenLVPA combines OpenBitFun (NSH 2.0 multi-agent runtime, remote control and native i18n) with OpenAlgo (quantitative trading, brokers, data and MiniApp runtime) into one deliverable software product. This guide explains how to contribute code, documentation and reviews without breaking that boundary.
+Thanks for your interest in OpenLVPA! OpenLVPA is an open-source Chinese localization and integration distribution package for multi-agent collaborative quantitative trading, integrating and localizing OpenBitFun (NSH 2.0 multi-agent runtime, remote control and native i18n) and OpenAlgo (quantitative trading, brokers, data and MiniApp runtime). It is an unofficial integration distribution (release `1.0.0` on the OpenBitFun NSH 2.0.0 kernel + OpenAlgo), not an official upstream release and not a replacement for either upstream. This guide explains how to contribute code, documentation and reviews without breaking that boundary.
 
 ## Code of Conduct
 
