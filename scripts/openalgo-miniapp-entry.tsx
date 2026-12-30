@@ -304,6 +304,24 @@ class BridgeEventSource {
 }
 (w as any).EventSource = BridgeEventSource;
 
+const isExternalUrl = (raw: string) => {
+  try {
+    const u = parseUrl(raw);
+    return (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'mailto:') && !useBridge(u, raw);
+  } catch { return false; }
+};
+
+const openExternalUrl = (raw: string) => {
+  if (w.app?.system?.openExternal) {
+    void Promise.resolve(w.app.system.openExternal(raw)).catch(() => {
+      if (_origOpen) _origOpen(raw, '_blank', 'noopener,noreferrer');
+    });
+    return null;
+  }
+  return _origOpen ? _origOpen(raw, '_blank', 'noopener,noreferrer') : null;
+};
+w.__openalgoOpenExternal = openExternalUrl;
+
 w.open = (url?: string, target?: string, features?: string) => {
   const raw = String(url || '');
   const u = parseUrl(raw);
@@ -321,9 +339,27 @@ w.open = (url?: string, target?: string, features?: string) => {
     }).catch(() => {});
     return null;
   }
-  if (w.app?.system?.openExternal && raw) { void w.app.system.openExternal(raw); return null; }
+  if (isExternalUrl(raw)) return openExternalUrl(u.href);
   return _origOpen ? _origOpen(raw, target, features) : null;
 };
+
+document.addEventListener('click', (e) => {
+  if (e.defaultPrevented || e.button !== 0) return;
+  const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
+  const raw = a?.getAttribute('href') || '';
+  if (!isExternalUrl(raw)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  openExternalUrl(parseUrl(raw).href);
+}, true);
+
+const sourceLink = document.createElement('a');
+sourceLink.href = 'https://github.com/1688mengdie/openlvpa';
+sourceLink.target = '_blank';
+sourceLink.rel = 'noopener noreferrer';
+sourceLink.textContent = '完整源码 (AGPL-3.0)';
+sourceLink.style.cssText = 'position:fixed;right:8px;bottom:6px;z-index:9999;font-size:11px;opacity:0.75;padding:1px 6px;border-radius:4px;background:rgba(128,128,128,0.12);text-decoration:none';
+document.body.appendChild(sourceLink);
 
 installGlobalErrorReporter();
 const root = createRoot(document.getElementById('root')!);
