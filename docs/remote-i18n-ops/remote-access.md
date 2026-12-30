@@ -10,7 +10,7 @@ OpenAlgo 后端是一个跑在**桌面电脑**上的 Flask-SocketIO 服务（`op
 
 如果远端手机的浏览器直接请求 `http://127.0.0.1:<port>`，这个 `127.0.0.1` 指向的是**手机自己的回环网卡**，而不是桌面电脑——手机本机并没有监听该端口的 OpenAlgo 服务，连接必然被拒绝。同理，如果给 MiniApp 写一个固定死端口的私有桥或本地代理，端口顺延/换机后也会失效，而且违背原生 MiniApp 机制。
 
-### 1.2 OpenLVPA 的原生 `srcdoc` + `window.app` 桥链路
+### 1.2 本整合包继承上游的原生 `srcdoc` + `window.app` 桥链路
 
 OpenAlgo MiniApp 完全使用 OpenBitFun 原生内置 MiniApp 的桥机制，没有私有 HTTP 服务、没有私有反向代理，也没有写死端口的私有窄桥：
 

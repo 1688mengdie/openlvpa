@@ -1,6 +1,6 @@
 # OpenLVPA 首版发布手册（1.0.0）
 
-本文规定 OpenLVPA `1.0.0` 的版本契约、发布前检查、隔离环境全链路验收、构建与产物核对，以及 **L0 拍板执行**的 tag 与 GitHub Release 发布命令。体例承接上游 OpenBitFun `docs/development/releasing.md` 与 `docs/verify-downloads.md`。
+本文规定 OpenLVPA `1.0.0` 的版本契约、发布前检查、隔离环境全链路验收、构建与产物核对，以及 **L0 拍板执行**的 tag 与 GitHub Release 发布命令。OpenLVPA 是社区/第三方维护的开源软件汉化整合包（基于 OpenBitFun 与 OpenAlgo），非上游官方发行版，`1.0.0` 为本整合包发行版本号。体例承接上游 OpenBitFun `docs/development/releasing.md` 与 `docs/verify-downloads.md`。
 
 > **权限红线（必须遵守）**
 > - 推送不可变 tag `v1.0.0`、创建或公开 GitHub Release、上传发布资产，**均属于 L0（用户）拍板动作**。

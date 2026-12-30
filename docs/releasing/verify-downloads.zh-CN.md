@@ -2,7 +2,7 @@
 
 # 校验 OpenLVPA 下载文件
 
-OpenLVPA 是社区开源软件汉化整合包（主体 OpenBitFun MIT，OpenAlgo 部分 AGPL-3.0-only），官方发布页为：
+OpenLVPA 是社区维护的多 Agent 协同量化交易开源软件汉化整合包（基于 OpenBitFun 与 OpenAlgo；OpenBitFun 主体 MIT，OpenAlgo 部分 AGPL-3.0-only），非 OpenBitFun 或 OpenAlgo 上游官方发行版。本整合包的发布页为：
 
 - 仓库：<https://github.com/1688mengdie/openlvpa>
 - 首版 Release：<https://github.com/1688mengdie/openlvpa/releases/tag/v1.0.0>

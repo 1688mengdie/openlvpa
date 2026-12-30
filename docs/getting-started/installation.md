@@ -1,6 +1,6 @@
 # 安装与首次启动导览
 
-本指南说明 OpenLVPA `1.0.0` Windows 桌面版的系统要求、下载核验、安装与 NSH 主界面导览。OpenLVPA 是基于 OpenBitFun（NSH 2.0.0 内核）与 OpenAlgo 合成的一体化量化研究与交易辅助软件，安装包内已自带托管 Python 运行时与 OpenAlgo 全部依赖，用户不需要预装 Python、Node.js 或 uv。
+本指南说明 OpenLVPA `1.0.0` Windows 桌面版的系统要求、下载核验、安装与 NSH 主界面导览。OpenLVPA 是社区/第三方维护的多 Agent 协同量化交易开源软件汉化整合包（基于 OpenBitFun（NSH 2.0.0 内核）与 OpenAlgo 的开源汉化与整合发行包），不是上游官方发行版；桌面宿主与会话能力继承自 OpenBitFun，量化接口与策略能力继承自 OpenAlgo，安装包内已自带托管 Python 运行时与 OpenAlgo 全部依赖，用户不需要预装 Python、Node.js 或 uv。
 
 ## 1. 系统要求
 
@@ -17,7 +17,7 @@
 
 ## 2. 下载与 SHA256 核验
 
-1. 从 OpenLVPA 官方 GitHub 仓库 `https://github.com/1688mengdie/openlvpa` 的 Releases 页面，下载 `v1.0.0` 对应的两个文件：
+1. 从 OpenLVPA 整合包发布仓（社区维护）`https://github.com/1688mengdie/openlvpa` 的 Releases 页面，下载 `v1.0.0` 对应的两个文件：
    - 安装包：`OpenLVPA-Desktop-1.0.0-windows-x64.exe`（Inno Setup 安装程序）
    - 校验清单：`SHA256SUMS`
 2. 将两个文件放在同一个本地目录，在该目录打开 Windows PowerShell，执行：
@@ -48,7 +48,7 @@
 
 ## 4. 版本号说明：OpenLVPA `1.0.0` 与 NSH `2.0.0`
 
-- **OpenLVPA `1.0.0`** 是 OpenLVPA 产品的首个正式发行版本，GitHub tag 为 `v1.0.0`，安装包名、发行版本字段（`package.json`、Cargo workspace `version`、`nsh.json` `version`）与文档统一为 `1.0.0`。
+- **OpenLVPA `1.0.0`** 是 OpenLVPA 汉化整合包的首个正式发行版本（区别于上游 OpenBitFun 的 NSH `2.0.0` 与 OpenAlgo 自身版本），GitHub tag 为 `v1.0.0`，安装包名、发行版本字段（`package.json`、Cargo workspace `version`、`nsh.json` `version`）与文档统一为 `1.0.0`。
 - **NSH `2.0.0`** 是宿主桌面框架（OpenBitFun NSH 原生桌面内核）的基线版本。OpenLVPA `1.0.0` 建立在 NSH `2.0.0` 内核之上，并在其上合成 CodeBuddy/Qoder 适配、派发枚举扩展与 OpenAlgo 内置 MiniApp 定制。
 - 为避免破坏原生引用与共享用户配置目录，窗口标题、内部 crate 名、二进制名（`openbitfun-desktop`）、NSH app id（`com.openbitfun.desktop`）与 `dataNamespace`（`openbitfun`）保持原生继承不变。因此窗口标题或系统应用信息里看到 `OpenBitFun` 属于预期现象，发行版本号以 `1.0.0` 为准。
 

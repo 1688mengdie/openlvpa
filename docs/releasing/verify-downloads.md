@@ -2,7 +2,7 @@
 
 # Verify OpenLVPA downloads
 
-OpenLVPA is a community-maintained Chinese localization and integration bundle (main body under MIT, OpenAlgo parts under AGPL-3.0-only). Official downloads are published only on:
+OpenLVPA is a community-maintained Chinese localization and integration bundle based on OpenBitFun and OpenAlgo (OpenBitFun main body under MIT, OpenAlgo parts under AGPL-3.0-only), not an official release of upstream OpenBitFun or OpenAlgo. Official bundle downloads are published only on:
 
 - Repository: <https://github.com/1688mengdie/openlvpa>
 - First release: <https://github.com/1688mengdie/openlvpa/releases/tag/v1.0.0>

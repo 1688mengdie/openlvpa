@@ -2,14 +2,16 @@
 
 [简体中文](INDEX.md) · 项目主页见 [README](../README.md)
 
-本地图是 OpenLVPA 文档的唯一导航中心：先按主题分组找到对应文档，再进入正文查阅操作步骤与契约说明。文中所有界面入口、端口、目录、工具数与接口路径均以合成后成品源码为准。
+OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包）**，属社区/第三方维护的开源软件汉化整合发行，不是 OpenBitFun 或 OpenAlgo 上游官方发行版，与上游作者无隶属、赞助或背书关系。OpenLVPA `1.0.0` 是整合包自身的发行版本号，底座为 OpenBitFun（NSH 2.0.0 内核基线）与 OpenAlgo；原生能力来自两套上游，本整合包的贡献为汉化与多语词表扩展、OpenAlgo 原生内置 MiniApp 整合与桥接、国内期货/加密数据源适配及多 Agent 量化会话链路整合。完整边界见 [DISCLAIMER.md](../DISCLAIMER.md) 与文末许可文件。
+
+本地图是 OpenLVPA 汉化整合包文档的唯一导航中心：先按主题分组找到对应文档，再进入正文查阅操作步骤与契约说明。文中所有界面入口、端口、目录、工具数与接口路径均以合成后成品源码为准。
 
 ## 入门与安装
 
 | 文档 | 一句话说明 |
 |:--|:--|
-| [README.md](../README.md) | 项目首页（中文）：产品定位、双源互补主线、快速开始与发行信息 |
-| [README.en.md](../README.en.md) | 英文项目首页：面向英文用户的产品介绍与快速上手 |
+| [README.md](../README.md) | 项目首页（中文）：整合包定位、双源互补主线、快速开始与发行信息 |
+| [README.en.md](../README.en.md) | 英文项目首页：面向英文用户的整合包介绍与快速上手 |
 | [INSTALL.md](../INSTALL.md) | 安装与部署专篇：安装包安装、目录约定、首次启动与升级要点 |
 | [getting-started/installation.md](getting-started/installation.md) | 系统要求、下载与 SHA256 核验、SmartScreen 说明、安装启动与首启界面导览 |
 | [getting-started/first-run-and-apikey.md](getting-started/first-run-and-apikey.md) | 打开 OpenAlgo MiniApp、`/setup` 建管理员、`/apikey` 生成密钥与三语切换 |
@@ -62,4 +64,4 @@
 
 ## 合规入口提示
 
-OpenLVPA 主体沿用 MIT 许可，OpenAlgo 及其定制部分沿用 `AGPL-3.0-only`（上游 `https://github.com/marketcalls/openalgo`）。OpenAlgo MiniApp 界面右下角常驻「完整源码 (AGPL-3.0)」链接指向 `https://github.com/1688mengdie/openlvpa`，与 [DISCLAIMER.md](../DISCLAIMER.md) 共同构成使用与风险边界说明。
+本整合包主体及原创整合代码按 MIT 许可，OpenBitFun 上游及其衍生部分遵循其原 MIT 许可，OpenAlgo 后端及其衍生/组合部分沿用 `AGPL-3.0-only`（上游 `https://github.com/marketcalls/openalgo`）。OpenAlgo MiniApp 界面右下角常驻「完整源码 (AGPL-3.0)」链接指向 `https://github.com/1688mengdie/openlvpa`，与 [DISCLAIMER.md](../DISCLAIMER.md) 共同构成使用与风险边界说明。

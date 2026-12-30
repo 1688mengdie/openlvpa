@@ -1,6 +1,6 @@
 # 四象 `sixiang.js` 与乾坤 `qiankun.js` 指标指南
 
-四象与乾坤是 OpenLVPA 随内置 OpenAlgo MiniApp 一起释放的两个内置自定义指标，走 OpenAlgo 原生自定义指标机制与原生 `/api/v1/history` 行情链，**不自建私有取数接口、不开旁路端口**。
+四象与乾坤是本整合包作为定制增强、随内置 OpenAlgo MiniApp 一起释放的两个内置自定义指标，走 OpenAlgo 原生自定义指标机制与原生 `/api/v1/history` 行情链，**不自建私有取数接口、不开旁路端口**。
 
 源码位置（种子内只读保护面）：`crates/seams/edge/assets/openalgo/indicators/sixiang.js`（223 行）与 `qiankun.js`（191 行）。释放落点为 `<MiniApp根>/app/strategies/indicators/`（默认 `%APPDATA%\openbitfun\data\miniapps\openalgo\app\strategies\indicators\`），每次重释放强制同步覆写（`builtin/mod.rs:260–263`）。
 
