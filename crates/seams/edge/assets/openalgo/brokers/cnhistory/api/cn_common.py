@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 import sqlite3
 import threading
@@ -67,6 +68,7 @@ SINA_FUT_TYPE = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60}
 
 TZ_SH = ZoneInfo("Asia/Shanghai")
 COLUMNS = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
+logger = logging.getLogger(__name__)
 DB_PATH = Path(__file__).resolve().parents[3] / "db" / "cnhistory_klines.db"
 _WRITE_LOCK = threading.Lock()
 
@@ -334,12 +336,15 @@ def fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts):
         if exchange in FUT_EXCHANGES:
             return _fetch_sina_fut(symbol, interval, start_ts)
         rows = []
+        em_err = None
         try:
             rows = _fetch_em_klines(symbol, exchange, interval, start_ts, end_str)
-        except Exception:
-            rows = []
+        except Exception as exc:
+            em_err = exc
         if not rows:
             rows = _fetch_tx_day(symbol, exchange, interval, start_ts, end_str)
+            if not rows and em_err is not None:
+                raise em_err
         return rows
     if exchange in FUT_EXCHANGES:
         if interval not in SINA_FUT_TYPE:
@@ -348,12 +353,15 @@ def fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts):
     if interval not in EM_KLT and interval not in periods_cn():
         raise ValueError(f"Unsupported stock minute interval: {interval}")
     rows = []
+    em_err = None
     try:
         rows = _fetch_em_klines(symbol, exchange, interval, start_ts, "")
-    except Exception:
-        rows = []
+    except Exception as exc:
+        em_err = exc
     if not rows:
         rows = _fetch_tx_min(symbol, exchange, interval)
+        if not rows and em_err is not None:
+            raise em_err
     return rows
 
 
@@ -390,10 +398,7 @@ def get_cached_history(symbol, exchange, interval, start_date, end_date):
     with _WRITE_LOCK:
         with _db_conn() as conn:
             if not _is_covered(conn, symbol, exchange, interval, start_ts, end_ts):
-                try:
-                    fetched = fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts)
-                except Exception:
-                    fetched = None
+                fetched = fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts)
                 if fetched:
                     rows_in = sorted({r[0]: r for r in fetched}.values(), key=lambda r: r[0])
                     conn.executemany(
@@ -515,8 +520,8 @@ def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), day
                 ).all()
             finally:
                 sess.close()
-            seen = {('600519', 'SH'), ('600000', 'SH')}
-            picks = [('600519', 'SH'), ('600000', 'SH')]
+            seen = set()
+            picks = []
             for target_ex, quota in (('SH', 68), ('SZ', 70)):
                 cnt = 0
                 for c, e, n in sorted(stocks, key=lambda r: (r[0], r[1])):
@@ -529,8 +534,8 @@ def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), day
                     if cnt >= quota:
                         break
             pool += picks
-        except Exception:
-            pool += [('600519', 'SH'), ('600000', 'SH')]
+        except Exception as exc:
+            logger.warning("Failed to load stock pool from SymToken: %s", exc)
         pool += [(f"{str(prod).upper()}0", ex) for prod, ex in FUT_PRODUCT_EXCHANGE.items()]
         pool = list(dict.fromkeys(pool))[:260]
     else:
@@ -548,15 +553,20 @@ def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), day
         sym, ex, iv = item
         start_s, end_s = windows[iv]
         df = pd.DataFrame()
+        last_err = None
         for attempt in range(3):
             try:
                 df = get_cached_history(sym, ex, iv, start_s, end_s)
-            except Exception:
-                df = pd.DataFrame()
-            if not df.empty:
+                last_err = None
+            except Exception as exc:
+                last_err = exc
+                logger.warning("preload %s.%s %s attempt %d failed: %s", sym, ex, iv, attempt + 1, exc)
+            if not df.empty or last_err is None:
                 break
             if attempt < 2:
                 time.sleep(0.5)
+        if last_err is not None:
+            raise last_err
         if df.empty:
             return iv, 0, None, None
         return iv, len(df), int(df["timestamp"].min()), int(df["timestamp"].max())
