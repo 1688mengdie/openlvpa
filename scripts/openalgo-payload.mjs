@@ -77,6 +77,17 @@ export function buildOpenAlgoRuntime(project, environment) {
     filter: (from) => !/(^|[\\/])(\.git|\.github|\.venv|node_modules|__pycache__|\.env)([\\/]|$)/.test(from) && !lstatSync(from).isSymbolicLink(),
   });
   writeFileSync(join(app, '.env'), mergeEnvText(readFileSync(join(app, '.sample.env'), 'utf8')), 'utf8');
+  for (const name of ['LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
+    cpSync(fileURLToPath(new URL('../' + name, import.meta.url)), join(app, name));
+  }
+  writeFileSync(join(app, 'OPENALGO_LICENSE.txt'), [
+    'OpenLVPA license notice',
+    'OpenLVPA main body: MIT License (see LICENSE-MIT in this directory).',
+    'OpenAlgo parts (upstream OpenAlgo and OpenLVPA OpenAlgo customizations): AGPL-3.0-only, no additional terms (see LICENSE-AGPL-3.0 and NOTICE in this directory).',
+    'Upstream OpenAlgo source: https://github.com/marketcalls/openalgo',
+    'OpenLVPA corresponding source (all synthesis patches, MiniApp customization source and build scripts): https://github.com/1688mengdie/openlvpa',
+    '',
+  ].join('\n'), 'utf8');
   const seedBrokers = fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/brokers', import.meta.url));
   for (const name of readdirSync(seedBrokers)) {
     cpSync(join(seedBrokers, name), join(app, 'broker', name), { recursive: true });

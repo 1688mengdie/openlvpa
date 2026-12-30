@@ -181,5 +181,6 @@ export function landTreeCards() {
       layFresh(join(from, entry.name), join(to, entry.name), { verbatimSymlinks: true });
     }
   }
+  for (const name of ['LICENSE', 'LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) cpSync(join(REPOSITORY_ROOT, name), join(productRoot(), name));
 }
 

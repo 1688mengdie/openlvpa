@@ -268,8 +268,80 @@ async function http(params) {
   return sendNative(method, rawPath, body, rawHeaders, params);
 }
 
+const wsSessions = new Map();
+let wsSeq = 0;
+
+function defaultWsPort() {
+  for (const file of [path.join(ROOT_DIR, 'app', '.env'), path.join(ROOT_DIR, '.env')]) {
+    try {
+      const m = fs.readFileSync(file, 'utf8').match(/^\s*WEBSOCKET_PORT\s*=\s*["']?(\d+)["']?/m);
+      if (m && validPort(m[1])) return validPort(m[1]);
+    } catch {}
+  }
+  return validPort(process.env.WEBSOCKET_PORT) || 8765;
+}
+
+function backendWsUrl(rawUrl) {
+  const u = new URL(String(rawUrl || ''));
+  if (u.protocol !== 'ws:' && u.protocol !== 'wss:') throw new Error('invalid ws url');
+  if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(u.hostname)) throw new Error('ws target must be loopback');
+  const port = u.port ? validPort(u.port) : defaultWsPort();
+  if (!port) throw new Error('invalid ws port');
+  return `ws://127.0.0.1:${port}${u.pathname || '/'}${u.search || ''}`;
+}
+
+function wsOpen(params) {
+  const id = String((params && params.id) || `ws-${++wsSeq}`);
+  const prev = wsSessions.get(id);
+  if (prev) { wsSessions.delete(id); try { prev.close(1000); } catch {} }
+  const url = backendWsUrl(params && params.url);
+  const sock = new globalThis.WebSocket(url);
+  wsSessions.set(id, sock);
+  sock.onopen = () => {
+    if (wsSessions.get(id) === sock) global.rpcEmit('ws', { id, type: 'open' });
+  };
+  sock.onmessage = async (ev) => {
+    if (wsSessions.get(id) !== sock) return;
+    if (typeof ev.data === 'string') {
+      global.rpcEmit('ws', { id, type: 'message', data: ev.data });
+    } else {
+      const buf = Buffer.isBuffer(ev.data) ? ev.data : Buffer.from(await ev.data.arrayBuffer());
+      if (wsSessions.get(id) === sock) global.rpcEmit('ws', { id, type: 'message', dataBase64: buf.toString('base64') });
+    }
+  };
+  sock.onerror = () => {
+    if (wsSessions.get(id) === sock) global.rpcEmit('ws', { id, type: 'error' });
+  };
+  sock.onclose = (ev) => {
+    if (wsSessions.get(id) === sock) wsSessions.delete(id);
+    global.rpcEmit('ws', { id, type: 'close', code: ev.code || 1006, reason: ev.reason || '', wasClean: !!ev.wasClean });
+  };
+  return { id, ok: true };
+}
+
+function wsSend(params) {
+  const sock = wsSessions.get(String(params && params.id));
+  if (!sock || sock.readyState !== globalThis.WebSocket.OPEN) throw new Error('ws not open');
+  if (params.dataBase64 !== undefined && params.dataBase64 !== null) sock.send(Buffer.from(params.dataBase64, 'base64'));
+  else sock.send(String(params.data ?? ''));
+  return { sent: true };
+}
+
+function wsClose(params) {
+  const id = String(params && params.id);
+  const sock = wsSessions.get(id);
+  if (sock) {
+    wsSessions.delete(id);
+    try { sock.close(validPort(params.code) || 1000, String(params.reason || '').slice(0, 120)); } catch {}
+  }
+  return { closed: true };
+}
+
 module.exports = {
   http,
+  wsOpen,
+  wsSend,
+  wsClose,
   streamClose: ({ streamId } = {}) => {
     const c = controllers.get(streamId);
     if (c) { c.abort(); controllers.delete(streamId); }

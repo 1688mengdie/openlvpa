@@ -12,6 +12,7 @@ const call = (m: string, p: any = {}) => w.app.call(m, p || {});
 const _origFetch = w.fetch.bind(w);
 const _OrigXHR = w.XMLHttpRequest;
 const _OrigEventSource = w.EventSource;
+const _OrigWebSocket = w.WebSocket;
 const _origOpen = w.open ? w.open.bind(w) : null;
 
 const u8ToB64 = (bytes: Uint8Array) => {
@@ -306,6 +307,101 @@ class BridgeEventSource {
   }
 }
 (w as any).EventSource = BridgeEventSource;
+
+type BridgeWsEntry = { _onWorkerEvent: (ev: any) => void };
+const wsBridgeSockets = new Map<string, BridgeWsEntry>();
+w.app.on('worker:ws', (ev: any) => {
+  if (ev && ev.id && wsBridgeSockets.has(ev.id)) wsBridgeSockets.get(ev.id)!._onWorkerEvent(ev);
+});
+let nextBridgeWsId = 0;
+
+class BridgeWebSocket {
+  static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
+  CONNECTING = 0; OPEN = 1; CLOSING = 2; CLOSED = 3;
+  url: string; readyState = 0; binaryType: string = 'arraybuffer';
+  bufferedAmount = 0; extensions = ''; protocol = '';
+  onopen: any = null; onmessage: any = null; onclose: any = null; onerror: any = null;
+  private _id = '';
+  private _closed = false;
+  private _listeners: Record<string, Function[]> = {};
+  private _sendQueue: any[] = [];
+  constructor(url: string | URL, protocols?: string | string[]) {
+    const raw = String(url);
+    const u = parseUrl(raw);
+    if (!_OrigWebSocket || (u.protocol !== 'ws:' && u.protocol !== 'wss:') || !isLoopback(u.hostname)) {
+      return protocols !== undefined ? new _OrigWebSocket(url, protocols) : new _OrigWebSocket(url);
+    }
+    this.url = raw;
+    this._id = `bws-${Date.now()}-${++nextBridgeWsId}`;
+    wsBridgeSockets.set(this._id, this);
+    call('wsOpen', { id: this._id, url: raw }).catch(() => {
+      this._onWorkerEvent({ id: this._id, type: 'error' });
+      this._onWorkerEvent({ id: this._id, type: 'close', code: 1006, reason: 'connect failed', wasClean: false });
+    });
+  }
+  addEventListener(type: string, fn: Function) { (this._listeners[type] ||= []).push(fn); }
+  removeEventListener(type: string, fn: Function) { this._listeners[type] = (this._listeners[type] || []).filter((f) => f !== fn); }
+  dispatchEvent(ev: any) { this._emit(ev.type, ev); return true; }
+  private _emit(type: string, ev: any) {
+    (this as any)['on' + type]?.call(this, ev);
+    for (const fn of [...(this._listeners[type] || [])]) fn.call(this, ev);
+  }
+  private _sendNow(data: any) {
+    if (typeof data === 'string') {
+      call('wsSend', { id: this._id, data }).catch(() => {});
+    } else if (data instanceof Blob) {
+      data.arrayBuffer().then((ab) => call('wsSend', { id: this._id, dataBase64: u8ToB64(new Uint8Array(ab)) })).catch(() => {});
+    } else if (data instanceof ArrayBuffer) {
+      call('wsSend', { id: this._id, dataBase64: u8ToB64(new Uint8Array(data)) }).catch(() => {});
+    } else if (ArrayBuffer.isView(data)) {
+      call('wsSend', { id: this._id, dataBase64: u8ToB64(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)) }).catch(() => {});
+    } else {
+      call('wsSend', { id: this._id, data: String(data) }).catch(() => {});
+    }
+  }
+  _onWorkerEvent(ev: any) {
+    if (this._closed && ev.type !== 'close') {
+      if (ev.type === 'open') call('wsClose', { id: this._id, code: 1000, reason: '' }).catch(() => {});
+      return;
+    }
+    if (ev.type === 'open') {
+      if (this.readyState !== 0) return;
+      this.readyState = 1;
+      this._emit('open', new Event('open'));
+      for (const item of this._sendQueue.splice(0)) this._sendNow(item);
+    } else if (ev.type === 'message') {
+      if (this.readyState !== 1) return;
+      let payload: any = ev.data;
+      if (ev.dataBase64 !== undefined) {
+        const u8 = b64ToU8(ev.dataBase64);
+        payload = this.binaryType === 'blob' ? new Blob([u8]) : u8.buffer;
+      }
+      this._emit('message', new MessageEvent('message', { data: payload }));
+    } else if (ev.type === 'error') {
+      this._emit('error', new Event('error'));
+    } else if (ev.type === 'close') {
+      if (this.readyState === 3) return;
+      this._closed = false;
+      this.readyState = 3;
+      wsBridgeSockets.delete(this._id);
+      this._emit('close', new CloseEvent('close', { code: ev.code ?? 1006, reason: ev.reason || '', wasClean: !!ev.wasClean }));
+    }
+  }
+  send(data: any) {
+    if (this.readyState === 0) { this._sendQueue.push(data); return; }
+    if (this.readyState !== 1) throw new Error('WebSocket is not open');
+    this._sendNow(data);
+  }
+  close(code?: number, reason?: string) {
+    if (this.readyState === 2 || this.readyState === 3) return;
+    const c = code === undefined ? 1000 : code;
+    this.readyState = 2;
+    this._closed = true;
+    this._sendQueue.length = 0;
+    call('wsClose', { id: this._id, code: c, reason: reason || '' }).catch(() => {});
+  }
+}
+(w as any).WebSocket = BridgeWebSocket;
 
 const isExternalUrl = (raw: string) => {
   try {

@@ -1,13 +1,20 @@
 OpenLVPA
 Copyright (C) 2026 1688mengdie
 
-This product is distributed under the GNU Affero General Public License,
-version 3 (AGPL-3.0). The full text is in LICENSE and LICENSE-AGPL-3.0.
+The OpenLVPA main product (derived from OpenBitFun, including its adapter
+wrappers, assembly and platform extensions) is distributed under the MIT
+License (see LICENSE and LICENSE-MIT). The OpenAlgo parts of this product
+(upstream OpenAlgo code and all OpenAlgo customizations, MiniApp adaptations
+and synthesis patches for OpenAlgo) are distributed under the GNU Affero
+General Public License version 3.0 only (AGPL-3.0-only), without any Section 7
+additional terms (see LICENSE-AGPL-3.0).
 
 This product is assembled from the following upstream projects. Their source
 code is not committed to this repository. It is taken by the sync step from the
-remotes named below, at the branch named below, on every build. See AGPL-3.0
-section 13 and section 6 for the obligations that follow from distribution.
+remotes named below, at the branch named below, on every build. Each part is
+distributed under its own license stated below (MIT or AGPL-3.0-only); for the
+AGPL-3.0-only parts, see AGPL-3.0 section 13 and section 6 for the obligations
+that follow from distribution.
 
 --------------------------------------------------------------------------
 1. OpenBitFun
@@ -22,7 +29,7 @@ section 13 and section 6 for the obligations that follow from distribution.
    Remote:    https://github.com/marketcalls/openalgo-desktop.git
    Branch:    master
    License:   GNU Affero General Public License, version 3
-   The AGPL-3.0 text is in LICENSE.
+   The AGPL-3.0 text is in LICENSE-AGPL-3.0.
 
 3. OpenAlgo
    Remote:    https://github.com/marketcalls/openalgo.git
@@ -38,6 +45,9 @@ section 13 and section 6 for the obligations that follow from distribution.
    patches, MiniApp customization source and build scripts):
    https://github.com/1688mengdie/openlvpa (including release tags/commits).
 --------------------------------------------------------------------------
-The Chinese localization, the assembly layer, the seam faces under crates/
-and the LVPA strategy and presentation work are original to this project and
-are distributed under the same AGPL-3.0.
+The OpenBitFun-derived assembly, workspace path conversion and OpenBitFun
+side wrapper/seam code in crates/seams are distributed under the MIT License
+(LICENSE-MIT). The OpenAlgo-side customizations, broker plugins, OpenAlgo
+MiniApp adaptation, Chinese localization word tables and scripts/openalgo-*
+synthesis scripts are distributed under AGPL-3.0-only without additional
+terms (LICENSE-AGPL-3.0).
