@@ -2,7 +2,7 @@ OpenLVPA
 Copyright (C) 2026 1688mengdie
 
 This product is distributed under the GNU Affero General Public License,
-version 3 (AGPL-3.0). The full text is in LICENSE.
+version 3 (AGPL-3.0). The full text is in LICENSE and LICENSE-AGPL-3.0.
 
 This product is assembled from the following upstream projects. Their source
 code is not committed to this repository. It is taken by the sync step from the
@@ -24,6 +24,19 @@ section 13 and section 6 for the obligations that follow from distribution.
    License:   GNU Affero General Public License, version 3
    The AGPL-3.0 text is in LICENSE.
 
+3. OpenAlgo
+   Remote:    https://github.com/marketcalls/openalgo.git
+   Branch:    main (as declared in scripts/absorbed-sources.json)
+   License:   GNU Affero General Public License v3.0 only (AGPL-3.0-only)
+   Copyright: OpenAlgo contributors; created by Rajandran R and developed and
+              maintained by Openflare Technologies (attribution in upstream
+              README.md; upstream License.md carries only the FSF copyright
+              header and states no project copyright line or Section 7
+              additional terms).
+   The AGPL-3.0 text is in LICENSE-AGPL-3.0.
+   Corresponding Source of OpenLVPA customizations for OpenAlgo (all synthesis
+   patches, MiniApp customization source and build scripts):
+   https://github.com/1688mengdie/openlvpa (including release tags/commits).
 --------------------------------------------------------------------------
 The Chinese localization, the assembly layer, the seam faces under crates/
 and the LVPA strategy and presentation work are original to this project and
