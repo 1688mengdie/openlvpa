@@ -31,8 +31,18 @@ def upsert_contracts(rows):
     sess = db_session()
     exchanges = {row["exchange"] for row in dedup.values()}
     try:
-        sess.query(SymToken).filter(SymToken.exchange.in_(exchanges)).delete(synchronize_session=False)
-        sess.bulk_insert_mappings(SymToken, list(dedup.values()))
+        existing = {(r.symbol, r.exchange): r for r in sess.query(SymToken).filter(SymToken.exchange.in_(exchanges)).all()}
+        new_rows = []
+        for key, row in dedup.items():
+            obj = existing.get(key)
+            if obj is None:
+                new_rows.append(row)
+            else:
+                for field, value in row.items():
+                    if field != "id":
+                        setattr(obj, field, value)
+        if new_rows:
+            sess.bulk_insert_mappings(SymToken, new_rows)
         sess.commit()
     except Exception:
         sess.rollback()
