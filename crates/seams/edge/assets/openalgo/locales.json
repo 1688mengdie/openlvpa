@@ -71943,5 +71943,50 @@
     "zh-TW": "OpenAlgo 後端啟動失敗，請查看日誌文件",
     "en-US": "OpenAlgo backend failed to start; see logs/server.log and logs/supervisor.log",
     "zh-CN": "OpenAlgo 后端启动失败，请查看日志文件"
+  },
+  "Open documentation": {
+    "en-US": "Docs",
+    "zh-CN": "文档",
+    "zh-TW": "文件"
+  },
+  "Disclaimer": {
+    "en-US": "Disclaimer",
+    "zh-CN": "免责声明",
+    "zh-TW": "免責聲明"
+  },
+  "User guide and documentation": {
+    "en-US": "User guide and documentation",
+    "zh-CN": "使用指南与文档",
+    "zh-TW": "使用指南與文件"
+  },
+  "Close documentation": {
+    "en-US": "Close",
+    "zh-CN": "关闭",
+    "zh-TW": "關閉"
+  },
+  "Getting started": {
+    "en-US": "Getting started",
+    "zh-CN": "新手入门",
+    "zh-TW": "新手入門"
+  },
+  "Agent and MCP": {
+    "en-US": "Agent and MCP",
+    "zh-CN": "Agent 与 MCP",
+    "zh-TW": "Agent 與 MCP"
+  },
+  "Strategy and indicators": {
+    "en-US": "Strategy and indicators",
+    "zh-CN": "策略与指标",
+    "zh-TW": "策略與指標"
+  },
+  "Remote access and operations": {
+    "en-US": "Remote access and operations",
+    "zh-CN": "远控与运维",
+    "zh-TW": "遠控與運維"
+  },
+  "Disclaimer and licenses": {
+    "en-US": "Disclaimer and licenses",
+    "zh-CN": "免责声明与许可",
+    "zh-TW": "免責聲明與許可"
   }
 }

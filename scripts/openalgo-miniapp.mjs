@@ -1262,7 +1262,9 @@ export function miniappI18nPlugin(frontendDir) {
       return null;
     },
     transform(code, id) {
-      const file = resolve(id.split('?')[0]);
+      const clean = id.split('?')[0];
+      if (clean.endsWith('.miniapp-entry.tsx')) return null;
+      const file = resolve(clean);
       const rel = relative(rootDir, file);
       if (file.includes('node_modules') || rel.startsWith('..') || isAbsolute(rel)) return null;
       if (!/\.tsx?$/i.test(file) || /\.(test|spec|bench)\.(ts|tsx)$/i.test(file) || /\.d\.ts$/i.test(file) || isPromptGuideFile(file)) return null;
