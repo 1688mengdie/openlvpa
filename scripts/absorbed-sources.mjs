@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -181,9 +181,13 @@ export function landTreeCards() {
       layFresh(join(from, entry.name), join(to, entry.name), { verbatimSymlinks: true });
     }
   }
-  for (const name of PRODUCT_DOCS) {
+  for (const name of [...PRODUCT_DOCS, 'scripts/absorbed-sources.json', 'scripts/release-notes/1.0.0.md']) {
     const from = join(REPOSITORY_ROOT, name);
-    if (existsSync(from)) cpSync(from, join(productRoot(), name));
+    const to = join(productRoot(), name);
+    if (existsSync(from)) {
+      mkdirSync(dirname(to), { recursive: true });
+      copyFileSync(from, to);
+    }
   }
   const docsFrom = join(REPOSITORY_ROOT, 'docs');
   if (existsSync(docsFrom)) cpSync(docsFrom, join(productRoot(), 'docs'), { recursive: true });
@@ -194,6 +198,7 @@ const RELEASE_VERSION = '1.0.0';
 
 const PRODUCT_DOCS = [
   'README.md',
+  'README.zh-CN.md',
   'README.en.md',
   'INSTALL.md',
   'CONTRIBUTING.md',
