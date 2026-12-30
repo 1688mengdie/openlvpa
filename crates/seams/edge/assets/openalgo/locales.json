@@ -71914,70 +71914,15 @@
     "en-US": "Receive alerts from Chartink screeners. Use these keywords in your alert name: {0}, {1}, {2}, {3}",
     "zh-CN": "接收来自 Chartink 筛选器的提醒。请在提醒名称中使用这些关键词：{0}、{1}、{2}、{3}"
   },
-  "LVPA_DATA_UNAUTHORIZED": {
-    "en-US": "Data service authorization failed.",
-    "zh-CN": "数据服务鉴权失败",
-    "zh-TW": "資料服務驗證失敗"
-  },
-  "LVPA_DATA_SYMBOL_REQUIRED": {
-    "en-US": "Symbol is required.",
-    "zh-CN": "请提供标的代码",
-    "zh-TW": "請提供標的代碼"
-  },
-  "LVPA_DATA_BAD_REQUEST": {
-    "en-US": "Invalid data request.",
-    "zh-CN": "数据请求参数无效",
-    "zh-TW": "資料請求參數無效"
-  },
-  "LVPA_DATA_NOT_FOUND": {
-    "en-US": "Requested market data not found.",
-    "zh-CN": "未找到请求的行情数据",
-    "zh-TW": "找不到請求的行情資料"
-  },
-  "LVPA_DATA_INTERNAL_ERROR": {
-    "en-US": "Data service internal error.",
-    "zh-CN": "数据服务内部错误",
-    "zh-TW": "資料服務內部錯誤"
-  },
-  "LVPA_DATA_NOT_READY": {
-    "en-US": "Data service is not ready yet. Please try again later.",
-    "zh-CN": "数据服务尚未就绪，请稍后重试",
-    "zh-TW": "資料服務尚未就緒，請稍後重試"
-  },
   "OPENALGO_BACKEND_NOT_READY": {
     "en-US": "OpenAlgo backend is not ready yet. Please try again later.",
     "zh-CN": "OpenAlgo 后端尚未就绪，请稍后重试",
     "zh-TW": "OpenAlgo 後端尚未就緒，請稍後重試"
   },
-  "LVPA_DATA_BAD_INTERVAL": {
-    "en-US": "Unsupported bar interval.",
-    "zh-CN": "不支持的K线周期",
-    "zh-TW": "不支援的K線週期"
-  },
-  "LVPA_DATA_EXCHANGE_UNSUPPORTED": {
-    "en-US": "No market data broker available for this exchange.",
-    "zh-CN": "该交易所暂无可用行情源",
-    "zh-TW": "該交易所暫無可用行情源"
-  },
-  "LVPA_DATA_INVALID_INCLUDE_UNCLOSED": {
-    "en-US": "Invalid include_unclosed parameter (must be true or false).",
-    "zh-CN": "include_unclosed 参数无效（须为 true 或 false）",
-    "zh-TW": "include_unclosed 參數無效（須為 true 或 false）"
-  },
-  "LVPA_DATA_NATIVE_EXCHANGE": {
-    "en-US": "Exchange is handled by the native OpenAlgo route.",
-    "zh-CN": "该交易所由 OpenAlgo 原生链路处理",
-    "zh-TW": "該交易所由 OpenAlgo 原生鏈路處理"
-  },
   "OPENALGO_BACKEND_EXITED": {
     "zh-TW": "OpenAlgo 後端提前退出，退出碼：",
     "en-US": "OpenAlgo backend exited early. Exit code:",
     "zh-CN": "OpenAlgo 后端提前退出，退出码："
-  },
-  "LVPA_DATA_EXITED": {
-    "zh-TW": "行情資料服務提前退出，退出碼：",
-    "en-US": "lvpa-data service exited early. Exit code:",
-    "zh-CN": "行情数据服务提前退出，退出码："
   },
   "OPENALGO_BACKEND_HEALTH_TIMEOUT": {
     "zh-TW": "OpenAlgo 後端健康檢查超時",

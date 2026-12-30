@@ -10,7 +10,7 @@ try {
 const statusEl = document.getElementById('status');
 let failedDetail = '';
 const t = (key) => window.app.t(globalThis.__OPENALGO_DICT[key] || {}, key);
-const errI18n = (text) => String(text || '').replace(/LVPA_DATA_[A-Z_]+|OPENALGO_[A-Z_]+/g, (code) => t(code));
+const errI18n = (text) => String(text || '').replace(/OPENALGO_[A-Z_]+/g, (code) => t(code));
 const renderStatus = () => {
   if (statusEl) statusEl.textContent = failedDetail ? errI18n(failedDetail) : t('Starting OpenAlgo backend...');
 };
