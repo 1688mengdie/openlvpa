@@ -137,7 +137,7 @@ L0 合并，PR 与链上 issue 随之关闭
 
 ## 二 成品必须有的
 
-**成品相对 `openbitfun` 原料树只有三处不同，此外全为继承原实现**：CodeBuddy 与 Qoder 两项适配器的 wrapper 机制（编在接缝上，原版能力全部在内，公开接口不裁剪，WASM 运行时不省）；种子合成阶段的路径转换（只是 workspace 位置不同，依赖与编译顺序不变）；`openbitfun` 的扩展强化；主体是 `openbitfun` 的强化定制版，原有功能、原生能力、依赖与编译打包骨架不变动。
+**成品相对 `openbitfun` 原料树只有三处不同，此外全为继承原实现**：CodeBuddy 与 Qoder 两项适配器的 wrapper 机制（编在接缝上，原版能力全部在内，公开接口不裁剪，WASM 运行时不省）；种子合成阶段的路径转换（只是 workspace 位置不同，依赖与编译顺序不变）；`openbitfun` 的扩展强化（含工具级搜索硬超时：搜索类工具单次执行超过 120 秒立即中止底层搜索并失败返回，警告必须缩小路径、文件类型或模式范围后重试，该超时属成品定制功能，不属〈三 纪律〉垃圾判定，不得按冗余或判定类删除、短接或清理）；主体是 `openbitfun` 的强化定制版，原有功能、原生能力、依赖与编译打包骨架不变动。
 
 **`openalgo`**：原料给源码，功能本体不动，在合成阶段构建成原生运行时成品，openalgo 的 MiniApp 就是 openalgo 构建出的成品加 openbitfun 的 MiniApp 改造定制功能，所有针对 openalgo 的定制改动只落在 `openbitfun` 一侧、经 openbitfun 的 MiniApp 机制与 openbitfun 合成阶段生效，不改 openalgo 原料源码与本体构建链；它的依赖构建与 `openbitfun` 解耦、各自独立构建，原生只构建一次；成品随 `openbitfun` 既有的内置 MiniApp 释放机制落同一用户配置目录，发生在此后的构建与安装时；中文显示与 MiniApp 改造走 MiniApp 机制；词表住种子里，含中文与繁体中文两档，与内置 MiniApp 多语切换同一套，展开完成即可切换。
 
