@@ -14,6 +14,11 @@ from utils.httpx_client import get_httpx_client
 
 FUT_EXCHANGES = {"SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"}
 STOCK_EXCHANGES = {"SH", "SZ", "BJ"}
+CRYPTO_EXCHANGES = frozenset({"CRYPTO", "BINANCE"})
+
+
+def is_crypto_exchange(exchange):
+    return str(exchange or "").strip().upper() in CRYPTO_EXCHANGES
 
 FUT_PRODUCT_EXCHANGE = {
     "RB": "SHFE", "HC": "SHFE", "CU": "SHFE", "AL": "SHFE", "ZN": "SHFE",
@@ -330,6 +335,8 @@ def periods_cn():
 
 
 def fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts):
+    if is_crypto_exchange(exchange):
+        raise ValueError("CRYPTO history must use crypto 1m path")
     exchange = exchange.upper()
     if interval in ("D", "W", "M"):
         end_str = datetime.fromtimestamp(end_ts, TZ_SH).strftime("%Y-%m-%d")
@@ -382,6 +389,8 @@ def _aggregate(rows, bucket_sec):
 
 
 def get_cached_history(symbol, exchange, interval, start_date, end_date):
+    if is_crypto_exchange(exchange):
+        raise ValueError("CRYPTO history must use crypto 1m path")
     exchange = exchange.upper()
     raw_symbol = str(symbol).strip()
     symbol = normalize_stock_symbol(raw_symbol)[0] if exchange in STOCK_EXCHANGES else raw_symbol
@@ -428,7 +437,7 @@ def fetch_snapshots(pairs):
     result = {}
     stock_pairs = [(s, e) for s, e in pairs if e.upper() in STOCK_EXCHANGES]
     fut_pairs = [(s, e) for s, e in pairs if e.upper() in FUT_EXCHANGES]
-    crypto_pairs = [(s, e) for s, e in pairs if e.upper() in ("CRYPTO", "BINANCE")]
+    crypto_pairs = [(s, e) for s, e in pairs if e.upper() in CRYPTO_EXCHANGES]
     headers = {"Referer": "https://qt.gtimg.cn/", "User-Agent": "Mozilla/5.0"}
     for i in range(0, len(stock_pairs), 50):
         batch = stock_pairs[i:i + 50]

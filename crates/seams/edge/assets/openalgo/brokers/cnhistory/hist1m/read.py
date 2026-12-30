@@ -12,7 +12,8 @@ COLUMNS = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
 BUCKET_MS = {
     "1m": 60_000, "2m": 120_000, "3m": 180_000, "5m": 300_000, "10m": 600_000,
     "15m": 900_000, "20m": 1_200_000, "30m": 1_800_000, "1h": 3_600_000,
-    "2h": 7_200_000, "3h": 10_800_000, "4h": 14_400_000, "1d": 86_400_000,
+    "2h": 7_200_000, "3h": 10_800_000, "4h": 14_400_000, "6h": 21_600_000,
+    "12h": 43_200_000, "1d": 86_400_000,
 }
 SH_OFFSET_MS = 8 * 3_600_000
 SH_TZ = timezone(timedelta(hours=8))
@@ -82,7 +83,8 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
     conn.execute("PRAGMA busy_timeout=30000")
     sym = str(symbol).strip().upper()
     ex = str(exchange).strip().upper() if exchange else None
-    if ex == "FUTURES":
+    is_crypto_db = p.name.startswith("crypto") or ex in ("CRYPTO", "BINANCE")
+    if ex == "FUTURES" or is_crypto_db:
         ex = None
     lim = max(1, int(limit)) if limit is not None else None
     period_ms = BUCKET_MS.get(interval, 60_000)
@@ -108,6 +110,13 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
             return conn.execute(_select_sql(" AND ".join(clauses), sql_lim), params).fetchall()
 
         rows = run(ex)
+        if is_crypto_db and rows:
+            dedup = {}
+            for r in rows:
+                prev = dedup.get(r[0])
+                if prev is None or (prev[7] is None and r[7] is not None):
+                    dedup[r[0]] = r
+            rows = [dedup[k] for k in sorted(dedup, reverse=lim is not None)]
         if lim is not None:
             rows.reverse()
     except sqlite3.Error:
@@ -147,6 +156,51 @@ def get_local_1m_bars(symbol, exchange, start_ms=None, end_ms=None, interval="1m
                 columns=out_cols,
             )
     return pd.DataFrame(columns=out_cols)
+
+
+def _wm_bucket_start_ms(ts_ms, interval):
+    dt = datetime.fromtimestamp(ts_ms / 1000, timezone.utc)
+    d = (dt - timedelta(days=dt.weekday())).date() if interval == "W" else dt.date().replace(day=1)
+    return int(datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp() * 1000)
+
+
+def get_local_crypto_bars(symbol, start_ms, end_ms, interval):
+    out_cols = COLUMNS + ["delta", "delta_source"]
+    root = store.default_dir() / "crypto_1m.db"
+    if interval in BUCKET_MS:
+        bars, _ = query_bars(root, symbol, "CRYPTO", start_ms, end_ms, interval, None, False)
+    elif interval in ("W", "M"):
+        base_bars, _ = query_bars(root, symbol, "CRYPTO", start_ms, end_ms, "1m", None, False)
+        buckets = {}
+        for ts, o, h, l, c, v, tb, oi in base_bars:
+            b = _wm_bucket_start_ms(ts, interval)
+            cur = buckets.get(b)
+            if cur is None:
+                buckets[b] = [b, o, h, l, c, v or 0, tb, oi]
+            else:
+                cur[2] = max(cur[2], h)
+                cur[3] = min(cur[3], l)
+                cur[4] = c
+                cur[5] += v or 0
+                if tb is not None:
+                    cur[6] = (cur[6] or 0.0) + tb
+                if oi is not None:
+                    cur[7] = oi
+        bars = [buckets[k] for k in sorted(buckets) if start_ms <= k <= end_ms]
+    else:
+        bars = []
+    return pd.DataFrame(
+        [
+            (
+                int(b[0] // 1000), float(b[1]), float(b[2]), float(b[3]), float(b[4]), max(0.0, float(b[5] or 0)),
+                float(b[7]) if b[7] is not None else None,
+                2.0 * float(b[6]) - float(b[5] or 0) if b[6] is not None else None,
+                "taker_buy_volume" if b[6] is not None else None,
+            )
+            for b in bars
+        ],
+        columns=out_cols,
+    )
 
 
 def query_agg_trades(symbol, start_ms=None, end_ms=None, root=None, limit=None):
