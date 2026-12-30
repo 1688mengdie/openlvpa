@@ -18,11 +18,11 @@ def _ms(d, end=False):
 def fetch_oi_map(symbol, start_ms, end_ms):
     sym = str(symbol).upper()
     out = {}
-    cursor = int(start_ms)
-    for _ in range(200):
+    end_cursor = int(end_ms)
+    for _ in range(10_000):
         payload = http_get(f"{BASE}/v5/market/open-interest", {
             "category": "linear", "symbol": sym, "intervalTime": "5min",
-            "startTime": cursor, "endTime": int(end_ms), "limit": 200,
+            "startTime": int(start_ms), "endTime": end_cursor, "limit": 200,
         }).json()
         if payload.get("retCode") != 0:
             raise ValueError(f"Bybit open-interest error: {payload.get('retMsg')}")
@@ -33,10 +33,14 @@ def fetch_oi_map(symbol, start_ms, end_ms):
             t = int(x["timestamp"])
             if int(start_ms) <= t <= int(end_ms) and x.get("openInterest") not in (None, ""):
                 out[t // 1000] = float(x["openInterest"])
-        nxt = max(int(x["timestamp"]) for x in items) + 300_000
-        if nxt <= cursor:
+        min_ts = min(int(x["timestamp"]) for x in items)
+        if min_ts <= int(start_ms) or len(items) < 200:
             break
-        cursor = nxt
+        if min_ts - 1 >= end_cursor:
+            raise RuntimeError("Bybit OI cursor did not advance")
+        end_cursor = min_ts - 1
+    else:
+        raise RuntimeError(f"Bybit OI page limit exceeded for {sym}")
     return out
 
 
@@ -44,14 +48,31 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
     iv = TIMEFRAME_MAP.get(interval)
     if not iv:
         raise ValueError(f"Unsupported bybit interval: {interval}")
-    payload = http_get(f"{BASE}/v5/market/kline", {
-        "category": "linear", "symbol": str(symbol).upper(), "interval": iv,
-        "start": _ms(start_date), "end": _ms(end_date, True), "limit": 1000,
-    }).json()
-    if payload.get("retCode") != 0:
-        raise ValueError(f"Bybit kline error {payload.get('retCode')}: {payload.get('retMsg')}")
-    rows = (payload.get("result") or {}).get("list") or []
-    out = [(int(r[0]) // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), None) for r in rows]
+    out = []
+    s_ms = _ms(start_date)
+    end_cursor = _ms(end_date, True)
+    for _ in range(10_000):
+        payload = http_get(f"{BASE}/v5/market/kline", {
+            "category": "linear", "symbol": str(symbol).upper(), "interval": iv,
+            "start": s_ms, "end": end_cursor, "limit": 1000,
+        }).json()
+        if payload.get("retCode") != 0:
+            raise ValueError(f"Bybit kline error {payload.get('retCode')}: {payload.get('retMsg')}")
+        rows = (payload.get("result") or {}).get("list") or []
+        if not rows:
+            break
+        for r in rows:
+            t = int(r[0])
+            if s_ms <= t <= end_cursor:
+                out.append((t // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), None))
+        earliest = min(int(r[0]) for r in rows)
+        if earliest <= s_ms or len(rows) < 1000:
+            break
+        if earliest - 1 >= end_cursor:
+            raise RuntimeError("Bybit kline cursor did not advance")
+        end_cursor = earliest - 1
+    else:
+        raise RuntimeError(f"Bybit kline page limit exceeded for {symbol}")
     return pd.DataFrame(out, columns=COLUMNS)
 
 
@@ -76,6 +97,8 @@ class BrokerData:
     def get_history(self, symbol, exchange, interval, start_date, end_date):
         df = cached_history("bybit_linear", symbol, exchange, interval, start_date, end_date,
                             lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
+        if df is None or df.empty:
+            raise ValueError(f"No bybit history data for {exchange}:{symbol}")
         return merge_oi(df, fetch_oi_map(symbol, _ms(start_date), _ms(end_date, True)))
 
     def get_quotes(self, symbol, exchange):

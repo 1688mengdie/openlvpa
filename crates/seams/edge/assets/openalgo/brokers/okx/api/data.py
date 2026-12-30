@@ -29,7 +29,7 @@ def fetch_oi_map(symbol, start_ms, end_ms):
     iid = inst_id(symbol)
     out = {}
     cursor_end = int(end_ms)
-    for _ in range(200):
+    for _ in range(10_000):
         payload = http_get(f"{BASE}/api/v5/rubik/stat/contracts/open-interest-history", {
             "instId": iid, "period": "5m", "after": cursor_end,
         }).json()
@@ -43,9 +43,13 @@ def fetch_oi_map(symbol, start_ms, end_ms):
             if int(start_ms) <= t <= int(end_ms) and len(r) > 2 and r[2] is not None:
                 out[t // 1000] = float(r[2])
         oldest = min(int(r[0]) for r in rows)
-        if oldest <= int(start_ms) or oldest >= cursor_end:
+        if oldest <= int(start_ms):
             break
+        if oldest >= cursor_end:
+            raise RuntimeError("OKX OI cursor did not advance")
         cursor_end = oldest - 1
+    else:
+        raise RuntimeError(f"OKX OI page limit exceeded for {iid}")
     return out
 
 
@@ -56,16 +60,14 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
     iid = inst_id(symbol)
     s_ms, e_ms = _ms_date(start_date), _ms_date(end_date, True)
     out = []
-    after = e_ms
-    for _ in range(8):
-        rows = []
-        for path in ("/api/v5/market/candles", "/api/v5/market/history-candles"):
-            payload = http_get(f"{BASE}{path}", {"instId": iid, "bar": bar, "limit": 300, "after": after}).json()
-            if payload.get("code") != "0":
-                raise ValueError(f"OKX error {payload.get('code')}: {payload.get('msg')}")
-            rows = payload.get("data") or []
-            if rows:
-                break
+    after = e_ms + 1
+    for _ in range(10_000):
+        payload = http_get(f"{BASE}/api/v5/market/history-candles", {
+            "instId": iid, "bar": bar, "limit": 300, "after": after,
+        }).json()
+        if payload.get("code") != "0":
+            raise ValueError(f"OKX error {payload.get('code')}: {payload.get('msg')}")
+        rows = payload.get("data") or []
         if not rows:
             break
         for r in rows:
@@ -73,9 +75,13 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
             if s_ms <= t <= e_ms and (len(r) < 9 or str(r[8]) == "1"):
                 out.append((t // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), None))
         oldest = min(int(r[0]) for r in rows)
-        if oldest <= s_ms or len(rows) < 2:
+        if oldest <= s_ms:
             break
+        if oldest - 1 >= after:
+            raise RuntimeError("OKX candles cursor did not advance")
         after = oldest - 1
+    else:
+        raise RuntimeError(f"OKX candles page limit exceeded for {iid}")
     return pd.DataFrame(out, columns=COLUMNS)
 
 
@@ -103,6 +109,8 @@ class BrokerData:
     def get_history(self, symbol, exchange, interval, start_date, end_date):
         df = cached_history("okx_swap", symbol, exchange, interval, start_date, end_date,
                             lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
+        if df is None or df.empty:
+            raise ValueError(f"No okx history data for {exchange}:{symbol}")
         return merge_oi(df, fetch_oi_map(symbol, _ms_date(start_date), _ms_date(end_date, True)))
 
     def get_quotes(self, symbol, exchange):

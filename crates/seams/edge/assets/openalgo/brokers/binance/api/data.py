@@ -6,7 +6,7 @@ from broker.binance.api.http_feed import (
     COLUMNS, depth_from_quote, make_quote, multiquotes,
 )
 
-TIMEFRAME_MAP = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1h", "2h": "2h", "4h": "4h", "D": "1d", "W": "1w"}
+TIMEFRAME_MAP = {"1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1h", "2h": "2h", "4h": "4h", "6h": "6h", "12h": "12h", "D": "1d", "W": "1w", "M": "1M"}
 timeframe_map = TIMEFRAME_MAP
 
 
@@ -22,26 +22,9 @@ def _ms(d, end=False):
 
 
 def fetch_oi_map(symbol, start_ms, end_ms):
-    sym = str(symbol).strip().upper()
-    out = {}
-    cursor = (int(start_ms) // 300_000) * 300_000
-    for _ in range(200):
-        if cursor > int(end_ms):
-            break
-        data = _um_get("/futures/data/openInterestHist", {
-            "symbol": sym, "period": "5m", "startTime": cursor, "limit": 500,
-        })
-        if not isinstance(data, list) or not data:
-            break
-        for x in data:
-            t = int(x["timestamp"])
-            if int(start_ms) <= t <= int(end_ms) and x.get("sumOpenInterest") is not None:
-                out[t // 1000] = float(x["sumOpenInterest"])
-        nxt = int(data[-1]["timestamp"]) + 300_000
-        if nxt <= cursor or len(data) < 500:
-            break
-        cursor = nxt
-    return out
+    from broker.cnhistory.hist1m.sync_1m import fetch_oi_history
+    return {t // 1000: v for t, v in fetch_oi_history(symbol, start_ms, end_ms, "5m").items()
+            if int(start_ms) <= t <= int(end_ms)}
 
 
 def fetch_bars(symbol, exchange, interval, start_date, end_date):
@@ -53,18 +36,23 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
     now_ms = int(time.time() * 1000)
     out = []
     cursor = start_ms
-    for _ in range(40):
+    for _ in range(10_000):
         rows = _um_get("/fapi/v1/klines", {"symbol": sym, "interval": iv, "startTime": cursor, "endTime": end_ms, "limit": 1500})
         if not isinstance(rows, list):
             raise ValueError(f"Binance klines error: {rows}")
         if not rows:
             break
         for r in rows:
-            if int(r[6]) < now_ms:
+            if int(r[6]) < now_ms and start_ms <= int(r[0]) <= end_ms:
                 out.append((int(r[0]) // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), None))
-        cursor = int(rows[-1][0]) + 1
-        if len(rows) < 1500 or cursor > end_ms:
+        nxt = int(rows[-1][0]) + 1
+        if nxt <= cursor:
+            raise RuntimeError("Binance klines cursor did not advance")
+        cursor = nxt
+        if cursor > end_ms or len(rows) < 1500:
             break
+    if cursor <= end_ms and len(rows) == 1500:
+        raise RuntimeError(f"Binance klines page limit exceeded for {sym}")
     return pd.DataFrame(out, columns=COLUMNS)
 
 
@@ -89,6 +77,8 @@ class BrokerData:
     def get_history(self, symbol, exchange, interval, start_date, end_date):
         df = cached_history("binance_um", symbol, exchange, interval, start_date, end_date,
                             lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
+        if df is None or df.empty:
+            raise ValueError(f"No binance history data for {exchange}:{symbol}")
         return merge_oi(df, fetch_oi_map(symbol, _ms(start_date), _ms(end_date, True)))
 
     def get_quotes(self, symbol, exchange):
