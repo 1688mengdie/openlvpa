@@ -139,7 +139,7 @@ L0 合并，PR 与链上 issue 随之关闭
 
 **成品相对 `openbitfun` 原料树只有三处不同，此外全为继承原实现**：CodeBuddy 与 Qoder 两项适配器的 wrapper 机制（编在接缝上，原版能力全部在内，公开接口不裁剪，WASM 运行时不省）；种子合成阶段的路径转换（只是 workspace 位置不同，依赖与编译顺序不变）；`openbitfun` 的扩展强化；主体是 `openbitfun` 的强化定制版，原有功能、原生能力、依赖与编译打包骨架不变动。
 
-**`openalgo`**：原料给源码，功能本体不动，在合成阶段构建成原生运行时成品，不在合成阶段给它打补丁，改动只落在 `openbitfun` 一侧；它的依赖构建与 `openbitfun` 解耦、各自独立构建，原生只构建一次；成品随 `openbitfun` 既有的内置 MiniApp 释放机制落同一用户配置目录，发生在此后的构建与安装时；中文显示与 MiniApp 改造走 MiniApp 机制；词表住种子里，含中文与繁体中文两档，与内置 MiniApp 多语切换同一套，展开完成即可切换。
+**`openalgo`**：原料给源码，功能本体不动，在合成阶段构建成原生运行时成品，openalgo 的 MiniApp 就是 openalgo 构建出的成品加 openbitfun 的 MiniApp 改造定制功能，所有针对 openalgo 的定制改动只落在 `openbitfun` 一侧、经 openbitfun 的 MiniApp 机制与 openbitfun 合成阶段生效，不改 openalgo 原料源码与本体构建链；它的依赖构建与 `openbitfun` 解耦、各自独立构建，原生只构建一次；成品随 `openbitfun` 既有的内置 MiniApp 释放机制落同一用户配置目录，发生在此后的构建与安装时；中文显示与 MiniApp 改造走 MiniApp 机制；词表住种子里，含中文与繁体中文两档，与内置 MiniApp 多语切换同一套，展开完成即可切换。
 
 **释放出来的 OpenAlgo MiniApp 是完整的内置 MiniApp**：在用户配置目录里的落点是一份完整的内置 MiniApp，由种子合成补丁与 OpenAlgo 成品随内置 MiniApp 机制释放而成，此后与源码完全解耦、可热更新，与用户配置同一性质，由NSH2.0.0版本前端启停即可，不必兼容1.0.0版本的LNFU和trira壳；它的后端由 MiniApp 自己启动，不由 OpenBitFun 的 MiniApp 控制链启动，与 OpenBitFun 源码解耦；不得有占位、空桩或假实现，中文显示与 MiniApp 改造随释放成品同住用户配置目录。OpenAlgo MiniApp 的地位、功能与链路遵守〈三 纪律〉继承原生铁律，中文与繁体中文 i18n 词表是补在其上的定制，不是对 MiniApp 改造的限制。
 
