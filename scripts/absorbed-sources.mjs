@@ -240,6 +240,21 @@ export function applyReleaseMetadata() {
     ),
     'utf8',
   );
+  const syncPathDeps = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (['target', 'node_modules', '.git'].includes(entry.name)) continue;
+      const at = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        syncPathDeps(at);
+        continue;
+      }
+      if (entry.name !== 'Cargo.toml') continue;
+      const raw = readFileSync(at, 'utf8');
+      const next = raw.replace(/(\w[\w-]*\s*=\s*\{\s*version\s*=\s*")2\.0\.0("\s*,\s*path\s*=)/g, `$1${RELEASE_VERSION}$2`);
+      if (next !== raw) writeFileSync(at, next, 'utf8');
+    }
+  };
+  syncPathDeps(root);
   const pkgScriptAt = join(root, 'scripts', 'package-desktop-nsh-windows.mjs');
   const pkgScript = readFileSync(pkgScriptAt, 'utf8').replace(/\r\n/g, '\n');
   const anchor = '  const installer = buildWindowsInstaller({\n    sourceDir: app,\n    outputDir: outDir,\n    identity,\n';
