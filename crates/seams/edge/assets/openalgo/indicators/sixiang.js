@@ -69,49 +69,47 @@ export default function ({ registerIndicator }) {
         if (/(USDT|USDC|BTC|ETH|PERP)$/.test(s)) return 'CRYPTO';
         return '';
       };
-      const fetchDelta = async (c) => {
-        if (!c.symbol) return;
-        const qs = new URLSearchParams({
-          symbol: c.symbol, interval: c.interval,
-          start: String(c.startSec), end: String(c.endSec), limit: '5000',
-        });
-        if (ctx.dataContext?.()?.exchange) qs.set('exchange', String(ctx.dataContext().exchange));
-        const body = await getJson(`/lvpa-data/orderflow?${qs.toString()}`);
-        if (stopped || body?.status !== 'success' || !Array.isArray(body.bars)) return;
-        const next = new Map();
-        for (const b of body.bars) {
-          const ms = Number(b?.ts);
-          if (!Number.isFinite(ms)) continue;
-          const sec = ms / 1000;
-          next.set(sec, {
-            volume: numOrNull(b.volume),
-            delta: numOrNull(b.delta),
-          });
-        }
-        store.sxDelta = next;
-      };
-      const fetchOi = async (c) => {
+      let apiKeyCache = '';
+      const fmtDate = (sec) => new Date(sec * 1000).toISOString().slice(0, 10);
+      const fetchHistory = async (c) => {
         if (!c.symbol || !c.exchange) return;
-        const hisIv = HIS_INTERVALS.has(c.interval) ? c.interval : '1m';
-        const qs = new URLSearchParams({
-          symbol: c.symbol, exchange: c.exchange, interval: hisIv,
-          start: String(c.startSec), end: String(c.endSec),
+        if (!apiKeyCache) {
+          const st = await getJson('/auth/session-status');
+          apiKeyCache = String(st?.api_key || st?.data?.api_key || '');
+        }
+        const body = await getJson('/api/v1/history', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...(apiKeyCache ? { apikey: apiKeyCache } : {}),
+            symbol: c.symbol,
+            exchange: c.exchange,
+            interval: c.interval === '1d' ? 'D' : c.interval,
+            start_date: fmtDate(c.startSec),
+            end_date: fmtDate(c.endSec),
+          }),
         });
-        const body = await getJson(`/lvpa-data/oi?${qs.toString()}`);
-        if (stopped || body?.status !== 'success' || !Array.isArray(body?.data)) return;
-        const next = new Map(store.sxOi);
+        if (stopped || body?.status !== 'success' || !Array.isArray(body.data)) return;
+        const deltaMap = new Map();
+        const oiMap = new Map(store.sxOi);
         for (const r of body.data) {
           let sec = Number(r?.timestamp);
-          if (sec > 1e11) sec = sec / 1000;
+          if (!Number.isFinite(sec)) continue;
+          if (sec > 1e11) sec /= 1000;
+          deltaMap.set(sec, {
+            volume: numOrNull(r?.volume),
+            delta: numOrNull(r?.delta),
+          });
           const oi = numOrNull(r?.oi);
-          if (Number.isFinite(sec) && oi !== null && oi !== 0) next.set(sec, oi);
+          if (oi !== null && oi !== 0) oiMap.set(sec, oi);
         }
-        store.sxOi = next;
+        store.sxDelta = deltaMap;
+        store.sxOi = oiMap;
       };
       const refresh = async () => {
         try {
           const c = contextOf();
-          await Promise.allSettled([fetchDelta(c), fetchOi(c)]);
+          await fetchHistory(c);
           if (!stopped) ctx.requestRecompute();
         } catch {}
       };

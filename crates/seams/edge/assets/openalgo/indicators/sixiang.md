@@ -78,10 +78,11 @@
 ## 5. OI 与 Delta 运行时来源、刷新与诚实口径
 
 - 取数全部走同源相对路径 `fetch(url, { credentials: 'same-origin' })`（不写死端口），在 `attach(ctx)` 内异步执行，完成后写 `store.sxDelta` / `store.sxOi` 并调用 `ctx.requestRecompute()`；`calc` 本身同步纯函数。
-- Delta：`GET /lvpa-data/orderflow?symbol=<sym>&interval=<iv>&start=<秒>&end=<秒>&limit=5000`（有明确 `exchange` 时附带 `exchange`，经 MiniApp 桥同源转发，鉴权由桥注入，不写死端口）。`interval` 取自 `ctx.interval?.()`，映射到支持集合 `1m,2m,3m,5m,10m,15m,20m,30m,1h,2h,3h,4h,1d`（`60/60m→1h`、`d/day→1d`，不在集合退回 `1m`）；`start/end` 覆盖当前 `ctx.bars()` 首尾各多 3600 秒。Map 键为精确 UTC 秒 `b.ts / 1000`，值 `{ volume: b.volume, delta: 有限数 ? b.delta : null }`。
+- 统一取数：POST `/api/v1/history`（JSON `{ apikey?, symbol, exchange, interval, start_date: 'YYYY-MM-DD', end_date: 'YYYY-MM-DD' }`，经 MiniApp 桥同源转发；`apikey` 取自 `/auth/session-status` 的 `api_key` 字段并缓存，缺省时由 worker 桥注入会话 `apikey`，不写死端口）。`interval` 取自 `ctx.interval?.()`，经 `ofInterval` 归一到 `1m,2m,3m,5m,10m,15m,20m,30m,1h,2h,3h,4h,1d`（`60/60m→1h`、`d/day→1d`，不在集合退回 `1m`），其中 `'1d'` 映射为原生 `'D'`；`start_date/end_date` 覆盖当前 `ctx.bars()` 首尾各多 3600 秒。
+- Delta：一次遍历 `body.data` 写入 `store.sxDelta`，Map 键为秒时间戳（若 `timestamp > 1e11` 视为毫秒除以 1000），值为 `{ volume: r.volume, delta: 有限数 ? r.delta : null }`。
   - 加密标的（如 `BTCUSDT`）本地库有 `taker_buy_volume` 时 `delta` 非空；若某行 `taker_buy_volume` 为 NULL，接口返回 `delta: null`，指标记 `N = null`。
-  - 国内期货（如 `A0`）源数据无 `taker_buy_volume`，接口 `delta` 恒为 `null` → `N = null`，柱段不画，面板显示「无主动买卖量数据」，即使 `OPI` 与 `P` 真实存在也绝不推出 `JD/JK`。
-- OI：优先用图表自身 `bars[i].oi`（有限且非 0）；缺失处用 `GET /lvpa-data/oi?symbol=...&exchange=...&interval=...&start=...&end=...` 补充（经 MiniApp 桥同源转发，鉴权由桥注入，无需 apikey 或 `localStorage`），`exchange` 取 `ctx.dataContext?.()?.exchange`（加密推断兜底 `'CRYPTO'`，拿不到有效 exchange 不发 OI 请求）。**防补零造假**：库中 `open_interest` 为 NULL 时读取侧不返回有效 OI，`oi === 0` 一律丢弃。
+  - 源数据无主动买卖量且天勤估算无记录桶时 `delta` 为 `null` → `N = null`，柱段不画，面板显示「无主动买卖量数据」，绝不拿 0 冒充。
+- OI：优先用图表自身 `bars[i].oi`（有限且非 0）；缺失处由同一次 `/api/v1/history` 响应的 `oi` 字段补充，`exchange` 取 `ctx.dataContext?.()?.exchange`（加密推断兜底 `'CRYPTO'`，拿不到有效 symbol 或 exchange 不发请求）。**防补零造假**：缺失 `oi` 为 `null` 时读取侧不返回有效 OI，`oi === 0` 一律丢弃。
   - 已核实加密 `BTCUSDT/BINANCE` 本地库 `open_interest` 全为 NULL，故本地库没有真实 OI 时 `OPI = null` → `P = null` → `JD/JK = null` 且无柱段（诚实空缺，不拿 0 冒充）。
 - 刷新与清理：实例挂载立即拉取一次，此后每 30 秒定时刷新；teardown 清理 `clearInterval` 定时器并用 `AbortController.abort()` 取消未完成请求。
 - 后端当前未启动时（MiniApp 桥返回服务未就绪状态），指标安全空跑，待后端启动并打开 `/charts` 后自动拉取。
