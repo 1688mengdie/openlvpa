@@ -86,3 +86,5 @@ OpenAlgo 界面本身没有悬浮的「启动 OpenAlgo」「停止后端」控�
 - SmartScreen 拦截或哈希不一致：先看 [下载核验说明](../releasing/verify-downloads.zh-CN.md)；若官方 `SHA256SUMS` 与你的计算值不同，停止安装并到仓库 Issue 反馈（不要附安装包之外的敏感信息）。
 - 打开空间后看不到 OpenAlgo 卡片或显示旧版：检查 `%APPDATA%\openbitfun\data\miniapps\openalgo` 是否被其它版本占用或 `local_override` 标记保留，详见 [故障排查与 FAQ](../remote-i18n-ops/troubleshooting-and-faq.md)。
 - 下一步：阅读 [首次运行、建号与 API Key](first-run-and-apikey.md)，完成 `/setup` 建管理员、`/apikey` 生成 API Key 与三语切换。
+
+- [免责声明](../../DISCLAIMER.md)（非官方整合与商标声明、金融与 AI 风险揭示、许可分层与源码义务）

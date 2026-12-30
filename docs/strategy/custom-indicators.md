@@ -93,3 +93,5 @@ export default function ({ registerIndicator, sourceValues }) {
 - [OpenScript 脚本指南](./openscript.md)
 - [Python 策略托管指南](./python-strategies.md)
 - [SECURITY.md（安全政策）](../../SECURITY.md)
+
+- [免责声明](../../DISCLAIMER.md)（非官方整合与商标声明、金融与 AI 风险揭示、许可分层与源码义务）

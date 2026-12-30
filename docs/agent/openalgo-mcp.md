@@ -162,19 +162,19 @@ JSON 路径建议统一用正斜杠 `/` 避免反斜杠转义错误。entry 字�
 
 ### research（9，全部只读）
 
-以下 9 个研究工具公共必填参数均为 `symbol: str, exchange: str`，公共可选参数为 `interval`（默认 `"D"`）、`start_date`、`end_date`、`source`（默认 `"api"`）等：
+9 个研究工具全部只读（定义于 `mcpserver.py` L2013–L2621）。除 `screen_instruments` 必填 `symbols`、`correlation_beta` 必填 `symbol1, exchange1, symbol2, exchange2`、`calculate_indicator` 另必填 `indicator` 外，其余多数工具必填 `symbol, exchange`。多数工具公共可选参数含 `interval`（默认 `"D"`）、`start_date=None`、`end_date=None`、`lookback_bars=252`、`lookback_days=None`、`source="api"`；`screen_instruments` 无 `symbol`/`exchange`（仅必填 `symbols`），`multi_timeframe_analysis` 无 `interval` 参数、改用 `intervals=None`（复数参数）：
 
-| OpenAlgo 工具名 | 特有参数默认值 | 用途 |
-|:--|:--|:--|
-| `calculate_indicator` | 另必填 `indicator`（指标名）；`params=None` | 计算指定技术指标 |
-| `get_trend_snapshot` | `lookback_bars=252`, `lookback_days=None` | 趋势状态快照 |
-| `get_momentum_snapshot` | `lookback_bars=252`, `lookback_days=None` | 动量快照 |
-| `get_volatility_snapshot` | `lookback_bars=252`, `lookback_days=None` | 波动率快照 |
-| `get_support_resistance` | `interval="D"` 及窗口参数 | 支撑/阻力位区间 |
-| `detect_signals` | `signal_type="ema_cross"`, `fast=20`, `slow=50`, `period=14`, `upper=70.0` | 规则信号检测（属参考研究数据，不等于多 Agent 军团交易指令） |
-| `screen_instruments` | 筛选条件参数 | 标的筛选 |
-| `multi_timeframe_analysis` | 多周期参数 | 指标级多周期数据汇总（供收敛席参考，军团仍按单级别子席独立分析再收敛） |
-| `correlation_beta` | 对比标的参数 | 相关性/Beta 计算 |
+| OpenAlgo 工具名 | 必填参数 | 关键可选参数默认值（不含公共 `start_date`/`end_date`/`source` 等） | 用途 |
+|:--|:--|:--|:--|
+| `calculate_indicator`（`mcpserver.py:2013`） | `symbol`, `exchange`, `indicator` | `interval="D"`, `params=None`, `inputs=None`, `bars=20`, `lookback_bars=252`, `lookback_days=None` | 计算指定技术指标 |
+| `get_trend_snapshot`（`mcpserver.py:2116`） | `symbol`, `exchange` | `interval="D"`, `lookback_bars=252`, `lookback_days=None` | 趋势状态快照 |
+| `get_momentum_snapshot`（`mcpserver.py:2181`） | `symbol`, `exchange` | `interval="D"`, `lookback_bars=252`, `lookback_days=None` | 动量快照 |
+| `get_volatility_snapshot`（`mcpserver.py:2242`） | `symbol`, `exchange` | `interval="D"`, `lookback_bars=252`, `lookback_days=None` | 波动率快照 |
+| `get_support_resistance`（`mcpserver.py:2308`） | `symbol`, `exchange` | `interval="D"`, `period=20`, `lookback_bars=252`, `lookback_days=None` | 支撑/阻力位区间 |
+| `detect_signals`（`mcpserver.py:2370`） | `symbol`, `exchange` | `interval="D"`, `signal_type="ema_cross"`, `fast=20`, `slow=50`, `period=14`, `upper=70.0`, `lower=30.0`, `limit=20` | 规则信号检测（属参考研究数据，不等于多 Agent 军团交易指令） |
+| `screen_instruments`（`mcpserver.py:2471`） | `symbols`（合约代码列表，非 `symbol`/`exchange`） | `interval="D"`, `condition="rsi_below"`, `value=30.0`, `period=14`, `lookback_bars=252`, `lookback_days=None` | 标的筛选 |
+| `multi_timeframe_analysis`（`mcpserver.py:2557`） | `symbol`, `exchange` | `intervals=None`（复数参数，签名无 `interval`）, `indicator="rsi"`, `params=None`, `inputs=None`, `lookback_bars=252`, `lookback_days=None` | 指标级多周期数据汇总（供收敛席参考，军团仍按单级别子席独立分析再收敛） |
+| `correlation_beta`（`mcpserver.py:2621`） | `symbol1`, `exchange1`, `symbol2`, `exchange2` | `interval="D"`, `period=20`, `lookback_bars=252`, `lookback_days=None` | 相关性/Beta 计算 |
 
 ## 4. 只读模式与工具集筛选
 
@@ -182,7 +182,7 @@ JSON 路径建议统一用正斜杠 `/` 避免反斜杠转义错误。entry 字�
 
 - `is_write = write or destructive`（`L326`）。`OPENALGO_MCP_READ_ONLY` 取值 `1`/`true`/`yes`/`on`（不区分大小写，`L207–209`）为真时剔除全部 **14 个写工具**（11 个 `orders` + `send_telegram_alert`/`send_slack_alert`/`send_discord_alert`），剩 **37 个只读工具**（`account` 9 + `marketdata` 17 + `utility` 2 + `research` 9 = 37）。注意 **`analyzer_toggle` 属写工具，只读模式下同样被剔除**。
 - `OPENALGO_MCP_TOOLSETS`：逗号分隔的 toolset 名，解析时去空格、转小写（`L221–230`），合法值为 `orders,account,marketdata,research,utility` 的任意子集；未识别的组名忽略，结果为空集时回退全部。
-- 被过滤掉的工具**完全不注册进 MCP `tools/list`**（`L330, 349–350`），模型看不到工具，而不是调用时才报权限错。
+- 被过滤掉的工具**完全不注册进 MCP `tools/list`**（`L330, 349–352`），模型看不到工具，而不是调用时才报权限错。
 - 只读 + 限定行情/账户/研究的推荐 `env`（放进 `openalgo` entry 的 `"env"`）：
 
 ```json
@@ -286,3 +286,4 @@ JSON 路径建议统一用正斜杠 `/` 避免反斜杠转义错误。entry 字�
 - [多 Agent 量化交易全链路实操](./multi-agent-trading-workflow.md)
 - [首次启动与 API Key](../getting-started/first-run-and-apikey.md)
 - [券商与数据源说明](../getting-started/brokers-and-data.md)
+- [免责声明](../../DISCLAIMER.md)

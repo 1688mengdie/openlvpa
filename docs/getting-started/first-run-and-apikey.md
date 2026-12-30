@@ -99,3 +99,5 @@ OpenAlgo MiniApp 复用 OpenBitFun 内置 MiniApp 的**原生多语机制**，�
 - 下一步：
   - 配置行情与券商：[券商与数据源全景](brokers-and-data.md)
   - 连接 MCP 给 Agent 用：[OpenAlgo MCP 配置](../agent/openalgo-mcp.md)
+
+- [免责声明](../../DISCLAIMER.md)（非官方整合与商标声明、金融与 AI 风险揭示、许可分层与源码义务）

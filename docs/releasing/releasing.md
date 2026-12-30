@@ -29,7 +29,7 @@
   - `.lvpa/package.json` 的 `version`（决定安装包版本与默认文件名版本来源）；
   - `.lvpa/Cargo.toml` 的 `[workspace.package].version`；
   - `.lvpa/src/apps/desktop-nsh/nsh.json` 的 `version`；
-  - 若执行上游自检脚本 `node scripts/verify-release-version-sync.mjs 1.0.0`，该脚本还会检查 `src/miniapp-market-web/package.json`、`src/apps/relay-server/Cargo.toml`、`src/crates/services/relay-service/Cargo.toml`、`src/crates/services/page-function-runtime/Cargo.toml` 以及 `.release-please-manifest.json` 的 `"."` 字段，需要同步一致才能通过该脚本；不调用该脚本时也必须保证上面前三个决定安装包与界面版本的字段一致。
+  - 若执行上游自检脚本 `node scripts/verify-release-version-sync.mjs --version 1.0.0`，该脚本还会检查 `src/miniapp-market-web/package.json`、`src/apps/relay-server/Cargo.toml`、`src/crates/services/relay-service/Cargo.toml`、`src/crates/services/page-function-runtime/Cargo.toml` 以及 `.release-please-manifest.json` 的 `"."` 字段，需要同步一致才能通过该脚本；不调用该脚本时也必须保证上面前三个决定安装包与界面版本的字段一致。
 - 安装包文件名前缀：上游打包脚本按产品标识生成 `fileStem`，OpenLVPA 在合成接缝把传给 Windows 安装包构建（`buildWindowsInstaller`）的文件前缀转换为 `OpenLVPA`，使输出文件名为 `OpenLVPA-Desktop-1.0.0-windows-x64.exe`。
 - **以下内部标识保持原生继承、不改动**，以免破坏 NSH 原生引用、窗口创建与用户数据定位：
   - crate 名 `openbitfun-desktop`、lib 名 `openbitfun_desktop_lib`；

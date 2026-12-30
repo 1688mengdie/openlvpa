@@ -140,3 +140,5 @@ OpenScript 源码文件保存在 `<MiniApp根>\app\strategies\openscript\`（**�
 - 在 Indicator Picker 搜不到 `sixiang`/`qiankun`：确认目录 `<MiniApp根>\app\strategies\indicators\` 存在这两个文件；关闭并重新打开指标选择器或刷新页面；若刚从旧版升级，检查 `.builtin-manifest.json` 是否被跳过（见 [故障排查](../remote-i18n-ops/troubleshooting-and-faq.md)）。
 - 四象/乾坤出现「无主动买卖量数据」或大片空白：检查当前合约与数据源是否真实提供 `oi` 和 `delta`（特别是天勤刚上线时的历史 `delta`），详见 [四象与乾坤专篇](../strategy/sixiang-qiankun.md)。
 - 下一步：学习安全模拟下单，阅读 [模拟盘与 Analyzer](paper-trading-and-analyzer.md)；遇到数据/显示异常查看 [故障排查与 FAQ](../remote-i18n-ops/troubleshooting-and-faq.md)。
+
+- [免责声明](../../DISCLAIMER.md)（非官方整合与商标声明、金融与 AI 风险揭示、许可分层与源码义务）

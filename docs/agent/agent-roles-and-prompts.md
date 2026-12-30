@@ -42,12 +42,12 @@ MCP 工具全名规则（`third_party/agent-sdk/src/crates/runtime/src/tool_cont
 
 角色模板放在种子仓库 `docs/agent/roles/` 下，不会自动写入程序目录，需要用户复制安装：
 
-| 模板文件 | `id` / `name`（`agent_type` 填它） | 角色定位 | `tools` 范围 |
+| 模板文件 | `id` / `name`（`agent_type` 填它） | 角色定位 | `tools` 范围（与各角色文件 frontmatter 一致） |
 |:--|:--|:--|:--|
-| [openlvpa-quant-conductor.md](./roles/openlvpa-quant-conductor.md) | `openlvpa-quant-conductor` | L1 量化总指挥 / 跨级别收敛席：拆任务、汇总单级别结论为唯一走势研判与条件情景 | 只读文件工具 + 只读行情/研究/账户 MCP 工具 + 子派发工具 |
-| [openlvpa-quant-analyst.md](./roles/openlvpa-quant-analyst.md) | `openlvpa-quant-analyst` | 单级别量价时空分析席（可并行多个实例，按品种/级别分席） | 只读文件工具 + 行情/研究只读 MCP 工具 |
-| [openlvpa-quant-risk.md](./roles/openlvpa-quant-risk.md) | `openlvpa-quant-risk` | 风控与持仓复核席：核对资金、持仓、保证金敞口与 Analyzer 状态 | 账户/行情只读 MCP 工具 |
-| [openlvpa-quant-execution.md](./roles/openlvpa-quant-execution.md) | `openlvpa-quant-execution` | 执行呈报席：生成订单草稿 JSON、核对 `retry_safe` 与人工确认前置条件 | 只读核对工具（**不预置下单写工具**） |
+| [openlvpa-quant-conductor.md](./roles/openlvpa-quant-conductor.md) | `openlvpa-quant-conductor` | L1 量化总指挥 / 跨级别收敛席：拆任务、汇总单级别结论为唯一走势研判与条件情景 | `Read` + 子派发工具 5 个（`AgentSpawn`/`AgentWait`/`AgentSendInput`/`AgentControl`/`AgentList`）+ 行情只读 MCP 工具 2 个（`get_quote`/`get_symbol_info`） |
+| [openlvpa-quant-analyst.md](./roles/openlvpa-quant-analyst.md) | `openlvpa-quant-analyst` | 单级别量价时空分析席（可并行多个实例，按品种/级别分席） | 行情/研究只读 MCP 工具（10 个，不含文件工具） |
+| [openlvpa-quant-risk.md](./roles/openlvpa-quant-risk.md) | `openlvpa-quant-risk` | 风控与持仓复核席：核对资金、持仓、保证金敞口与 Analyzer 状态 | 账户/持仓复核只读 MCP 工具 8 个 + 行情只读 2 个（共 10 个，不含文件工具） |
+| [openlvpa-quant-execution.md](./roles/openlvpa-quant-execution.md) | `openlvpa-quant-execution` | 执行呈报席：生成订单草稿 JSON、核对 `retry_safe` 与人工确认前置条件 | 行情/账户只读核对 MCP 工具 8 个（含 `validate_order_constants`，**不预置下单写工具**，不含文件工具） |
 
 所有模板统一为 `kind: subagent`、`readonly: true`。执行呈报席的 `tools` 故意只放只读核对工具，从机制上防止角色子智能体绕过人工闸门直接下单；用户确认后的下单动作由主会话（或用户在 MiniApp 界面）在核对订单草稿后调用原生写工具或 `/api/v1/*` 完成。若用户希望单独会话直接具备下单写权限，可自行在会话中于 `tools` 增补对应写工具，但仍须遵守人工确认纪律。
 
@@ -125,3 +125,4 @@ Get-ChildItem $dest -Filter 'openlvpa-quant-*.md'
 - [多 Agent 量化交易全链路实操](./multi-agent-trading-workflow.md)
 - [OpenAlgo stdio MCP 配置](./openalgo-mcp.md)
 - [远程访问与多端打开](../remote-i18n-ops/remote-access.md)
+- [免责声明](../../DISCLAIMER.md)

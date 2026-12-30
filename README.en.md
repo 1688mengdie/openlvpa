@@ -1,6 +1,6 @@
 <div align="center">
 
-[简体中文](README.md) · **English**
+[简体中文](README.zh-CN.md) · **English**
 
 <h1>OpenLVPA</h1>
 <p><b>NSH 2.0 multi-agent legions, cross-device remote access and native i18n × OpenAlgo full-stack quantitative trading</b></p>
@@ -97,6 +97,8 @@ Full index: [docs/INDEX.md](docs/INDEX.md).
 - **AS IS**: provided "as is" without warranty of any kind. Full text: [DISCLAIMER.md](DISCLAIMER.md) (Chinese with English summary).
 
 ## Licensing and source code
+
+- **Unofficial distribution notice**: OpenLVPA is a community/third-party open-source software localization and integration distribution (汉化整合包), **not** an official release of OpenBitFun or OpenAlgo, and is neither affiliated with nor sponsored or endorsed by their upstream authors. The names and trademarks `OpenBitFun`, `OpenAlgo`, brokers and exchanges are used solely to identify upstream origins and compatible targets and belong to their respective rights holders (see [DISCLAIMER.md](DISCLAIMER.md)).
 
 - **MIT** for the OpenLVPA / OpenBitFun main product (including adapter wrappers and OpenBitFun-side seams): [LICENSE](LICENSE) / [LICENSE-MIT](LICENSE-MIT). Upstream OpenBitFun: <https://github.com/GCWing/BitFun> (Copyright (c) 2026 CWing); see [NOTICE](NOTICE) for all attributions.
 - **AGPL-3.0-only** for OpenAlgo and OpenAlgo-specific customizations (MiniApp adaptation, locale tables, broker/data customizations): [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0) and [NOTICE](NOTICE), without Section 7 additional terms.

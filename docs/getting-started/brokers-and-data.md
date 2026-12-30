@@ -143,3 +143,5 @@ OpenLVPA 的券商与行情源统一走 OpenAlgo 原生机制：插件位于合�
 - 掘金登录报「请输入 GM Token 或启动并登录本机掘金终端」：启动掘金终端并登录后重试，或在 `/broker/config` 显式粘贴 GM Token。
 - 天勤想切回模拟但仍在实盘模式：检查 `app/.env` 是否残留 `TQ_BROKER_ID`/`TQ_ACCOUNT_ID`/`TQ_ACCOUNT_PASSWORD` 三行，清空后重启 MiniApp；更多排查见 [故障排查与 FAQ](../remote-i18n-ops/troubleshooting-and-faq.md)。
 - 下一步：登录好数据源后，阅读 [指标与图表](indicators-and-charts.md) 加载 K 线、四象与乾坤指标；或阅读 [模拟盘与 Analyzer](paper-trading-and-analyzer.md) 练习模拟下单。
+
+- [免责声明](../../DISCLAIMER.md)（非官方整合与商标声明、金融与 AI 风险揭示、许可分层与源码义务）

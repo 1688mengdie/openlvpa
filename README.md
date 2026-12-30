@@ -1,6 +1,6 @@
 <div align="center">
 
-**简体中文** · [English](README.en.md)
+[简体中文](README.zh-CN.md)（亦见 [README.md](README.md)） | [English](README.en.md)
 
 <h1>OpenLVPA</h1>
 <p><b>NSH 2.0 多 Agent 军团、跨设备远控与原生多语 × OpenAlgo 全链路量化交易</b></p>
@@ -109,6 +109,8 @@ pnpm run desktop:dev
 - **AS IS**：软件按「现状（AS IS）」提供，不附带任何明示或默示担保。完整条款见 [DISCLAIMER.md](DISCLAIMER.md)（中文正文附英文要点）。
 
 ## 许可与源码
+
+- **非官方整合声明**：OpenLVPA 是社区/第三方开源软件汉化整合包，非 OpenBitFun 或 OpenAlgo 上游官方发行版，与上游作者无隶属、赞助或背书关系；`OpenBitFun`、`OpenAlgo`、券商与交易所名称及商标仅用于标识上游来源与兼容对象，其权利归各自权利人所有（见 [DISCLAIMER.md](DISCLAIMER.md)）。
 
 - **主体许可**：OpenLVPA 主体（含 OpenBitFun 派生的装配、适配器 wrapper 与平台接缝）沿用 **MIT**（见 [LICENSE](LICENSE) / [LICENSE-MIT](LICENSE-MIT)）。OpenBitFun 上游归属：`https://github.com/GCWing/BitFun.git`（Copyright (c) 2026 CWing），并含上游声明中的 OpenAlgo Desktop 组件归属，详见 [NOTICE](NOTICE)。
 - **OpenAlgo 部分许可**：OpenAlgo 上游代码及针对 OpenAlgo 的定制、MiniApp 适配、中文词表与券商/数据定制补丁采用 **AGPL-3.0-only**（无 Section 7 附加条款，见 [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0) 与 [NOTICE](NOTICE)）。
