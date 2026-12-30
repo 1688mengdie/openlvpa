@@ -334,6 +334,11 @@
           "file": "desktop-nsh-dev.mjs",
           "head": "      const child = start(runner, [], runnerOptions);\n      runnerStarted = true;",
           "replacement": "      const child = start(runner, [], runnerOptions);\n      child.stdout?.pipe(process.stdout, { end: false });\n      child.stderr?.pipe(process.stderr, { end: false });\n      runnerStarted = true;"
+        },
+        {
+          "file": "desktop-nsh-dev.mjs",
+          "head": "  process.on('SIGINT', onSignal);\n  process.on('SIGTERM', onSignal);",
+          "replacement": "  process.on('SIGINT', onSignal);\n  process.on('SIGTERM', onSignal);\n  process.on('exit', () => stopChildren('SIGTERM'));"
         }
       ]
     },

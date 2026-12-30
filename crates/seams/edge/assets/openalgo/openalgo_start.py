@@ -99,33 +99,6 @@ def ensure_keys():
     for key in ("APP_KEY", "API_KEY_PEPPER", "FERNET_SALT"):
         if vals.get(key):
             os.environ[key] = vals[key]
-    from dotenv import set_key
-
-    def first(*names):
-        for name in names:
-            value = (os.environ.get(name) or vals.get(name) or "").strip()
-            if value and not value.startswith("YOUR_BROKER_"):
-                return value
-        return ""
-
-    redirect = first("REDIRECT_URL")
-    broker = redirect.rstrip("/").rsplit("/", 2)[-2] if redirect.endswith("/callback") else ""
-    if broker not in ("cngm", "cntqsdk"):
-        broker = "cngm" if first("GM_TOKEN") else ("cntqsdk" if first("TQ_USERNAME") else "")
-    if broker == "cngm":
-        api_key = first("BROKER_API_KEY") or first("GM_TOKEN")
-        api_secret = first("BROKER_API_SECRET")
-    elif broker == "cntqsdk":
-        api_key = first("BROKER_API_KEY") or first("TQ_USERNAME")
-        api_secret = first("BROKER_API_SECRET") or first("TQ_PASSWORD")
-    else:
-        api_key = api_secret = ""
-    if api_key:
-        base = redirect.rsplit("/", 2)[0] if redirect.endswith("/callback") else "http://127.0.0.1:5000"
-        for env_name, value in (("BROKER_API_KEY", api_key), ("BROKER_API_SECRET", api_secret), ("REDIRECT_URL", f"{base}/{broker}/callback")):
-            if vals.get(env_name) != value:
-                set_key(dotenv_path, env_name, value, quote_mode="always")
-            os.environ[env_name] = value
 
 
 def prepare_runtime():
@@ -166,6 +139,24 @@ def run_child(port):
     ns = runpy.run_path(str(app_dir / "app.py"), run_name="__openalgo__")
     flask_app = ns["app"]
     sio = ns["socketio"]
+    flask_app.db_ready.wait()
+    from database.broker_keys_db import get_broker_keys, save_broker_keys
+    with flask_app.app_context():
+        gm_token = (os.environ.get("GM_TOKEN") or "").strip()
+        if gm_token:
+            stored = get_broker_keys("cngm")
+            if stored is None or not stored.api_key or stored.api_key == gm_token:
+                ok, msg = save_broker_keys("cngm", {"api_key": gm_token, "api_secret": ""})
+                if not ok:
+                    raise RuntimeError(f"save_broker_keys(cngm) failed: {msg}")
+        tq_user = (os.environ.get("TQ_USERNAME") or "").strip()
+        tq_pass = (os.environ.get("TQ_PASSWORD") or "").strip()
+        if tq_user and tq_pass:
+            stored = get_broker_keys("cntqsdk")
+            if stored is None or not stored.api_key or stored.api_key == tq_user:
+                ok, msg = save_broker_keys("cntqsdk", {"api_key": tq_user, "api_secret": tq_pass})
+                if not ok:
+                    raise RuntimeError(f"save_broker_keys(cntqsdk) failed: {msg}")
     host_ip = os.getenv("FLASK_HOST_IP", "127.0.0.1")
     debug = os.getenv("FLASK_DEBUG", "False").lower() in ("true", "1", "t")
     reloader_options = {"exclude_patterns": ["*/strategies/*", "*/log/*", "*.log", "*.bak"]}
