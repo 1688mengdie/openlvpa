@@ -12,6 +12,260 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import math
+import re
+from datetime import datetime
+
+PRIORITY = {"cnquotes": 0, "pytdx": 1, "cnhistory": 9}
+PUBLIC_BROKERS = {"cnquotes", "pytdx", "cnhistory", "baostock", "yfinance", "stooq", "twelvedata", "finnhub", "moex"}
+TOKEN_BROKERS = {"cntqsdk", "cngm"}
+POST_ROUTES = {
+    "/lvpa-data/search": "search",
+    "/lvpa-data/history": "history",
+    "/lvpa-data/quotes": "quotes",
+    "/lvpa-data/depth": "depth",
+    "/lvpa-data/multiquotes": "multiquotes",
+    "/lvpa-data/symbol": "symbol",
+}
+
+
+class ApiError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = str(message)
+
+
+def _plugin_exchanges():
+    out = {}
+    base = APP_DIR / "broker"
+    if not base.is_dir():
+        base = Path(__file__).resolve().parent / "brokers"
+    for p in base.glob("*/plugin.json"):
+        data = json.loads(p.read_text(encoding="utf-8"))
+        out[p.parent.name] = {str(x).upper() for x in data.get("supported_exchanges") or []}
+    return out
+
+
+def _auth_context(body):
+    from database.auth_db import get_auth_token_broker, verify_api_key
+    apikey = str(body.get("apikey") or "").strip()
+    if not apikey:
+        return None, None, None
+    user_id = verify_api_key(apikey)
+    if not user_id:
+        raise ApiError(403, "Invalid openalgo apikey")
+    token, feed_token, active_broker = get_auth_token_broker(apikey, include_feed_token=True)
+    if not token:
+        return None, None, None
+    return token, feed_token, active_broker
+
+
+def _pick_broker(exchange, body):
+    ex = str(exchange or "").strip().upper()
+    ex_map = _plugin_exchanges()
+    token, feed_token, active_broker = _auth_context(body)
+    explicit = str(body.get("broker") or "").strip().lower()
+    if explicit:
+        if ex not in ex_map.get(explicit, set()):
+            raise ApiError(400, f"Exchange {ex} is not supported by broker {explicit}")
+        if explicit in PUBLIC_BROKERS:
+            return explicit, None, None
+        if active_broker != explicit or not token:
+            raise ApiError(401, f"Broker {explicit} is not the active session or token is unavailable")
+        return explicit, token, feed_token
+    candidates = sorted(
+        (b for b, exs in ex_map.items() if ex in exs and b in PUBLIC_BROKERS),
+        key=lambda b: (0 if b == active_broker else 1, PRIORITY.get(b, 5), b),
+    )
+    if candidates:
+        return candidates[0], None, None
+    token_candidates = sorted(b for b, exs in ex_map.items() if ex in exs)
+    if token_candidates:
+        for b in token_candidates:
+            if b == active_broker and token:
+                return b, token, feed_token
+        raise ApiError(401, f"Broker {token_candidates[0]} is not the active session or token is unavailable")
+    raise ApiError(400, f"Exchange {ex} is not supported by any broker")
+
+
+def _handler(broker, token=None, feed_token=None, user_id=None):
+    import importlib
+    module = importlib.import_module(f"broker.{broker}.api.data")
+    init = module.BrokerData.__init__
+    argc = init.__code__.co_argcount if hasattr(init, "__code__") else 2
+    if argc > 3:
+        return module.BrokerData(token, feed_token, user_id)
+    if argc > 2:
+        return module.BrokerData(token, feed_token)
+    return module.BrokerData(token)
+
+
+def _clean_records(df):
+    out = []
+    for rec in df.to_dict(orient="records"):
+        row = {}
+        for k, v in rec.items():
+            if v is None or (isinstance(v, float) and math.isnan(v)):
+                row[k] = None
+            else:
+                row[k] = v.item() if hasattr(v, "item") else v
+        out.append(row)
+    return out
+
+
+def _require_symbol_exchange(body):
+    symbol = str(body.get("symbol") or "").strip()
+    exchange = str(body.get("exchange") or "").strip().upper()
+    if not symbol or not exchange:
+        raise ValueError("Symbol and exchange are required")
+    return symbol, exchange
+
+
+def _query_symbols_db(query, exchange=None, limit=500):
+    from sqlalchemy import and_, or_
+    from database.symbol import SymToken, db_session
+    terms = [t.strip() for t in str(query or "").split() if t.strip()]
+    q = db_session.query(SymToken)
+    if exchange:
+        q = q.filter(SymToken.exchange == exchange)
+    conds = []
+    for term in terms:
+        like = f"%{term}%"
+        cols = [
+            SymToken.symbol.ilike(like),
+            SymToken.brsymbol.ilike(like),
+            SymToken.name.ilike(like),
+            SymToken.token.ilike(like),
+        ]
+        if term.isdigit():
+            cols.append(SymToken.token == term)
+            cols.append(SymToken.strike == float(term))
+        conds.append(or_(*cols))
+    if conds:
+        q = q.filter(and_(*conds))
+    try:
+        rows = q.limit(limit).all()
+        db_session.expunge_all()
+        return rows
+    finally:
+        db_session.remove()
+
+
+def _symbol_fields(r, include_id=False):
+    from database.qty_freeze_db import get_freeze_qty_for_option
+    d = {
+        "symbol": r.symbol, "brsymbol": r.brsymbol, "name": r.name,
+        "exchange": r.exchange, "brexchange": r.brexchange, "token": r.token,
+        "expiry": r.expiry, "strike": r.strike, "lotsize": r.lotsize,
+        "instrumenttype": r.instrumenttype, "tick_size": r.tick_size,
+        "freeze_qty": get_freeze_qty_for_option(r.symbol, r.exchange),
+    }
+    if include_id:
+        d = {"id": r.id, **d}
+    return d
+
+
+def query_search(body):
+    query = str(body.get("query") or "").strip()
+    if not query:
+        raise ValueError("Query parameter is required")
+    _auth_context(body)
+    exchange = str(body.get("exchange") or "").strip().upper() or None
+    rows = _query_symbols_db(query, exchange)
+    data = [_symbol_fields(r) for r in rows]
+    return 200, {
+        "status": "success",
+        "message": f"Found {len(data)} matching symbols" if data else "No matching symbols found",
+        "data": data,
+    }
+
+
+def query_history(body):
+    symbol, exchange = _require_symbol_exchange(body)
+    interval = str(body.get("interval") or "").strip()
+    start_date = str(body.get("start_date") or "").strip()
+    end_date = str(body.get("end_date") or "").strip()
+    from utils.constants import SUPPORTED_INTERVALS
+    if interval not in SUPPORTED_INTERVALS:
+        raise ValueError(f"Unsupported interval: {interval}")
+    for label, val in (("start_date", start_date), ("end_date", end_date)):
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", val):
+            raise ValueError(f"{label} must be YYYY-MM-DD")
+        datetime.strptime(val, "%Y-%m-%d")
+    if start_date > end_date:
+        raise ValueError("start_date must not be after end_date")
+    bname, token, feed_token = _pick_broker(exchange, body)
+    import pandas as pd
+    handler = _handler(bname, token, feed_token)
+    df = handler.get_history(symbol, exchange, interval, start_date, end_date)
+    if not isinstance(df, pd.DataFrame):
+        raise RuntimeError("Invalid history data format")
+    if "oi" not in df.columns:
+        df["oi"] = 0
+    if "timestamp" in df.columns and not df.empty:
+        df["timestamp"] = df["timestamp"].astype("int64")
+    return 200, {"status": "success", "data": _clean_records(df)}
+
+
+def query_quotes_or_depth(kind, body):
+    symbol, exchange = _require_symbol_exchange(body)
+    bname, token, feed_token = _pick_broker(exchange, body)
+    handler = _handler(bname, token, feed_token)
+    data = handler.get_quotes(symbol, exchange) if kind == "quotes" else handler.get_depth(symbol, exchange)
+    if data is None:
+        raise ApiError(500, f"Failed to fetch {kind}")
+    return 200, {"status": "success", "data": data}
+
+
+def query_multiquotes(body):
+    items = body.get("symbols")
+    if not isinstance(items, list) or not items or not all(
+        isinstance(it, dict) and str(it.get("symbol") or "").strip() and str(it.get("exchange") or "").strip()
+        for it in items
+    ):
+        raise ValueError("symbols must be a non-empty list of {symbol, exchange}")
+    _auth_context(body)
+    results = []
+    for it in items:
+        s = str(it["symbol"]).strip()
+        e = str(it["exchange"]).strip().upper()
+        try:
+            bname, token, feed_token = _pick_broker(e, {**body, "broker": it.get("broker") or body.get("broker")})
+            handler = _handler(bname, token, feed_token)
+            quote = handler.get_quotes(s, e)
+            if quote is None:
+                raise RuntimeError("Failed to fetch quotes")
+            results.append({"symbol": s, "exchange": e, "data": quote})
+        except Exception as exc:
+            results.append({"symbol": s, "exchange": e, "error": str(exc)})
+    return 200, {"status": "success", "results": results}
+
+
+def query_symbol_info(body):
+    symbol, exchange = _require_symbol_exchange(body)
+    _auth_context(body)
+    from database.symbol import SymToken, db_session
+    try:
+        row = db_session.query(SymToken).filter(SymToken.symbol == symbol, SymToken.exchange == exchange).first()
+        info = _symbol_fields(row, include_id=True) if row is not None else None
+    finally:
+        db_session.remove()
+    if row is None:
+        raise ApiError(404, f"Symbol {symbol} not found in exchange {exchange}")
+    return 200, {"status": "success", "data": info}
+
+
+POST_HANDLERS = {
+    "search": query_search,
+    "history": query_history,
+    "quotes": lambda body: query_quotes_or_depth("quotes", body),
+    "depth": lambda body: query_quotes_or_depth("depth", body),
+    "multiquotes": query_multiquotes,
+    "symbol": query_symbol_info,
+}
+
+
 TOKEN = ""
 APP_DIR = None
 DATA_DIR = None
@@ -276,7 +530,28 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def do_POST(self):
-        self._send(404, {"status": "error", "code": "LVPA_DATA_NOT_FOUND", "message": "LVPA_DATA_NOT_FOUND"})
+        from urllib.parse import urlparse
+        if not self._auth_ok():
+            return
+        kind = POST_ROUTES.get(urlparse(self.path).path)
+        if not kind:
+            self._send(404, {"status": "error", "message": "LVPA_DATA_NOT_FOUND"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length > 0 else b""
+            body = json.loads(raw.decode("utf-8")) if raw.strip() else {}
+            if not isinstance(body, dict):
+                raise ValueError("JSON body must be an object")
+            code, payload = POST_HANDLERS[kind](body)
+            self._send(code, payload)
+        except ApiError as exc:
+            self._send(exc.code, {"status": "error", "message": str(exc)})
+        except ValueError as exc:
+            self._send(400, {"status": "error", "message": str(exc)})
+        except Exception as exc:
+            LOG.exception("data POST %s failed", self.path)
+            self._send(502, {"status": "error", "message": str(exc)})
 
     def do_GET(self):
         from urllib.parse import parse_qs, urlparse
@@ -285,7 +560,9 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items() if v}
         try:
-            if u.path == "/lvpa-data/orderflow":
+            if u.path == "/lvpa-data/ping":
+                self._send(200, {"status": "ok", "service": "lvpa_data"})
+            elif u.path == "/lvpa-data/orderflow":
                 symbol = (q.get("symbol") or "").strip()
                 if not symbol:
                     self._send(400, {"status": "error", "code": "LVPA_DATA_SYMBOL_REQUIRED", "message": "LVPA_DATA_SYMBOL_REQUIRED"})
@@ -324,9 +601,10 @@ def main():
     TOKEN = args.token
     APP_DIR = Path(args.app_dir).resolve()
     os.chdir(APP_DIR)
+    if str(APP_DIR) not in sys.path:
+        sys.path.insert(0, str(APP_DIR))
     import dotenv
     dotenv.load_dotenv(APP_DIR / ".env")
-    sys.path.insert(0, str(APP_DIR))
     from broker.cnhistory.hist1m import store
     DATA_DIR = store.default_dir().resolve()
     threading.Thread(target=sync_loop, daemon=True, name="lvpa-1m-sync").start()

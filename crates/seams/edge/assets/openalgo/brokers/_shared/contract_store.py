@@ -29,8 +29,9 @@ def upsert_contracts(rows):
         raise RuntimeError("Master contract source returned no contracts")
     Base.metadata.create_all(bind=engine)
     sess = db_session()
+    exchanges = {row["exchange"] for row in dedup.values()}
     try:
-        sess.query(SymToken).delete(synchronize_session=False)
+        sess.query(SymToken).filter(SymToken.exchange.in_(exchanges)).delete(synchronize_session=False)
         sess.bulk_insert_mappings(SymToken, list(dedup.values()))
         sess.commit()
     except Exception:
