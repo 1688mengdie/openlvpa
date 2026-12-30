@@ -85,13 +85,6 @@ const toPath = (u: URL, raw: string) => {
   return u.pathname + u.search;
 };
 
-const cookieCsrf = () => {
-  try {
-    const m = (document.cookie || '').match(/(?:^|;\s*)(?:__Secure-)?csrf_token=([^;]+)/);
-    return m ? decodeURIComponent(m[1]) : '';
-  } catch { return ''; }
-};
-
 const toHeaders = (h: any) => {
   const out: Record<string, string> = {};
   if (h) for (const [k, v] of new Headers(h).entries()) out[k] = v;
@@ -120,8 +113,6 @@ const encodeBody = async (body: any, headers: Record<string, string>) => {
 const openParams = async (method: string, path: string, headers: Record<string, string>, body: any, stream: boolean) => {
   const hdrs = cleanHeaders(headers);
   const upper = method.toUpperCase();
-  const csrf = cookieCsrf();
-  if (csrf && !['GET', 'HEAD', 'OPTIONS'].includes(upper) && !Object.keys(hdrs).some((k) => k.toLowerCase() === 'x-csrftoken')) hdrs['X-CSRFToken'] = csrf;
   const enc = await encodeBody(body, hdrs);
   return { method: upper, path: path.startsWith('/') ? path : '/' + path, headers: hdrs, ...enc, stream };
 };

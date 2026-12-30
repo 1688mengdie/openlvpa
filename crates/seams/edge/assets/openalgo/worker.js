@@ -12,15 +12,6 @@ let csrfCache = { cookie: '', token: '' };
 let runtimeCache = { value: null, expiresAt: 0 };
 let flaskCache = { port: 0, expiresAt: 0 };
 
-// Custom China-market exchanges introduced by this MiniApp's broker plugins (not upstream VALID_EXCHANGES).
-const CUSTOM_EXCHANGES = new Set(['SH', 'SZ', 'BJ', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'GFEX', 'INE']);
-const DATA_POST_ROUTES = {
-  '/api/v1/symbol': '/lvpa-data/symbol',
-  '/api/v1/history': '/lvpa-data/history',
-  '/api/v1/quotes': '/lvpa-data/quotes',
-  '/api/v1/depth': '/lvpa-data/depth',
-};
-
 function runtimeInfo(fresh = false) {
   if (!fresh && runtimeCache.value && Date.now() < runtimeCache.expiresAt) return runtimeCache.value;
   let value = {};
@@ -118,10 +109,6 @@ function parseBody(body) {
   }
 }
 
-function exOf(item) {
-  return String((item && item.exchange) || '').trim().toUpperCase();
-}
-
 function parseJsonResult(res) {
   try {
     return JSON.parse(res.body || '');
@@ -130,17 +117,13 @@ function parseJsonResult(res) {
   }
 }
 
-function dataReadyError() {
-  return jsonResult(503, { status: 'error', code: 'LVPA_DATA_NOT_READY', message: 'LVPA_DATA_NOT_READY' });
-}
-
 function backendReadyError() {
   return jsonResult(503, { status: 'error', code: 'OPENALGO_BACKEND_NOT_READY', message: 'OPENALGO_BACKEND_NOT_READY' });
 }
 
 async function rawFetch(port, method, rawPath, headers, body, params, onRes) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.stream ? 3600000 : 60000);
+  const timer = setTimeout(() => controller.abort(), params.stream ? 3600000 : (params.timeoutMs || 60000));
   try {
     const res = await fetch(`http://127.0.0.1:${port}${rawPath}`, { method, headers, body, signal: controller.signal, redirect: 'manual' });
     if (onRes) onRes(res);
@@ -190,66 +173,59 @@ async function withSessionApiKey(bodyObj) {
   return bodyObj;
 }
 
-async function sendData(method, rawPath, bodyObj, baseHeaders = {}) {
-  bodyObj = await withSessionApiKey(bodyObj);
-  let info = runtimeInfo();
-  const buildHeaders = () => {
-    const headers = { ...baseHeaders, 'X-LVPA-Data-Token': String(info.data_token || '') };
-    if (bodyObj !== undefined) headers['Content-Type'] = 'application/json';
+async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, csrfRetried = false) {
+  const port = await flaskPort(false);
+  if (!port) return backendReadyError();
+  const curPath0 = rawPath.startsWith('/') ? rawPath : '/' + rawPath;
+  const makeHeaders = async (curMethod, curBase) => {
+    const headers = {};
+    for (const [k, v] of Object.entries(curBase)) {
+      const lk = k.toLowerCase();
+      if (lk !== 'cookie' && lk !== 'x-csrftoken') headers[k] = v;
+    }
+    if (cookies.size) headers.Cookie = jarHeader();
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(curMethod)) {
+      let token = csrfCache.token && csrfCache.cookie === jarHeader() ? csrfCache.token : '';
+      if (!token) {
+        token = await csrf(port);
+        csrfCache = { cookie: jarHeader(), token };
+      }
+      if (token) headers['X-CSRFToken'] = token;
+    }
     return headers;
   };
-  const body = bodyObj !== undefined ? JSON.stringify(bodyObj) : undefined;
-  let port = validPort(info.data_port);
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (port) {
-      try {
-        return await rawFetch(port, method, rawPath, buildHeaders(), body, { stream: false });
-      } catch {}
+  if (params.stream === true) {
+    try {
+      const headers = await makeHeaders(method, baseHeaders);
+      const res = await rawFetch(port, method, curPath0, headers, body, { ...params, stream: true }, (r) => storeCookies(r));
+      res.headers['x-openalgo-final-path'] = curPath0;
+      return res;
+    } catch (e) {
+      flaskCache = { port: 0, expiresAt: 0 };
+      throw e;
     }
-    info = runtimeInfo(true);
-    port = validPort(info.data_port);
   }
-  return dataReadyError();
-}
-
-async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, retried = false, csrfRetried = false) {
-  let port = await flaskPort(retried);
-  if (!port) return backendReadyError();
+  const deadline = Date.now() + 55000;
+  let curMethod = method;
+  let curBody = body;
+  let curPath = curPath0;
+  const curBase = { ...baseHeaders };
   try {
-    let curMethod = method;
-    let curBody = body;
-    let curPath = rawPath.startsWith('/') ? rawPath : '/' + rawPath;
-    let curBase = { ...baseHeaders };
-    for (let hop = 0; hop < 10; hop++) {
-      const headers = {};
-      for (const [k, v] of Object.entries(curBase)) {
-        const lk = k.toLowerCase();
-        if (lk !== 'cookie' && lk !== 'x-csrftoken') headers[k] = v;
-      }
-      if (cookies.size) headers.Cookie = jarHeader();
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(curMethod)) {
-        let token = csrfCache.token && csrfCache.cookie === jarHeader() ? csrfCache.token : '';
-        if (!token) {
-          token = await csrf(port);
-          csrfCache = { cookie: jarHeader(), token };
-        }
-        if (token) headers['X-CSRFToken'] = token;
-      }
-      const res = await rawFetch(port, curMethod, curPath, headers, curBody, params, (r) => storeCookies(r));
+    for (let hop = 0; hop < 4; hop++) {
+      const remain = deadline - Date.now();
+      if (remain <= 0) throw new Error('OpenAlgo native request deadline exceeded');
+      const headers = await makeHeaders(curMethod, curBase);
+      const res = await rawFetch(port, curMethod, curPath, headers, curBody, { ...params, stream: false, timeoutMs: Math.max(1000, remain) }, (r) => storeCookies(r));
       if (!csrfRetried && !['GET', 'HEAD', 'OPTIONS'].includes(curMethod) && (res.status === 403 || (res.status === 400 && /csrf/i.test(res.body || '')))) {
         csrfCache = { cookie: '', token: '' };
-        return sendNative(method, rawPath, body, baseHeaders, params, retried, true);
+        return sendNative(method, rawPath, body, baseHeaders, params, true);
       }
       const loc = res.headers.location;
-      if (!res.stream && [301, 302, 303, 307, 308].includes(res.status) && loc && hop < 9) {
-        const u = new URL(loc, 'http://127.0.0.1:' + port + curPath);
-        if (u.hostname === '127.0.0.1' || u.hostname === 'localhost') {
-          if (res.status === 301 || res.status === 302 || res.status === 303) {
-            curMethod = 'GET';
-            curBody = undefined;
-            curBase = Object.fromEntries(Object.entries(curBase).filter(([k]) => !['content-type', 'x-csrftoken'].includes(k.toLowerCase())));
-          }
-          port = validPort(u.port) || port;
+      if ([301, 302, 303, 307, 308].includes(res.status) && loc && hop < 3) {
+        const origin = 'http://127.0.0.1:' + port;
+        const u = new URL(loc, origin + curPath);
+        const safe = curMethod === 'GET' || curMethod === 'HEAD';
+        if (u.origin === origin && (safe || res.status === 307 || res.status === 308)) {
           curPath = u.pathname + u.search;
           continue;
         }
@@ -260,8 +236,7 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
     return jsonResult(508, { status: 'error', message: 'Too many redirects' });
   } catch (e) {
     flaskCache = { port: 0, expiresAt: 0 };
-    if (!retried && !params.stream) return sendNative(method, rawPath, body, baseHeaders, params, true, csrfRetried);
-    return jsonResult(502, { status: 'error', message: String(e && e.message || e) });
+    throw e;
   }
 }
 
@@ -274,56 +249,6 @@ function parseJsonHeaders(headersObj) {
   return out;
 }
 
-async function handleSearch(bodyObj, rawHeaders, params) {
-  const ex = exOf(bodyObj);
-  if (CUSTOM_EXCHANGES.has(ex)) return sendData('POST', '/lvpa-data/search', bodyObj, rawHeaders);
-
-  const nativeRes = await sendNative('POST', '/api/v1/search', JSON.stringify(bodyObj), { ...rawHeaders, 'Content-Type': 'application/json' }, { ...params, stream: false });
-  const nativeJson = nativeRes.status === 200 ? parseJsonResult(nativeRes) : null;
-  if (nativeJson && Array.isArray(nativeJson.data) && nativeJson.data.length > 0) return nativeRes;
-
-  const supplement = await sendData('POST', '/lvpa-data/search', bodyObj, rawHeaders);
-  const supJson = supplement.status === 200 ? parseJsonResult(supplement) : null;
-  if (supJson && Array.isArray(supJson.data) && supJson.data.length > 0) return supplement;
-  return nativeRes;
-}
-
-async function handleMultiquotes(bodyObj, rawHeaders, params) {
-  const syms = Array.isArray(bodyObj.symbols) ? bodyObj.symbols : [];
-  if (!syms.length || !syms.some((s) => CUSTOM_EXCHANGES.has(exOf(s)))) {
-    return sendNative('POST', '/api/v1/multiquotes', JSON.stringify(bodyObj), { ...rawHeaders, 'Content-Type': 'application/json' }, { ...params, stream: false });
-  }
-  const nativeSyms = syms.filter((s) => !CUSTOM_EXCHANGES.has(exOf(s)));
-  const customSyms = syms.filter((s) => CUSTOM_EXCHANGES.has(exOf(s)));
-  if (!nativeSyms.length) return sendData('POST', '/lvpa-data/multiquotes', bodyObj, rawHeaders);
-
-  const [nativeRes, customRes] = await Promise.all([
-    sendNative('POST', '/api/v1/multiquotes', JSON.stringify({ ...bodyObj, symbols: nativeSyms }), { ...rawHeaders, 'Content-Type': 'application/json' }, { ...params, stream: false }),
-    sendData('POST', '/lvpa-data/multiquotes', { ...bodyObj, symbols: customSyms }, rawHeaders),
-  ]);
-  const ja = nativeRes.status === 200 ? parseJsonResult(nativeRes) : null;
-  const jb = customRes.status === 200 ? parseJsonResult(customRes) : null;
-  if (!ja || ja.status === 'error' || !Array.isArray(ja.results)) {
-    return ja ? nativeRes : jsonResult(nativeRes.status || 502, { status: 'error', message: 'Invalid native multiquotes response' });
-  }
-  if (!jb || jb.status === 'error' || !Array.isArray(jb.results)) {
-    return jb ? customRes : jsonResult(customRes.status || 502, { status: 'error', message: 'Invalid custom multiquotes response' });
-  }
-
-  const queues = new Map();
-  for (const item of [...ja.results, ...jb.results]) {
-    const key = `${item && item.symbol}|${exOf(item)}`;
-    if (!queues.has(key)) queues.set(key, []);
-    queues.get(key).push(item);
-  }
-  const results = syms.map((s) => {
-    const key = `${s && s.symbol}|${exOf(s)}`;
-    const q = queues.get(key);
-    return q && q.length ? q.shift() : { symbol: s && s.symbol, exchange: exOf(s), error: 'Quote result missing' };
-  });
-  return jsonResult(200, { ...ja, status: 'success', results });
-}
-
 async function http(params) {
   const method = String(params.method || 'GET').toUpperCase();
   const rawPath = params.path || '/';
@@ -333,16 +258,12 @@ async function http(params) {
   else if (params.body !== undefined && params.body !== null) body = String(params.body);
   const rawHeaders = parseJsonHeaders(params.headers);
 
-  if (cleanPath.startsWith('/lvpa-data/')) {
-    return sendData(method, rawPath, method === 'GET' || method === 'HEAD' ? undefined : parseBody(body), rawHeaders);
-  }
-  if (method === 'POST') {
+  if (method === 'POST' && cleanPath.startsWith('/api/v1/')) {
     const bodyObj = parseBody(body);
-    if (cleanPath === '/api/v1/search') return handleSearch(bodyObj, rawHeaders, params);
-    if (DATA_POST_ROUTES[cleanPath] && CUSTOM_EXCHANGES.has(exOf(bodyObj))) {
-      return sendData('POST', DATA_POST_ROUTES[cleanPath], bodyObj, rawHeaders);
+    if (bodyObj && typeof bodyObj === 'object' && !bodyObj.apikey) {
+      body = JSON.stringify(await withSessionApiKey(bodyObj));
+      if (!Object.keys(rawHeaders).some((k) => k.toLowerCase() === 'content-type')) rawHeaders['Content-Type'] = 'application/json';
     }
-    if (cleanPath === '/api/v1/multiquotes') return handleMultiquotes(bodyObj, rawHeaders, params);
   }
   return sendNative(method, rawPath, body, rawHeaders, params);
 }
