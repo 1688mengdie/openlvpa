@@ -96,7 +96,7 @@ Agent 触发本技能后，用原生 `Read` 工具读取与本 `SKILL.md` 同目
 
 ### 7. 按交易军团拆解派发（多 Agent 协作）
 
-引导用户熟悉后，按 NSH 原生 `AgentSpawn`/`Session` 会话链路与本包内置角色编制拆解研究/交易请求，强调纪律边界：
+引导用户熟悉后，按 NSH 原生 `AgentSpawn`/`SessionMessage`/`SessionControl` 会话链路与本包内置角色编制拆解研究/交易请求（成品不存在名为 `Session` 的工具；`AgentSpawn` 入参用 `agent_id`/`agent_type`/`prompt`），强调纪律边界：
 
 1. **单级别量价时空分析席**（如内置 `openlvpa-quant-analyst`）：每个子 Agent 只负责一个品种、一个级别，经已注册的 OpenAlgo MCP 只读工具或原生 `/api/v1/*` 拉真实行情/OI/delta/持仓资金，只输出量价时空分析，**不给直接买卖信号**；缺数据如实上报。
 2. **跨级别收敛汇总席**（如 `openlvpa-quant-conductor`）：汇总各单级别结论，收敛出唯一走势研判与多空条件情景（若满足 A 则…，若跌破 B 则…），单级别策略代码里不写多级别收敛。

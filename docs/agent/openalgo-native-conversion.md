@@ -176,12 +176,13 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 
 ### 5.2 原生发现、派发与工具权限事实
 
-- **id 与 `agent_type`**：`agent.id` 取 frontmatter 的 `id`；`AgentSpawn` 外部字段 `agent_type` 就是字符串类型（`schema.rs:157-182` 中 `type: "string"`，不是固定 enum），`execution.rs:403-408` 校验其是否在动态 `get_agents_types` 列表内。
+- **id 与 `agent_type`**：`agent.id` 取 frontmatter 的 `id`；成品注册的 `AgentSpawn` 对应 `AgentSpawnTool`（`materialization.rs:122`、`agent_control.rs:171`），入参类型键为 `agent_type`（`schema.rs:157-182` 中 `type: "string"`，不是 `subagent_type`），`execution.rs` 按动态 `get_agents_types` 解析派发。
 - **默认可见可派**：自定义 subagent 默认 enabled、`visibility_policy: public`，在非 Swarm planner 父会话下直接可派发，无需父 Agent 声明白名单（`agent_collaboration/mod.rs:112-130`、`query.rs:357-363`）。因此走原生 `agent_type` 动态解析即可，不为枚举硬编码重复造表。
 - **不放 `.claude/agents`**：外部来源默认 `ExternalIntegrationAccess::AskBeforeUse`（`external_sources.rs:833-901`、`external_subagents.rs:190-210`），未批准前不进 `get_agents_types`，故内置角色不放进 `.claude/agents`。
-- **派发工具现状**：当前上游 `03fea4c` 无名为 `Session` 且带 `mode` enum 的派发工具；跨会话新建可用 `SessionControl`/`SessionMessage`（其 `agent_type` 字符串透传补丁见 [模型配置与会话模式](./model-and-modes.md)）。LNFU 派发接缝（`agent_unlock_seam.rs` 放宽子类型排他门禁/可见性）按既有保护面保留。
+- **派发工具现状**：当前上游无名为 `Session` 的内置工具；真实工具为 `AgentSpawn`/`AgentSendInput`/`AgentControl`/`AgentList`/`AgentWait` 与 `SessionControl`/`SessionMessage`（其 `agent_type` 字符串透传补丁见 [模型配置与会话模式](./model-and-modes.md)）。LNFU 的 `Session` 派发枚举移植是上游参数/模式枚举扩展，不是另造一个叫 `Session` 的工具，相关接缝（`agent_unlock_seam.rs` 放宽子类型排他门禁/可见性）按既有保护面保留。
+- **技能加载**：`custom_agent.rs` 不解析 `skills` frontmatter 字段；内置角色通过 `tools` 中的 `Skill`（coach 另含 `FindSkill`）加载技能，并在正文限定各自允许加载的技能子集。
 - **MCP 工具声明保留**：角色 `tools` 里写精确工具全名 `mcp__openalgo__<具体工具名>`（无通配符）。种子在原生 `validate_custom_agent_definition`（`third_party/agent-sdk/src/crates/runtime/src/engine/custom_agent.rs:448`）仅放宽一处条件：允许 `mcp__` 前缀但尚未在扫描时已注册表里的工具名不被当作 invalid 剔除（磁盘 `.md` 从不被写回修改），保证 MCP 尚未连接时 subagent 的 MCP 工具声明仍保留。
-- **`mode` 与 `subagent` 工具差异**：`mode` 原生默认 `include_dynamic_mcp_tools` 会自动并入全部 `mcp__` 工具（`query.rs:160-171`）；`subagent` 需在 `tools` 里显式列出所需具体 MCP 工具名。工具集最终仍受原生工具注册与 `OPENALGO_MCP_READ_ONLY` 约束。
+- **`mode` 与 `subagent` 工具差异**：`subagent` 需在 `tools` 里显式列出所需具体工具全名（精确替换默认表），取「声明集 ∩ 已注册集」；`mode` 即便显式写了非 MCP `tools` 白名单，`merge_dynamic_mode_tools` 仍会动态并入全部已注册的 `mcp__*` 工具（`query.rs:160-171`）。`readonly` 字段本身不过滤 MCP 写工具；写工具是否注册取决于 MCP 侧 `OPENALGO_MCP_READ_ONLY`（默认 `"1"` 时不注册 14 个写工具）。
 
 ### 5.3 `AgentSpawn` 派发示例
 

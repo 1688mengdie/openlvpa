@@ -80,7 +80,7 @@
 
 ## 5. 军团派发工具真实契约
 
-成品里**不存在名为 `Session` 的工具**。真实会话与派发工具如下：
+成品里**不存在名为 `Session` 的工具**（从 LNFU 移植的是 `Session` 工具派发处的 mode 枚举与 `AgentSpawn` 处的 subagent 类型扩展语义，落在上游参数/模式解析上，而不是一个叫 `Session` 的内置工具）。真实会话与派发工具为 `AgentSpawn`（入参 `agent_id`/`agent_type`/`prompt`，可选 `model_id`）、`AgentSendInput`、`AgentControl`、`AgentList`、`AgentWait` 与下述 `SessionControl`/`SessionMessage`：
 
 ### SessionControl（管理会话生命周期）
 
