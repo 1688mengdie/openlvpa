@@ -46,7 +46,7 @@ window.app.call('http', params)   ← 宿主原生 RPC 桥（bridge_builder.rs�
 
 ### 2.2 开启手机 App 或浏览器远控
 
-OpenLVPA `1.0.0` 继承 NSH 2.0 的舰队（fleet）设备模型与 OBP 浏览器/设备配对机制（上游 1.x 的旧 Peer Device Mode 界面在 NSH 2.0 已退役，不再按旧 1.x 教程找「Peer 模式」开关）：
+OpenLVPA `0.0.1` 继承 NSH 2.0 的舰队（fleet）设备模型与 OBP 浏览器/设备配对机制（上游 1.x 的旧 Peer Device Mode 界面在 NSH 2.0 已退役，不再按旧 1.x 教程找「Peer 模式」开关）：
 
 1. 确保运行 OpenLVPA 的桌面电脑保持开机、宿主前端正在运行，且 OpenAlgo MiniApp 后端已在桌面启动（首次释放后端自启在打开 MiniApp 时完成）。
 2. 在桌面 NSH 打开 **设置 → 设备与聊天应用**（侧边栏也有「设备」入口 `nav.devices`）：

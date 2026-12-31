@@ -29,6 +29,7 @@ export async function runChain(entranceName, extra = [], host = process.env) {
     return;
   }
   await layDeclaredPackageManager(environment);
+  if (entranceName === 'desktop:build') environment.OPENBITFUN_RELEASE_CHANNEL = 'beta';
   if (entranceName === 'desktop:build' && !hasIscc(environment)) {
     await speakRun('winget', [
       'install', '--id', 'JRSoftware.InnoSetup', '-e', '--silent',

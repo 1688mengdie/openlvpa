@@ -2,7 +2,7 @@
 
 > [OpenLVPA 首页](README.md) · [English README](README.en.md) · [下载核验（详版）](docs/releasing/verify-downloads.zh-CN.md)
 
-OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），非 OpenBitFun 或 OpenAlgo 上游官方发行版，与上游无隶属、赞助或背书关系（详见 [免责声明](DISCLAIMER.md)）。OpenLVPA `1.0.0` 是整合包发行版号，底座为 OpenBitFun（NSH 2.0.0 内核基线）+ OpenAlgo。本安装包是原生 NSH 桌面应用（Windows Inno Setup 安装包），内置托管 Python 与 OpenAlgo MiniApp 运行时。**安装版日常使用不需要预装系统 Python、Node.js 或 Rust**；只有从源码构建才需要开发工具链（且源码链会自动补齐大部分工具）。
+OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），非 OpenBitFun 或 OpenAlgo 上游官方发行版，与上游无隶属、赞助或背书关系（详见 [免责声明](DISCLAIMER.md)）。OpenLVPA `0.0.1` 是整合包发行版号，底座为 OpenBitFun（NSH 2.0.0 内核基线）+ OpenAlgo。本安装包是原生 NSH 桌面应用（Windows Inno Setup 安装包），内置托管 Python 与 OpenAlgo MiniApp 运行时。**安装版日常使用不需要预装系统 Python、Node.js 或 Rust**；只有从源码构建才需要开发工具链（且源码链会自动补齐大部分工具）。
 
 ## 一、系统要求
 
@@ -17,19 +17,19 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于
 ## 二、下载与 SHA256 核验
 
 1. 打开 <https://github.com/1688mengdie/openlvpa/releases>，下载对应版本的安装包与哈希文件：
-   - 安装包：`OpenLVPA-Desktop-1.0.0-windows-x64.exe`
+   - 安装包：`OpenLVPA-Desktop-0.0.1-windows-x64.exe`
    - 校验文件：`SHA256SUMS` 或同名 `.sha256`（随发行上传的实际文件为准）
 2. 把安装包与校验文件放在同一目录，在该目录打开 **PowerShell**：
 
 ```powershell
 # 计算安装包实际 SHA256
-(Get-FileHash -Algorithm SHA256 .\OpenLVPA-Desktop-1.0.0-windows-x64.exe).Hash.ToLowerInvariant()
+(Get-FileHash -Algorithm SHA256 .\OpenLVPA-Desktop-0.0.1-windows-x64.exe).Hash.ToLowerInvariant()
 
 # 查看随包 SHA256SUMS 内容并人工/脚本对照
 Get-Content .\SHA256SUMS
 
 # 若发行附带同名 .sha256 文件，可一键比对：
-$exe = ".\OpenLVPA-Desktop-1.0.0-windows-x64.exe"
+$exe = ".\OpenLVPA-Desktop-0.0.1-windows-x64.exe"
 $expected = (Get-Content "$exe.sha256" -Raw).Trim().Split()[0].ToLowerInvariant()
 $actual = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
 if ($actual -eq $expected) { "SHA256 OK" } else { throw "SHA256 mismatch" }
@@ -39,7 +39,7 @@ if ($actual -eq $expected) { "SHA256 OK" } else { throw "SHA256 mismatch" }
 
 ### 代码签名与 SmartScreen 如实说明
 
-首版 `1.0.0` 默认发行构建**未配置 Authenticode 代码签名证书**（仅当打包显式传入 `signingShell` 时才执行签名脚本，默认本地构建不走签名）。因此：
+首版 `0.0.1`（beta 预发布）默认发行构建**未配置 Authenticode 代码签名证书**（仅当打包显式传入 `signingShell` 时才执行签名脚本，默认本地构建不走签名）。因此：
 
 - 安装包属性里可能没有「数字签名」选项卡，Windows SmartScreen 可能弹出蓝色提示「Windows 已保护你的电脑 / 未知发布者」。
 - 在**确认 SHA256 与官方 Release 公布的哈希一致**后，点击 **「更多信息」（More info）→「仍要运行」（Run anyway）**。
@@ -47,10 +47,12 @@ if ($actual -eq $expected) { "SHA256 OK" } else { throw "SHA256 mismatch" }
 
 ## 三、安装、首启与 OpenAlgo 初始化
 
-1. **运行安装器**：双击 `OpenLVPA-Desktop-1.0.0-windows-x64.exe`，按向导选择安装目录（默认用户级目录下的 `OpenLVPA` 安装目录），完成安装。
+1. **运行安装器**：双击 `OpenLVPA-Desktop-0.0.1-windows-x64.exe`，按向导选择安装目录（默认用户级目录下的 `OpenLVPA` 安装目录），完成安装。
    - 安装目录内主程序保留原生二进制名 `openbitfun-desktop.exe`，并带 `resources\miniapps\openalgo` 内置运行时（含 `python\python.exe` 与 `app\app.py`）。
 2. **首次启动**：从开始菜单或安装目录启动桌面端。宿主内置 MiniApp 播种器会检查 `%APPDATA%\openbitfun\data\miniapps\openalgo` 下的 `.builtin-manifest.json`（`version` + `content_hash`），首次安装或哈希变化时自动释放新版 OpenAlgo MiniApp（释放后与种子源码完全解耦）。
    - 若之前测过旧版 MiniApp 且看到旧界面，先关闭应用，**只删除** `%APPDATA%\openbitfun\data\miniapps\openalgo` 这一项（不要动 `%APPDATA%\openbitfun` 其他配置），再重启触发全新释放。
+
+**快捷方式图标与名称说明**：本版桌面与开始菜单快捷方式名为 `OpenLVPA`（`OpenLVPA.lnk`），图标取自安装目录 `nsh\icon.ico`；主程序 `openbitfun-desktop.exe` 本身不内嵌 `.ico` 资源，手动指向 exe 创建的快捷方式或指向 exe 的卸载项显示默认图标属上游原生行为。若曾安装/卸载旧目录（如旧测试隔离目录或旧路径）后桌面图标变空白或打开报错，是残留 `.lnk` 指向已删除目录或 `IconLocation` 失效，删除该残留快捷方式后用当前版本开始菜单项重新创建即可；任务栏已固定图标不会被安装器自动刷新，换路径重装后先取消任务栏固定再重新固定。
 3. **打开 OpenAlgo MiniApp**：在 NSH 主界面的 MiniApp 入口中点击 **OpenAlgo**。
    - 释放后的 `ui.js` 引导壳会自动运行 `python/python.exe openalgo_start.py` 拉起 Flask-SocketIO 后端（`CREATE_NO_WINDOW` 无黑窗），监听 `127.0.0.1` 上的**操作系统分配动态空闲端口**（没有固定 18741 端口，也没有本地反向代理）。
    - 实时运行信息写在 MiniApp 根目录 `openalgo-runtime.json`：`instance_id`、`child_pid`、`supervisor_pid`、`port`、`job_name`。取端口只读 `port`。
@@ -126,7 +128,7 @@ pnpm run desktop:dev
 | 命令 | 对应脚本 | 覆盖冷启动步骤 | 终点 |
 |:--|:--|:--|:--|
 | `pnpm run expand` | `node scripts/run-chain.mjs expand`（调 `sync-upstream.mjs` 的 `compose()`） | ① 种子展开（clone 声明分支到 `.work/`、删除并重建 `.lvpa/`、铺骨架与资产）→ ② `openalgo` 依赖安装 → ③ 构建 `openalgo` 原生运行时 → ④ 合成 `openbitfun`（wrapper 落地、`seams.json` 重写与 MiniApp bundle 内联）→ ⑤ `.lvpa` 内 `pnpm install --frozen-lockfile` 与 `pnpm run desktop-nsh:web` | 完整 `.lvpa/` 工作区，最后清理 `.work/` 临时取料目录 |
-| `pnpm run desktop:build` | `node scripts/run-chain.mjs desktop:build`（在 `.lvpa` 执行 `pnpm run desktop:build`） | ⑥ 构建 `openbitfun` 桌面发行版与 Windows Inno Setup 安装包（缺 Inno Setup 6 先自动 `winget install --id JRSoftware.InnoSetup -e --silent`） | 安装包 `OpenLVPA-Desktop-1.0.0-windows-x64.exe`（位于 `.lvpa/target/desktop-nsh/` 输出目录下） |
+| `pnpm run desktop:build` | `node scripts/run-chain.mjs desktop:build`（在 `.lvpa` 执行 `pnpm run desktop:build`） | ⑥ 构建 `openbitfun` 桌面发行版与 Windows Inno Setup 安装包（缺 Inno Setup 6 先自动 `winget install --id JRSoftware.InnoSetup -e --silent`） | 安装包 `OpenLVPA-Desktop-0.0.1-windows-x64.exe`（位于 `.lvpa/target/desktop-nsh/` 输出目录下） |
 | `pnpm run desktop:dev` | `node scripts/run-chain.mjs desktop:dev`（在 `.lvpa` 执行 `pnpm run desktop:dev`） | ⑥ 构建开发配置并启动桌面开发实例 | 开发窗口正常启动、正常退出且回收子进程树 |
 
 **冷启动注意**：

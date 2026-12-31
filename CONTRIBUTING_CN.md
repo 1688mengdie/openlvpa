@@ -2,7 +2,7 @@
 
 [English](./CONTRIBUTING.md)
 
-感谢你关注 OpenLVPA！OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），把 OpenBitFun（NSH 2.0 多 Agent 运行时、跨设备远控与原生多语）与 OpenAlgo（量化交易、券商接口、行情数据底座与 MiniApp 运行时）两套上游开源软件做汉化、原生机制整合与量化链路整合。它是非官方社区整合发行包、不取代上游；`1.0.0` 是整合包发行版号（底座 OpenBitFun NSH 2.0.0 内核 + OpenAlgo），上游原生能力归上游作者。本指南说明在不破坏种子/吸收树/成品边界的前提下如何提交代码、文档与复核。
+感谢你关注 OpenLVPA！OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），把 OpenBitFun（NSH 2.0 多 Agent 运行时、跨设备远控与原生多语）与 OpenAlgo（量化交易、券商接口、行情数据底座与 MiniApp 运行时）两套上游开源软件做汉化、原生机制整合与量化链路整合。它是非官方社区整合发行包、不取代上游；`0.0.1`（beta 预发布）是整合包发行版号（底座 OpenBitFun NSH 2.0.0 内核 + OpenAlgo），上游原生能力归上游作者。本指南说明在不破坏种子/吸收树/成品边界的前提下如何提交代码、文档与复核。
 
 ## 行为准则
 
@@ -66,7 +66,7 @@ pnpm run desktop:dev
 - `docs/<短名>`：纯文档变更
 - `chore/<短名>`：维护性杂务
 
-**禁止**：强推 `main`、复用已合并分支做无关任务、未经 L0 明令推送 tag（如 `v1.0.0`）或创建/公开发布 GitHub Release。
+**禁止**：强推 `main`、复用已合并分支做无关任务、未经 L0 明令推送 tag（如 `v0.0.1`）或创建/公开发布 GitHub Release。
 
 ### Commit 规范
 

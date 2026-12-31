@@ -1,5 +1,5 @@
-OpenLVPA 1.0.0 — Unofficial Chinese Localization & Integration Distribution
-OpenLVPA 1.0.0 —— 非官方开源软件汉化整合包（归属与许可声明）
+OpenLVPA 0.0.1 — Unofficial Chinese Localization & Integration Distribution
+OpenLVPA 0.0.1 —— 非官方开源软件汉化整合包（归属与许可声明）
 Copyright (c) 2026 OpenLVPA contributors (原创整合与发行部分)
 
 OpenLVPA is a community/third-party open-source Chinese localization and
@@ -20,8 +20,13 @@ License layering (许可证分层):
   (AGPL-3.0-only), without Section 7 additional terms.
 
 License files in this repository:
-  LICENSE            MIT License full text with a top layering note header.
-  LICENSE-MIT        MIT License text (for OpenBitFun and OpenLVPA MIT parts).
+  LICENSE            Standard MIT License full text recognizable by GitHub
+                     (keeping LICENSE-MIT's original Copyright (c) 2026 CWing
+                     line as inherited upstream MIT text); license layering
+                     and third-party attribution are in NOTICE, LICENSE-MIT
+                     and LICENSE-AGPL-3.0.
+  LICENSE-MIT        MIT License text (for OpenBitFun and OpenLVPA MIT parts;
+                     original copyright line kept verbatim).
   LICENSE-AGPL-3.0   GNU AGPL v3 license text (for OpenAlgo-derived parts).
   DISCLAIMER.md      Full disclaimer and compliance statement (中文 + English).
 Third-party dependencies bundled via upstream packages (npm/pnpm packages,
@@ -63,7 +68,7 @@ Reference mechanism (非源码吸收参考):
 AGPL-3.0 source transparency (Corresponding Source for OpenAlgo-derived parts):
   Complete source code for OpenLVPA's non-upstream modifications, synthesis
   patches, MiniApp customizations, locale tables and build scripts:
-    https://github.com/1688mengdie/openlvpa (release tag v1.0.0 or release commit)
+    https://github.com/1688mengdie/openlvpa (release tag v0.0.1 or release commit)
   Upstream OpenAlgo source:
     https://github.com/marketcalls/openalgo
   The OpenAlgo MiniApp keeps a visible "完整源码 (AGPL-3.0)" link pointing to

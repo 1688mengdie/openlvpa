@@ -190,7 +190,7 @@ export function landTreeCards() {
       layFresh(join(from, entry.name), join(to, entry.name), { verbatimSymlinks: true });
     }
   }
-  for (const name of [...PRODUCT_DOCS, 'scripts/absorbed-sources.json', 'scripts/release-notes/1.0.0.md']) {
+  for (const name of [...PRODUCT_DOCS, 'scripts/absorbed-sources.json', 'scripts/release-notes/0.0.1.md']) {
     const from = join(REPOSITORY_ROOT, name);
     const to = join(productRoot(), name);
     if (existsSync(from)) {
@@ -203,7 +203,7 @@ export function landTreeCards() {
   applyReleaseMetadata();
 }
 
-const RELEASE_VERSION = '1.0.0';
+const RELEASE_VERSION = '0.0.1';
 
 const PRODUCT_DOCS = [
   'README.md',
@@ -275,7 +275,7 @@ export function applyReleaseMetadata() {
   if (pkgScript.split(anchor).length !== 2) throw new Error('installer identity anchor not unique');
   writeFileSync(
     pkgScriptAt,
-    pkgScript.replace(anchor, anchor.replace('    identity,\n', "    identity: { ...identity, fileStem: 'OpenLVPA' },\n")),
+    pkgScript.replace(anchor, anchor.replace('    identity,\n', "    identity: { ...identity, fileStem: 'OpenLVPA', displayName: 'OpenLVPA' },\n")),
     'utf8',
   );
 }
