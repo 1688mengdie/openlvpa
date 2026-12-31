@@ -4,19 +4,19 @@
 
 ## 版本与 tag 约定（后续滚动变更规范）
 
-- **版本号与 tag**：发行版本写作 `X.Y.Z`（如 `1.0.0`），对应 GitHub 不可变 tag 为 `vX.Y.Z`（如 `v1.0.0`）。稳定版使用 `release_channel` stable 语义（非预发布、非草稿）。
-- **OpenLVPA 发行版本 vs NSH 内核基线**：安装包版本、根 `package.json`、根 `Cargo.toml`（`[workspace.package]`）与 NSH manifest（`src/apps/desktop-nsh/nsh.json`）统一投影为 **OpenLVPA 发行版本**；OpenLVPA `1.x` 建立在 OpenBitFun **NSH `2.0.0` 原生框架基线**之上，窗口标题与部分内部组件保留 OpenBitFun 原生标识。界面与文档中的发行版本号、安装包文件名版本号必须保持一致，不得与内核基线 `2.0.0` 混写为包版本。
-- **安装包资产命名**：Windows x64 安装包统一为 `OpenLVPA-Desktop-<version>-windows-x64.exe`（如 `OpenLVPA-Desktop-1.0.0-windows-x64.exe`），随包发布 `SHA256SUMS` 或同名 `.sha256` 校验文件。
+- **版本号与 tag**：发行版本写作 `X.Y.Z`（如 `0.0.1`），对应 GitHub 不可变 tag 为 `vX.Y.Z`（如 `v0.0.1`）。首版 beta 预发布使用 `release_channel` beta 语义并以 `--prerelease` 发布（不设为 Latest 正式版）；后续正式稳定版使用 `release_channel` stable 语义（非预发布、非草稿）。
+- **OpenLVPA 发行版本 vs NSH 内核基线**：安装包版本、根 `package.json`、根 `Cargo.toml`（`[workspace.package]`）与 NSH manifest（`src/apps/desktop-nsh/nsh.json`）统一投影为 **OpenLVPA 发行版本**；OpenLVPA `0.0.x` 建立在 OpenBitFun **NSH `2.0.0` 原生框架基线**之上，窗口标题与部分内部组件保留 OpenBitFun 原生标识。界面与文档中的发行版本号、安装包文件名版本号必须保持一致，不得与内核基线 `2.0.0` 混写为包版本。
+- **安装包资产命名**：Windows x64 安装包统一为 `OpenLVPA-Desktop-<version>-windows-x64.exe`（如 `OpenLVPA-Desktop-0.0.1-windows-x64.exe`），随包发布 `SHA256SUMS` 或同名 `.sha256` 校验文件。
 - **变更分类**：每条变更归入 `Added`（新增）、`Changed`（变更）、`Fixed`（修复）、`Removed`（移除）、`Deprecated`（废弃）、`Security`（安全）或 `Docs`（文档）之一，并简述真实源码落点或用户可感知的行为变化。未完成构建与验证的功能不得写成「已支持/已验证」。
-- **发行说明源文件**：每次正式发行的说明存放于 `scripts/release-notes/<version>.md`（首版为 `scripts/release-notes/1.0.0.md`），使用 GitHub CLI 创建 Release 时经 `--notes-file` 引用，命令不带 `--target`。
+- **发行说明源文件**：每次发行的说明存放于 `scripts/release-notes/<version>.md`（首版为 `scripts/release-notes/0.0.1.md`），使用 GitHub CLI 创建 Release 时经 `--notes-file` 引用；先推 tag 的创建方式不带 `--target`（由 `gh release create` 一步建 tag 的方式带 `--target`）。
 - **发布权限**：版本字段投影、安装包构建、SHA256 计算与发行说明准备由开发/构建段完成；**推送不可变 tag `vX.Y.Z`、创建/公开 GitHub Release 与上传发布资产属 L0 用户拍板动作**，未经明令不得执行。
-- **更新日志维护**：每次合并功能性 PR 时同步更新 `## [Unreleased]`（或下一待发布版本段落）；发版时把 `Unreleased` 归入版本标题（如 `## [1.0.1] - YYYY-MM-DD`）。
+- **更新日志维护**：每次合并功能性 PR 时同步更新 `## [Unreleased]`（或下一待发布版本段落）；发版时把 `Unreleased` 归入版本标题（如 `## [0.0.2] - YYYY-MM-DD`）。
 
-## [1.0.0] - 待发布（首版发行准备）
+## [0.0.1] - 待发布（首版 beta 预发布准备）
 
-> 首版正式版本号 `1.0.0`，GitHub tag 计划为 `v1.0.0`。本节为发行说明基线；最终产物大小、实际 SHA256 与隔离全链路实跑摘要由构建/验收段在真跑后回填至 `scripts/release-notes/1.0.0.md`。未经实跑前不声称已完成发行验收。
+> 首版 beta 预发布版本号 `0.0.1`，GitHub tag 计划为 `v0.0.1`。本节为发行说明基线；最终产物大小、实际 SHA256 与隔离全链路实跑摘要由构建/验收段在真跑后回填至 `scripts/release-notes/0.0.1.md`。未经实跑前不声称已完成发行验收。
 
-OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），非 OpenBitFun 或 OpenAlgo 官方发行版，不取代上游；首版 `1.0.0` 是整合包发行版号（底座为 OpenBitFun NSH 2.0.0 内核基线 + OpenAlgo），上游原生能力归上游作者与贡献者所有。
+OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），非 OpenBitFun 或 OpenAlgo 官方发行版，不取代上游；首版 `0.0.1`（beta 预发布）是整合包发行版号（底座为 OpenBitFun NSH 2.0.0 内核基线 + OpenAlgo），上游原生能力归上游作者与贡献者所有。
 
 ### Added · 新增与双源合成能力
 
@@ -39,7 +39,7 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于
 
 - 重写根 `README.md`（中文主文档）并新增 `README.en.md`，清除旧版 `18741` 代理、`proxy_port`、`/api/v1/orderflow` 旁路、`data/.env` 镜像与 `data/openalgo.db` 未实现迁移等过时描述。
 - 新增/完善根治理文件：`INSTALL.md`、`CONTRIBUTING.md`、`CONTRIBUTING_CN.md`、`CODE_OF_CONDUCT.md`、`SECURITY.md`、`SECURITY_CN.md`、`DISCLAIMER.md`（中文正文 + English Summary）与 `CHANGELOG.md`。
-- 新增发行说明源文件 `scripts/release-notes/1.0.0.md`、GitHub Issue/PR 模板（`.github/ISSUE_TEMPLATE/` 与 `.github/PULL_REQUEST_TEMPLATE.md`，兼容军团 PR 首行 `Closes #<issue号>` 契约，不新增任何 CI/e2e 工作流）。
+- 新增发行说明源文件 `scripts/release-notes/0.0.1.md`、GitHub Issue/PR 模板（`.github/ISSUE_TEMPLATE/` 与 `.github/PULL_REQUEST_TEMPLATE.md`，兼容军团 PR 首行 `Closes #<issue号>` 契约，不新增任何 CI/e2e 工作流）。
 
 ### Security · 安全默认
 

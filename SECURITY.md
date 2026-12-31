@@ -6,11 +6,11 @@ OpenLVPA is an open-source Chinese localization and integration distribution pac
 
 ## Supported Versions
 
-OpenLVPA starts its stable release line at **`1.0.0`** and ships as a rolling release. Security fixes land on the latest release; older versions are not patched separately.
+OpenLVPA starts its release line at **`0.0.1`** beta prerelease (published with `--prerelease`, not marked Latest) and ships as a rolling release. Security fixes land on the latest release; older versions are not patched separately.
 
 | Version | Supported |
 | ------- | --------- |
-| Latest release (`1.0.x` latest tag on `main`) | ✅ |
+| Latest release (`0.0.x` latest tag on `main`) | ✅ |
 | Older releases | ❌ |
 
 Before reporting a bug, upgrade to the latest [release](https://github.com/1688mengdie/openlvpa/releases) and confirm it still reproduces.

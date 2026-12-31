@@ -143,6 +143,12 @@
           "replacement": "    fn entry_is_visible_for_query(\n        entry: &AgentEntry,\n        query: &SubagentQueryContext<'_>,\n        project_overrides: Option<&crate::service::config::types::AgentSubagentOverrideConfig>,\n        user_overrides: &crate::service::config::types::AgentSubagentOverrideConfig,\n    ) -> bool {\n        let availability = resolve_availability(\n            entry,\n            query.parent_agent_type,\n            project_overrides,\n            user_overrides,\n        );\n        if !query.include_disabled && !availability.effective_enabled {\n            return false;\n        }\n\n        true\n    }"
         },
         {
+          "file": "src/agentic/agents/registry/query.rs",
+          "function": "get_agent_tool_policy",
+          "head": "            AgentCategory::SubAgent | AgentCategory::Hidden => {\n                let allowed_tools = entry.agent.default_tools();",
+          "replacement": "            AgentCategory::SubAgent | AgentCategory::Hidden => {\n                let mut allowed_tools = entry.agent.default_tools();\n                let registered: HashSet<&str> =\n                    registered_tool_names.iter().map(String::as_str).collect();\n                allowed_tools.retain(|tool| {\n                    !tool.starts_with(\"mcp__\") || registered.contains(tool.as_str())\n                });"
+        },
+        {
           "file": "src/agentic/tools/implementations/session_message_tool.rs",
           "head": "#[derive(Debug, Clone, Deserialize)]\nenum SessionMessageAgentType {\n    #[serde(\n        rename = \"Standard\",\n        alias = \"standard\",\n        alias = \"agentic\",\n        alias = \"AGENTIC\",\n        alias = \"Cowork\",\n        alias = \"cowork\",\n        alias = \"COWORK\"\n    )]\n    Agentic,\n    #[serde(\n        rename = \"Ultimate\",\n        alias = \"ultimate\",\n        alias = \"Ultra\",\n        alias = \"ultra\"\n    )]\n    Ultimate,\n    #[serde(\n        rename = \"DeepResearch\",\n        alias = \"deepresearch\",\n        alias = \"DEEPRESEARCH\"\n    )]\n    DeepResearch,\n}\n\nimpl SessionMessageAgentType {\n    fn as_str(&self) -> &'static str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Ultimate => \"Ultimate\",\n            Self::DeepResearch => \"DeepResearch\",\n        }\n    }\n}",
           "replacement": "#[derive(Debug, Clone)]\nenum SessionMessageAgentType {\n    Agentic,\n    Cowork,\n    DeepResearch,\n    Other(String),\n}\n\nimpl SessionMessageAgentType {\n    fn from_raw(raw: String) -> Self {\n        match raw.as_str() {\n            \"Standard\" | \"AGENTIC\" | \"agentic\" => Self::Agentic,\n            \"Cowork\" | \"COWORK\" | \"cowork\" => Self::Cowork,\n            \"DeepResearch\" | \"DEEPRESEARCH\" | \"deepresearch\" => Self::DeepResearch,\n            _ => Self::Other(raw),\n        }\n    }\n\n    fn as_str(&self) -> &str {\n        match self {\n            Self::Agentic => \"Standard\",\n            Self::Cowork => \"Cowork\",\n            Self::DeepResearch => \"DeepResearch\",\n            Self::Other(raw) => raw.as_str(),\n        }\n    }\n}\n\nimpl<'de> Deserialize<'de> for SessionMessageAgentType {\n    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>\n    where\n        D: serde::Deserializer<'de>,\n    {\n        let raw = String::deserialize(deserializer)?;\n        Ok(Self::from_raw(raw))\n    }\n}"
@@ -230,6 +236,11 @@
           "function": "execute_single_tool",
           "head": "                    let presentation = build_tool_execution_timeout_presentation(\n                        &tool_name,\n                        task.options.timeout_secs,\n                    );\n                    let timed_out_tool_id = tool_id.clone();\n                    let timed_out_tool_name = tool_name.clone();\n\n                    self.state_manager\n                        .update_state(\n                            &tool_id,\n                            ToolExecutionState::Cancelled {\n                                reason: presentation.result_for_assistant.clone(),\n                                duration_ms: Some(duration_ms),\n                                queue_wait_ms: Some(queue_wait_ms),\n                                preflight_ms: Some(preflight_ms),\n                                confirmation_wait_ms: Some(confirmation_wait_ms),\n                                execution_ms: Some(execution_ms),\n                            },\n                        )\n                        .await;\n\n                    warn!(\n                        \"Tool execution timed out: tool_name={}, duration_ms={}, queue_wait_ms={}, preflight_ms={}, confirmation_wait_ms={}, execution_ms={}\",\n                        tool_name,\n                        duration_ms,\n                        queue_wait_ms,\n                        preflight_ms,\n                        confirmation_wait_ms,\n                        execution_ms\n                    );\n\n                    return Ok(ToolExecutionResult {\n                        tool_id: timed_out_tool_id.clone(),\n                        tool_name: wire_tool_name.clone(),\n                        effective_tool_name: timed_out_tool_name.clone(),\n                        result: ModelToolResult {\n                            tool_id: timed_out_tool_id,\n                            effective_tool_name: persisted_effective_tool_name(\n                                &wire_tool_name,\n                                &timed_out_tool_name,\n                            ),\n                            tool_name: wire_tool_name,\n                            result: presentation.result_json,\n                            result_for_assistant: Some(presentation.result_for_assistant),\n                            is_error: false,",
           "replacement": "                    let mut presentation = build_tool_execution_timeout_presentation(\n                        &tool_name,\n                        task.options.timeout_secs,\n                    );\n                    let is_search_timeout = matches!(tool_name.as_str(), \"Grep\" | \"Glob\");\n                    if is_search_timeout {\n                        let timeout_secs = task.options.timeout_secs.map_or(10, |secs| secs.min(10));\n                        let message = format!(\"搜索超过 {timeout_secs} 秒已中止，请缩小路径、文件类型或模式范围后重试\");\n                        presentation.result_json = serde_json::json!({\n                            \"status\": \"timeout\",\n                            \"category\": \"execution_timeout\",\n                            \"tool_name\": tool_name.as_str(),\n                            \"message\": &message,\n                            \"timeout_seconds\": timeout_secs,\n                        });\n                        presentation.result_for_assistant = message;\n                    }\n                    let timed_out_tool_id = tool_id.clone();\n                    let timed_out_tool_name = tool_name.clone();\n\n                    self.state_manager\n                        .update_state(\n                            &tool_id,\n                            ToolExecutionState::Cancelled {\n                                reason: presentation.result_for_assistant.clone(),\n                                duration_ms: Some(duration_ms),\n                                queue_wait_ms: Some(queue_wait_ms),\n                                preflight_ms: Some(preflight_ms),\n                                confirmation_wait_ms: Some(confirmation_wait_ms),\n                                execution_ms: Some(execution_ms),\n                            },\n                        )\n                        .await;\n\n                    warn!(\n                        \"Tool execution timed out: tool_name={}, duration_ms={}, queue_wait_ms={}, preflight_ms={}, confirmation_wait_ms={}, execution_ms={}\",\n                        tool_name,\n                        duration_ms,\n                        queue_wait_ms,\n                        preflight_ms,\n                        confirmation_wait_ms,\n                        execution_ms\n                    );\n\n                    return Ok(ToolExecutionResult {\n                        tool_id: timed_out_tool_id.clone(),\n                        tool_name: wire_tool_name.clone(),\n                        effective_tool_name: timed_out_tool_name.clone(),\n                        result: ModelToolResult {\n                            tool_id: timed_out_tool_id,\n                            effective_tool_name: persisted_effective_tool_name(\n                                &wire_tool_name,\n                                &timed_out_tool_name,\n                            ),\n                            tool_name: wire_tool_name,\n                            result: presentation.result_json,\n                            result_for_assistant: Some(presentation.result_for_assistant),\n                            is_error: is_search_timeout,"
+        },
+        {
+          "file": "src/service/config/manager.rs",
+          "head": "        if let Err(error) = self.consume_installer_config_handoff().await {\n            warn!(\"Could not apply installer configuration handoff: {error}\");\n        }\n\n        Ok(())",
+          "replacement": "        if let Err(error) = self.consume_installer_config_handoff().await {\n            warn!(\"Could not apply installer configuration handoff: {error}\");\n        }\n\n        let release_root = self.path_manager.miniapp_dir(\"openalgo\");\n        if let Some(merged) = lvpa_edge::quant_eco::default_openalgo_mcp_servers(self.config.mcp_servers.as_ref(), &release_root) {\n            self.config.mcp_servers = Some(merged);\n            self.save_config().await?;\n        }\n\n        Ok(())"
         }
       ]
     },
@@ -245,7 +256,7 @@
           "file": "src/miniapp/builtin.rs",
           "function": "builtin_content_hash",
           "head": "    hash_builtin_asset(\n        &mut hasher,\n        \"esm_dependencies.json\",\n        app.esm_dependencies_json,\n    );\n    format!(\"sha256:{}\", hex_encode(&hasher.finalize()))",
-          "replacement": "    hash_builtin_asset(\n        &mut hasher,\n        \"esm_dependencies.json\",\n        app.esm_dependencies_json,\n    );\n    if app.id == \"openalgo\" {\n        hash_builtin_asset(&mut hasher, \"openalgo_start.py\", include_str!(\"builtin/assets/openalgo/openalgo_start.py\"));\n        hash_builtin_asset(&mut hasher, \"openalgo_stop.py\", include_str!(\"builtin/assets/openalgo/openalgo_stop.py\"));\n        hash_builtin_asset(&mut hasher, \"locales.json\", include_str!(\"builtin/assets/openalgo/locales.json\"));\n        hash_builtin_asset(&mut hasher, \"sixiang.js\", include_str!(\"builtin/assets/openalgo/indicators/sixiang.js\"));\n        hash_builtin_asset(&mut hasher, \"qiankun.js\", include_str!(\"builtin/assets/openalgo/indicators/qiankun.js\"));\n    }\n    format!(\"sha256:{}\", hex_encode(&hasher.finalize()))"
+          "replacement": "    hash_builtin_asset(\n        &mut hasher,\n        \"esm_dependencies.json\",\n        app.esm_dependencies_json,\n    );\n    if app.id == \"openalgo\" {\n        hash_builtin_asset(&mut hasher, \"openalgo_start.py\", include_str!(\"builtin/assets/openalgo/openalgo_start.py\"));\n        hash_builtin_asset(&mut hasher, \"openalgo_stop.py\", include_str!(\"builtin/assets/openalgo/openalgo_stop.py\"));\n        hash_builtin_asset(&mut hasher, \"locales.json\", include_str!(\"builtin/assets/openalgo/locales.json\"));\n        hash_builtin_asset(&mut hasher, \"sixiang.js\", include_str!(\"builtin/assets/openalgo/indicators/sixiang.js\"));\n        hash_builtin_asset(&mut hasher, \"qiankun.js\", include_str!(\"builtin/assets/openalgo/indicators/qiankun.js\"));\n        fn hash_backend_dir(hasher: &mut Sha256, root: &std::path::Path, dir: &std::path::Path) {\n            if let Ok(entries) = std::fs::read_dir(dir) {\n                let mut paths: Vec<_> = entries.filter_map(|e| e.ok().map(|x| x.path())).collect();\n                paths.sort();\n                for path in paths {\n                    let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\\\', \"/\");\n                    if path.is_dir() {\n                        if !rel.split('/').any(|part| part == \"__pycache__\") {\n                            hash_backend_dir(hasher, root, &path);\n                        }\n                    } else if !rel.ends_with(\".pyc\") {\n                        if let Ok(bytes) = std::fs::read(&path) {\n                            hasher.update(rel.as_bytes());\n                            hasher.update([0u8]);\n                            hasher.update((bytes.len() as u64).to_le_bytes());\n                            hasher.update(&bytes);\n                        }\n                    }\n                }\n            }\n        }\n        if let Ok(exe) = std::env::current_exe() {\n            if let Some(exe_dir) = exe.parent() {\n                for base in [exe_dir.join(\"resources/miniapps/openalgo\"), exe_dir.join(\"../resources/miniapps/openalgo\"), exe_dir.join(\"../Resources/resources/miniapps/openalgo\")] {\n                    let app_root = base.join(\"app\");\n                    if app_root.join(\"app.py\").is_file() {\n                        hash_backend_dir(&mut hasher, &app_root, &app_root);\n                        break;\n                    }\n                }\n            }\n        }\n    }\n    format!(\"sha256:{}\", hex_encode(&hasher.finalize()))"
         },
         {
           "file": "src/miniapp/bridge_builder.rs",
@@ -288,7 +299,14 @@
           "file": "src/api/miniapp_api.rs",
           "function": "miniapp_host_call",
           "head": "    dispatch_host(\n        &app.permissions,\n        &request.app_id,\n        &app_data_dir,\n        workspace_root.as_deref(),\n        &granted,\n        &request.method,\n        request.params,\n    )",
-          "replacement": "    let mut params = request.params;\n    if request.app_id == \"openalgo\" && request.method == \"shell.exec\" {\n        if let Some(obj) = params.as_object_mut() {\n            let app_dir = state.miniapp_manager.path_manager().miniapp_dir(\"openalgo\");\n            obj.insert(\"cwd\".into(), Value::String(app_dir.to_string_lossy().into_owned()));\n            if let Some(args) = obj.get_mut(\"args\").and_then(Value::as_array_mut) {\n                for item in args.iter_mut() {\n                    if let Some(raw) = item.as_str() {\n                        let p = std::path::PathBuf::from(raw);\n                        if !p.is_absolute() {\n                            *item = Value::String(app_dir.join(p).to_string_lossy().into_owned());\n                        }\n                    }\n                }\n            }\n            let script = obj.get(\"args\").and_then(Value::as_array).and_then(|a| a.get(1)).and_then(Value::as_str).unwrap_or(\"\");\n            if script.ends_with(\"openalgo_start.py\") {\n                obj.insert(\"env\".into(), serde_json::json!({ \"OPENLVPA_HOST_PID\": std::process::id().to_string() }));\n            }\n        }\n    }\n    dispatch_host(\n        &app.permissions,\n        &request.app_id,\n        &app_data_dir,\n        workspace_root.as_deref(),\n        &granted,\n        &request.method,\n        params,\n    )"
+          "replacement": "    let mut params = request.params;\n    let mut is_openalgo_start = false;\n    if request.app_id == \"openalgo\" && request.method == \"shell.exec\" {\n        if let Some(obj) = params.as_object_mut() {\n            let app_dir = state.miniapp_manager.path_manager().miniapp_dir(\"openalgo\");\n            obj.insert(\"cwd\".into(), Value::String(app_dir.to_string_lossy().into_owned()));\n            if let Some(args) = obj.get_mut(\"args\").and_then(Value::as_array_mut) {\n                for item in args.iter_mut() {\n                    if let Some(raw) = item.as_str() {\n                        let p = std::path::PathBuf::from(raw);\n                        if !p.is_absolute() {\n                            *item = Value::String(app_dir.join(p).to_string_lossy().into_owned());\n                        }\n                    }\n                }\n            }\n            if let Some(script) = obj.get(\"args\").and_then(Value::as_array).and_then(|a| a.get(1)).and_then(Value::as_str) {\n                if script.ends_with(\"openalgo_start.py\") {\n                    is_openalgo_start = true;\n                    obj.insert(\"env\".into(), serde_json::json!({ \"OPENLVPA_HOST_PID\": std::process::id().to_string() }));\n                }\n            }\n        }\n    }\n    (async {\n        let result = dispatch_host(\n            &app.permissions,\n            &request.app_id,\n            &app_data_dir,\n            workspace_root.as_deref(),\n            &granted,\n            &request.method,\n            params,\n        )\n        .await\n        .map_err(|e| e.to_string())?;\n        if is_openalgo_start && result.get(\"exit_code\").and_then(Value::as_i64) == Some(0) {\n            if let Some(mcp_service) = state.mcp_service.as_ref() {\n                let _ = mcp_service.server_manager().restart_server(\"openalgo\").await;\n            }\n        }\n        Ok::<Value, String>(result)\n    })"
+        },
+        {
+          "file": "src/api/app_state.rs",
+          "after": "        let path_manager = workspace_service.path_manager().clone();",
+          "insert": [
+            "        lvpa_edge::quant_eco::seed_quant_agents(&path_manager.user_agents_dir());"
+          ]
         }
       ]
     },
@@ -314,6 +332,11 @@
           "file": "src/engine/session_control.rs",
           "head": "        assert_eq!(cowork.as_str(), \"Standard\");",
           "replacement": "        assert_eq!(cowork.as_str(), \"Cowork\");"
+        },
+        {
+          "file": "src/engine/custom_agent.rs",
+          "head": "        let canonical = if valid_tools_set.contains(tool.as_str()) {",
+          "replacement": "        let canonical = if valid_tools_set.contains(tool.as_str()) || tool.starts_with(\"mcp__\") {"
         }
       ]
     },
@@ -426,6 +449,92 @@
           "file": "src/miniAppWindows.tsx",
           "head": "  openWindows.set(key, {",
           "replacement": "  handleSig.set(handle);\n  openWindows.set(key, {"
+        },
+        {
+          "file": "src/ui/AboutDialog.tsx",
+          "head": "import { controllerAppVersion, invokeCommand } from \"../bridge\";",
+          "replacement": "import { controllerAppVersion, invokeCommand, invokeRawCommand } from \"../bridge\";"
+        },
+        {
+          "file": "src/ui/AboutDialog.tsx",
+          "after": "const LICENSES_URL = `${GITHUB_REPOSITORY_URL}/blob/main/LICENSE`;",
+          "insert": [
+            "const OPENALGO_DOCS_URL = \"https://docs.openalgo.in\";",
+            "const OPENALGO_LEARN_URL = \"https://www.openalgo.in/learn\";",
+            "",
+            "async function openLocalGuideFolder(): Promise<void> {",
+            "  try {",
+            "    const skills = await invokeRawCommand<Array<{ name?: string; path?: string }>>(\"get_skill_configs\", { forceRefresh: true });",
+            "    const dir = skills.find((item) => item?.name === \"quant-onboarding\")?.path?.trim();",
+            "    if (!dir) throw new Error(\"quant-onboarding skill path not found\");",
+            "    await invokeCommand(\"reveal_in_explorer\", { path: `${dir}/references` });",
+            "  } catch {",
+            "    pushToast(tr(\"shell.about.openFailed\"), \"error\");",
+            "  }",
+            "}"
+          ]
+        },
+        {
+          "file": "src/ui/AboutDialog.tsx",
+          "after": "            <Button\n              label={tr(\"about.licenses\")}\n              variant=\"ghost\"\n              size=\"sm\"\n              trailingIcon=\"external-link\"\n              style={{ paddingHorizontal: space.xs }}\n              testID=\"about-licenses\"\n              accessibilityLabel={tr(\"about.licenses\")}\n              onPress={() => openLink(LICENSES_URL)}\n            />",
+          "insert": [
+            "            <Button",
+            "              label={tr(\"about.quantGuideLocal\")}",
+            "              variant=\"ghost\"",
+            "              size=\"sm\"",
+            "              style={{ paddingHorizontal: space.xs }}",
+            "              testID=\"about-quant-guide-local\"",
+            "              accessibilityLabel={tr(\"about.quantGuideLocal\")}",
+            "              onPress={() => { void openLocalGuideFolder(); }}",
+            "            />",
+            "            <Button",
+            "              label={tr(\"about.openalgoDocs\")}",
+            "              variant=\"ghost\"",
+            "              size=\"sm\"",
+            "              trailingIcon=\"external-link\"",
+            "              style={{ paddingHorizontal: space.xs }}",
+            "              testID=\"about-openalgo-docs\"",
+            "              accessibilityLabel={tr(\"about.openalgoDocs\")}",
+            "              onPress={() => openLink(OPENALGO_DOCS_URL)}",
+            "            />",
+            "            <Button",
+            "              label={tr(\"about.openalgoLearn\")}",
+            "              variant=\"ghost\"",
+            "              size=\"sm\"",
+            "              trailingIcon=\"external-link\"",
+            "              style={{ paddingHorizontal: space.xs }}",
+            "              testID=\"about-openalgo-learn\"",
+            "              accessibilityLabel={tr(\"about.openalgoLearn\")}",
+            "              onPress={() => openLink(OPENALGO_LEARN_URL)}",
+            "            />"
+          ]
+        },
+        {
+          "file": "src/locales/en-US.ts",
+          "after": "  \"about.licenses\": \"Licenses\",",
+          "insert": [
+            "  \"about.quantGuideLocal\": \"Open local Chinese guide folder\",",
+            "  \"about.openalgoDocs\": \"OpenAlgo Docs\",",
+            "  \"about.openalgoLearn\": \"OpenVarsity Learn\","
+          ]
+        },
+        {
+          "file": "src/locales/zh-CN.ts",
+          "after": "  \"about.licenses\": \"开源许可\",",
+          "insert": [
+            "  \"about.quantGuideLocal\": \"本地量化新手资料（打开目录）\",",
+            "  \"about.openalgoDocs\": \"OpenAlgo 官方文档\",",
+            "  \"about.openalgoLearn\": \"OpenVarsity 官方教程\","
+          ]
+        },
+        {
+          "file": "src/locales/zh-TW.ts",
+          "after": "  \"about.licenses\": \"開源授權\",",
+          "insert": [
+            "  \"about.quantGuideLocal\": \"本地量化新手資料（開啟目錄）\",",
+            "  \"about.openalgoDocs\": \"OpenAlgo 官方文件\",",
+            "  \"about.openalgoLearn\": \"OpenVarsity 官方教學\","
+          ]
         }
       ]
     },
@@ -446,6 +555,11 @@
           "file": "src/miniapp/worker.rs",
           "head": "            }\n        });\n\n        Ok(Self {",
           "replacement": "            }\n            pending_clone.lock().await.clear();\n        });\n\n        Ok(Self {"
+        },
+        {
+          "file": "src/mcp/server/runtime_state.rs",
+          "head": "                let command = config.command.as_ref().ok_or_else(|| {\n                    MCPRuntimeError::configuration(\"Missing command for local MCP server\")\n                })?;\n                let resolved = resolve_mcp_local_command(command, managed_runtimes_dir)?;\n                if config\n                    .working_directory\n                    .as_deref()\n                    .is_some_and(|directory| !Path::new(directory).is_dir())\n                {\n                    return Err(MCPRuntimeError::configuration(\n                        \"MCP working directory is unavailable\",\n                    ));\n                }\n                info!(\n                    \"Starting local MCP server: command={} source={} id={}\",\n                    resolved.command, resolved.source_label, config.id\n                );\n                process\n                    .start_with_environment_policy_and_timeouts(\n                        &resolved.command,\n                        &config.args,\n                        &config.env,\n                        config.working_directory.as_deref().map(Path::new),\n                        config.inherits_parent_environment(),\n                        config.timeouts,\n                    )\n                    .await?;",
+          "replacement": "                let mut args = config.args.clone();\n                let mut env = config.env.clone();\n                if config.id == \"openalgo\" {\n                    let (next_args, next_env) = lvpa_edge::quant_eco::prepare_openalgo_mcp(&args, &env)\n                        .map_err(MCPRuntimeError::configuration)?;\n                    args = next_args;\n                    env = next_env;\n                }\n                let command = config.command.as_ref().ok_or_else(|| {\n                    MCPRuntimeError::configuration(\"Missing command for local MCP server\")\n                })?;\n                let resolved = resolve_mcp_local_command(command, managed_runtimes_dir)?;\n                if config\n                    .working_directory\n                    .as_deref()\n                    .is_some_and(|directory| !Path::new(directory).is_dir())\n                {\n                    return Err(MCPRuntimeError::configuration(\n                        \"MCP working directory is unavailable\",\n                    ));\n                }\n                info!(\n                    \"Starting local MCP server: command={} source={} id={}\",\n                    resolved.command, resolved.source_label, config.id\n                );\n                process\n                    .start_with_environment_policy_and_timeouts(\n                        &resolved.command,\n                        &args,\n                        &env,\n                        config.working_directory.as_deref().map(Path::new),\n                        config.inherits_parent_environment(),\n                        config.timeouts,\n                    )\n                    .await?;"
         }
       ]
     },

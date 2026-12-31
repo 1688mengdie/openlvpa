@@ -32,8 +32,8 @@ body:
     id: version
     attributes:
       label: OpenLVPA 版本与获取方式 / Version and source
-      description: 例如：1.0.0（GitHub 安装包）或 main 源码 commit 短哈希；是否从 `.lvpa` 运行
-      placeholder: "1.0.0 / 安装包 或 commit abc1234"
+      description: 例如：0.0.1（GitHub 安装包）或 main 源码 commit 短哈希；是否从 `.lvpa` 运行
+      placeholder: "0.0.1 / 安装包 或 commit abc1234"
     validations:
       required: true
   - type: input

@@ -4,9 +4,9 @@
 
 ## 中文导读
 
-感谢参与 OpenLVPA！OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），非上游官方发行版、不取代上游；首版 `1.0.0` 为整合包发行版号（底座 OpenBitFun NSH 2.0.0 内核 + OpenAlgo）。中文完整贡献指南见 **[CONTRIBUTING_CN.md](CONTRIBUTING_CN.md)**。核心要点：种子仓（git 远端这份）是唯一交付物与唯一写面；`openbitfun` / `openalgo` 吸收树只读零改动；`.lvpa/` 是每次重展开生成的成品、不入远端且禁止就地改后当作持久成果。分支用 `feat/<issue号>-<短名>` / `fix/<issue号>-<短名>` / `docs/<短名>` / `chore/<短名>`；commit 一行不超过 72 字符、末尾带 issue 号；PR 首行必须保留 `Closes #<issue号>`（军团 PR 契约兼容）。本仓**不引入 CI/e2e 构建门禁工作流**，也不写未经源码正读核实的命令、路径、端口或功能。
+感谢参与 OpenLVPA！OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），非上游官方发行版、不取代上游；首版 `0.0.1`（beta 预发布）为整合包发行版号（底座 OpenBitFun NSH 2.0.0 内核 + OpenAlgo）。中文完整贡献指南见 **[CONTRIBUTING_CN.md](CONTRIBUTING_CN.md)**。核心要点：种子仓（git 远端这份）是唯一交付物与唯一写面；`openbitfun` / `openalgo` 吸收树只读零改动；`.lvpa/` 是每次重展开生成的成品、不入远端且禁止就地改后当作持久成果。分支用 `feat/<issue号>-<短名>` / `fix/<issue号>-<短名>` / `docs/<短名>` / `chore/<短名>`；commit 一行不超过 72 字符、末尾带 issue 号；PR 首行必须保留 `Closes #<issue号>`（军团 PR 契约兼容）。本仓**不引入 CI/e2e 构建门禁工作流**，也不写未经源码正读核实的命令、路径、端口或功能。
 
-Thanks for your interest in OpenLVPA! OpenLVPA is an open-source Chinese localization and integration distribution package for multi-agent collaborative quantitative trading, integrating and localizing OpenBitFun (NSH 2.0 multi-agent runtime, remote control and native i18n) and OpenAlgo (quantitative trading, brokers, data and MiniApp runtime). It is an unofficial integration distribution (release `1.0.0` on the OpenBitFun NSH 2.0.0 kernel + OpenAlgo), not an official upstream release and not a replacement for either upstream. This guide explains how to contribute code, documentation and reviews without breaking that boundary.
+Thanks for your interest in OpenLVPA! OpenLVPA is an open-source Chinese localization and integration distribution package for multi-agent collaborative quantitative trading, integrating and localizing OpenBitFun (NSH 2.0 multi-agent runtime, remote control and native i18n) and OpenAlgo (quantitative trading, brokers, data and MiniApp runtime). It is an unofficial integration distribution (beta prerelease `0.0.1` on the OpenBitFun NSH 2.0.0 kernel + OpenAlgo), not an official upstream release and not a replacement for either upstream. This guide explains how to contribute code, documentation and reviews without breaking that boundary.
 
 ## Code of Conduct
 
@@ -37,7 +37,7 @@ Key rules derived from these boundaries:
 - **Windows 10/11 x64** (the primary desktop release target; WebView2 required at runtime)
 - **Git** and **PowerShell 5.1+**
 - **Network access** to GitHub, npm registry, crates.io and Python package sources (seed expansion clones from GitHub declared branches)
-- Optional preinstalled: `rustup`/Rust stable, Node `22.24.0`, `pnpm` (matching the version declared in `.lvpa/package.json` `packageManager`), `uv`, Inno Setup 6. If absent, `scripts/target-dir.mjs` and `scripts/run-chain.mjs` install or stage them automatically (Inno Setup via `winget`).
+- Optional preinstalled: MSVC C++ build tools (VS 2022 Build Tools VCTools workload), `rustup`/Rust stable, Node `22.24.0`, `pnpm` (matching the version declared in `.lvpa/package.json` `packageManager`), `uv`, Inno Setup 6. If absent, `scripts/target-dir.mjs` and `scripts/run-chain.mjs` install or stage them automatically (MSVC Build Tools and Inno Setup via `winget`; MSVC environment loaded via `vswhere` and `vcvars64.bat`).
 
 ### Seed commands (run at seed root)
 
@@ -110,7 +110,7 @@ All user-facing documentation must match real source code on disk — never plan
 - **Timezone**: Python strategy and OpenScript schedules are hard-coded to IST (`Asia/Kolkata`), which is UTC+5:30 (2.5 hours behind Beijing UTC+8) and not configurable. Always state IST explicitly in scheduling examples.
 - **No stale mechanisms**: never document `/api/v1/orderflow`, port `18741`, `proxy_port`, `data/openalgo.db` auto-migration, or `Session` tool dispatch as current behavior. Never pre-fill uncomputed SHA256 hashes or claim an installer was tested/signed when it was not.
 - **Encoding & links**: write UTF-8 without BOM, keep Chinese free of `<连续问号>` replacement artifacts, and check that every relative Markdown link points to an existing or confirmed target file.
-- **Release notes**: write per-version release notes to `scripts/release-notes/<version>.md` (starting with `scripts/release-notes/1.0.0.md`). Follow OpenBitFun's releasing style: tag `v<version>` (e.g. `v1.0.0`), no `--target` flag on `gh release create`.
+- **Release notes**: write per-version release notes to `scripts/release-notes/<version>.md` (starting with `scripts/release-notes/0.0.1.md`). Follow OpenBitFun's releasing style: tag `v<version>` (e.g. `v0.0.1`), no `--target` flag on the tag-first `gh release create` flow (method A).
 
 ## 7. Security and Licensing Compliance
 

@@ -61,7 +61,7 @@ const JSX_KEYS = [...new Set(['placeholder', 'title', 'label', 'aria-label', 'ar
 const OBJ_KEYS = [...new Set(['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption', 'question', 'answer', 'category', 'content', 'body', 'detail', 'details', 'summary', 'desc', 'heading', 'hint', 'warning', 'kicker', 'lede', 'platform', 'group', 'sub', 'rating', 'badge', 'says', 'stops', 'action', 'thinking', 'undo', 'trader', 'denied', 'settings', 'instructions', 'tools', 'connectors', 'commands', 'skills', 'history', 'offer', 'fullLabel', 'noun', 'problem'])];
 const TRADE_ENUMS = new Set(['BUY', 'SELL', 'HOLD', 'CALL', 'PUT', 'CE', 'PE']);
 const isPromptGuideFile = (p) => /lib\/agent\/(openuiViews|dashboardViews)\.tsx?$/.test(String(p).replace(/\\/g, '/'));
-const INLINE_TEXT_TAGS = new Set(['strong', 'em', 'b', 'i', 'code', 'small', 'sub', 'sup', 'kbd', 'samp']);
+const INLINE_TEXT_TAGS = new Set(['span', 'strong', 'em', 'b', 'i', 'code', 'small', 'sub', 'sup', 'kbd', 'samp']);
 const LABEL_WORD_EXCLUDE = new Set(['Index', 'Cash', 'Equity', 'Commodity', 'Currency', 'Crypto', 'Quote', 'Depth', 'LTP', 'OpenAlgo']);
 const labelWord = (raw) => {
   const key = norm(raw);
@@ -432,8 +432,9 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
             const withKey = (openSrc) => el.type === 'JSXElement' && !el.openingElement.attributes.some((a) => a.type === 'JSXAttribute' && a.name?.name === 'key')
               ? (openSrc.endsWith('/>') ? openSrc.slice(0, -2).replace(/\s+$/, '') + ` key="g5-${idx}" />` : openSrc.replace(/>$/, ` key="g5-${idx}">`))
               : openSrc;
-            if (simpleInlineOk(el)) {
-              const innerCode = el.children.map((c) => c.type === 'JSXText' && norm(c.value) && isInlineDisplayText(c.value) ? `{${wrap(c.value)}}` : src(c)).join('');
+            if (simpleInlineText(el) !== null) {
+              const wrapChild = !['code', 'kbd', 'samp'].includes(tagName(el)) || simpleInlineOk(el);
+              const innerCode = el.children.map((c) => c.type === 'JSXText' && norm(c.value) && wrapChild ? `{${wrap(c.value)}}` : src(c)).join('');
               return withKey(src(el.openingElement)) + innerCode + src(el.closingElement || el.openingElement);
             }
             return el.type === 'JSXElement'

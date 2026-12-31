@@ -2,7 +2,7 @@
 
 [简体中文](INDEX.md) · 项目主页见 [README](../README.md)
 
-OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包）**，属社区/第三方维护的开源软件汉化整合发行，不是 OpenBitFun 或 OpenAlgo 上游官方发行版，与上游作者无隶属、赞助或背书关系。OpenLVPA `1.0.0` 是整合包自身的发行版本号，底座为 OpenBitFun（NSH 2.0.0 内核基线）与 OpenAlgo；原生能力来自两套上游，本整合包的贡献为汉化与多语词表扩展、OpenAlgo 原生内置 MiniApp 整合与桥接、国内期货/加密数据源适配及多 Agent 量化会话链路整合。完整边界见 [DISCLAIMER.md](../DISCLAIMER.md) 与文末许可文件。
+OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包）**，属社区/第三方维护的开源软件汉化整合发行，不是 OpenBitFun 或 OpenAlgo 上游官方发行版，与上游作者无隶属、赞助或背书关系。OpenLVPA `0.0.1` 是整合包自身的发行版本号，底座为 OpenBitFun（NSH 2.0.0 内核基线）与 OpenAlgo；原生能力来自两套上游，本整合包的贡献为汉化与多语词表扩展、OpenAlgo 原生内置 MiniApp 整合与桥接、国内期货/加密数据源适配及多 Agent 量化会话链路整合。完整边界见 [DISCLAIMER.md](../DISCLAIMER.md) 与文末许可文件。
 
 本地图是 OpenLVPA 汉化整合包文档的唯一导航中心：先按主题分组找到对应文档，再进入正文查阅操作步骤与契约说明。文中所有界面入口、端口、目录、工具数与接口路径均以合成后成品源码为准。
 
@@ -25,9 +25,12 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包（基于 O
 |:--|:--|
 | [agent/model-and-modes.md](agent/model-and-modes.md) | NSH 模型供应商与模型池配置、Standard/Ultimate/Minimal/Creative 会话模式边界 |
 | [agent/openalgo-mcp.md](agent/openalgo-mcp.md) | OpenAlgo stdio MCP 配置 JSON、`openalgo-runtime.json` 端口读取、只读与工具集筛选、51/37 工具口径 |
-| [agent/agent-roles-and-prompts.md](agent/agent-roles-and-prompts.md) | 自定义 Agent frontmatter、`agents/` 目录优先级、交易军团角色分工与提示词写法 |
+| [agent/agent-roles-and-prompts.md](agent/agent-roles-and-prompts.md) | 自定义 Agent frontmatter、`agents/` 目录优先级、5 个自动释放的内置角色与参考模板 |
+| [agent/openalgo-native-conversion.md](agent/openalgo-native-conversion.md) | OpenAlgo 技能/51 个 MCP 工具/未覆盖工具/提示词到 NSH 原生机制的转换映射表，内置 MCP 预置契约与 24 篇中文新手资料索引 |
 | [agent/multi-agent-trading-workflow.md](agent/multi-agent-trading-workflow.md) | 单级别量价时空分析到跨级别收敛、风控复核与人工呈报的端到端会话流程 |
-| [agent/roles/](agent/roles/) | 各交易军团角色（量价时空分析、跨级别收敛、风控复核、汇总呈报等）可直接复制的 `.md` 提示词模板目录 |
+| [crates/seams/edge/assets/agents/](../crates/seams/edge/assets/agents/) | 5 个内置量化军团角色 `.md` 唯一来源目录（自动释放到用户级 `agents/`） |
+
+本地中文新手入门资料库：随内置技能 `quant-onboarding` 释放到 `%APPDATA%\openbitfun\skills\.system\quant-onboarding\references\`（24 篇中文教程 + `index.json`，离线可读），也可在 NSH「关于」弹窗点击「本地中文资料」「OpenAlgo 官方文档」「OpenVarsity 官方教程」三个按钮进入；逐篇清单与许可说明见 [agent/openalgo-native-conversion.md](agent/openalgo-native-conversion.md) 第 5.4 节。
 
 ## 策略与指标
 
@@ -53,7 +56,7 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包（基于 O
 |:--|:--|
 | [releasing/verify-downloads.zh-CN.md](releasing/verify-downloads.zh-CN.md) | 安装包 `SHA256SUMS` PowerShell 核验步骤、未签名 SmartScreen 处理与防伪提示 |
 | [releasing/verify-downloads.md](releasing/verify-downloads.md) | 英文版下载核验指南（SHA256SUMS 与 Authenticode/SmartScreen 说明） |
-| [releasing/releasing.md](releasing/releasing.md) | 首版 `1.0.0` 版本契约、发布前检查、隔离环境全链路验收与 L0 发布命令模板 |
+| [releasing/releasing.md](releasing/releasing.md) | 首版 `0.0.1` 版本契约、发布前检查、隔离环境全链路验收与 L0 发布命令模板 |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) / [CONTRIBUTING_CN.md](../CONTRIBUTING_CN.md) | 中英文贡献指南：种子与吸收树边界、分支提交规范与文档事实核对要求 |
 | [SECURITY.md](../SECURITY.md) / [SECURITY_CN.md](../SECURITY_CN.md) | 中英文安全政策：私密漏洞报告渠道与 API Key、`.env`、数据库保密要求 |
 | [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) | 开源社区行为准则 |

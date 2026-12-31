@@ -2,7 +2,7 @@
 
 本手册给出 OpenLVPA 的核心用法：**用 NSH 多 Agent 会话军团补 OpenAlgo 在跨级别收敛与多角色协同上的短板，用 OpenAlgo 原生接口补 OpenBitFun 在期货/加密行情、持仓量、主动买卖与模拟/实盘执行链上的短板**。
 
-阅读前先完成：[模型配置与标准/极致模式](./model-and-modes.md)、[OpenAlgo MCP 连接](./openalgo-mcp.md)、[4 个角色模板安装](./agent-roles-and-prompts.md)。
+阅读前先完成：[模型配置与标准/极致模式](./model-and-modes.md)、[OpenAlgo MCP 连接](./openalgo-mcp.md)、[内置 Agent 与角色说明](./agent-roles-and-prompts.md)。5 个内置量化 Agent 已由宿主首次启动自动补缺释放到用户级 `agents/` 目录，**无需用户手动复制安装**。
 
 ## 1. 不可违反的原则
 
@@ -18,16 +18,19 @@
 5. **缺数据如实报 `null` 与原因。** 缺 OI 不补零；`delta` 来源分级标注（真实逐笔/交易所序列 vs 天勤盘口价差法估算），估算不冒充真实全市场主动买卖；不拿旧数据当最新数据。
 6. **默认只读与模拟验证。** 军团日常拉数只挂 `OPENALGO_MCP_READ_ONLY=1`（37 个只读工具）；下单必须先开 Analyzer 模拟（`analyze`）验证，实盘必须经用户本人明确拍板。详见 [免责声明](../../DISCLAIMER.md)。
 
-## 2. 交易军团编制表（与 `roles/*.md` 严格对应）
+## 2. 交易军团编制表（与内置原生 Agent 对应）
 
-| 军团层级 / 角色 | 角色文件（复制后注册名 `agent_type`） | 核心职责 | 禁止事项 |
-|:--|:--|:--|:--|
-| L1 量化总指挥 / 跨级别收敛席 | [roles/openlvpa-quant-conductor.md](./roles/openlvpa-quant-conductor.md)（`openlvpa-quant-conductor`） | 拆解多品种/多级别单级别任务并派发；汇总各席回传为唯一走势研判与条件情景（基准/备选/失效）；整合风控结论与执行呈报 | 不在数据未齐或级别冲突时强行凑方向；未获用户确认不推动实盘写单 |
-| 平行单级别量价时空分析席（可多个实例，如 `rb-15m`、`rb-1h`、`IF-15m`） | [roles/openlvpa-quant-analyst.md](./roles/openlvpa-quant-analyst.md)（`openlvpa-quant-analyst`） | 经 OpenAlgo 只读 MCP 拉 K 线/行情/OI/delta/研究指标，只做本级别量价时空分析 | 不给买卖指令；不跨级别代替别的席下结论；缺数据不补零 |
-| 风控与持仓复核席 | [roles/openlvpa-quant-risk.md](./roles/openlvpa-quant-risk.md)（`openlvpa-quant-risk`） | 读资金 `get_funds`、持仓簿 `get_position_book`、保证金试算 `calculate_margin`、Analyzer 模式 `analyzer_status`，核对风险敞口与模拟环境，给出通过/降仓/拦截理由 | 不做行情方向预测；不代替用户拍板 |
-| 执行呈报席 | [roles/openlvpa-quant-execution.md](./roles/openlvpa-quant-execution.md)（`openlvpa-quant-execution`） | 生成标准化订单草稿 JSON（合约、交易所、方向、数量、价格类型、产品类型、止损与风险预算说明）交人工确认；复核 `retry_safe` 纪律 | 未经用户明确确认绝不调用下单写工具；默认 `tools` 只给只读核对工具 |
+下表 5 个角色均已自动释放到用户级 `<user_config_root>/agents/`，4 个 `subagent` 可直接被 `AgentSpawn` 用 `agent_type` 派发。角色唯一来源为种子 `crates/seams/edge/assets/agents/`（见 [角色提示词与配置](./agent-roles-and-prompts.md)），无需手动复制。
 
-**运行位置**：主会话用 `Standard` 或 `Ultimate` 模式，由用户充当总指挥或把 `openlvpa-quant-conductor` 角色提示词贴给主会话（或在用户级 `agents` 目录把 conductor 另存为 `kind: mode` 作顶层模式）。单级别席、风控席、执行席以 `AgentSpawn` 子 Agent 并行运行；跨会话隔离运行时改用 `SessionControl`/`SessionMessage`（见 [model-and-modes.md](./model-and-modes.md) 第 5 节）。
+| 军团层级 / 角色 | `agent_type`（即 frontmatter `id`） | `kind` | 核心职责 | 禁止事项 |
+|:--|:--|:--|:--|:--|
+| 新手引导主 Agent / 总教练 | `openlvpa-quant-coach` | `mode` | 带新手完成券商与数据源登录、`/apikey` 与 MCP 检查、首笔 Analyzer 模拟单、指标与策略解释，并在研究/交易请求中按军团拆解派发 | 不替用户做实盘下单决定 |
+| 跨级别收敛汇总席 | `openlvpa-quant-conductor` | `subagent` | 汇总各单级别报告为唯一走势研判与条件情景（基准/备选/失效），整合风控与呈报结论 | 不在数据未齐或级别冲突时强行凑方向；不给直接买卖信号 |
+| 平行单级别量价时空分析席（可多个实例，如 `rb-15m`、`rb-1h`、`IF-15m`） | `openlvpa-quant-analyst` | `subagent` | 经 OpenAlgo 只读 MCP 拉 K 线/行情/OI/delta/研究指标，只做本级别量价时空分析 | 不给买卖指令；不跨级别代替别的席下结论；缺数据不补零 |
+| 风控与模拟复核席 | `openlvpa-quant-risk` | `subagent` | 读资金 `get_funds`、持仓簿 `get_position_book`、保证金试算 `calculate_margin`、Analyzer 模式 `analyzer_status`，核对风险敞口与只读/模拟环境 | 不做行情方向预测；不代替用户拍板 |
+| 下单呈报与查单席 | `openlvpa-quant-execution` | `subagent` | 生成标准化订单草稿 JSON 交人工确认；核对 `retry_safe` 纪律，超时先查单绝不盲目重发 | 未经用户明确确认绝不调用下单写工具 |
+
+**运行位置**：新手或日常军团协作可直接在原生会话选择 `openlvpa-quant-coach`（`kind: mode`，自动并入动态 `mcp__` 工具并可用派发工具），也可用 `Standard` / `Ultimate` 模式主会话充当总指挥，通过 `AgentSpawn` 并行派出 4 个 `subagent`。跨会话隔离运行时可用 `SessionControl`/`SessionMessage` 传 `agent_type` 新建会话（见 [model-and-modes.md](./model-and-modes.md) 第 5 节）。完整转换契约见 [OpenAlgo 原生转换映射](./openalgo-native-conversion.md)。
 
 ## 3. 端到端操作主线（8 步）
 
@@ -152,7 +155,7 @@
 
 ### 步骤 5：跨级别收敛席汇总唯一走势研判与条件情景
 
-把 15m、1h 报告交给 `openlvpa-quant-conductor`（可 `AgentSpawn` 一个 conductor 子席，或在主会话直接执行收敛提示词模板）：
+把 15m、1h 报告交给内置 `openlvpa-quant-conductor`（用 `AgentSpawn` 以 `agent_type: "openlvpa-quant-conductor"` 派一个收敛子席，或在 `openlvpa-quant-coach` / 主会话直接执行收敛契约）：
 
 ```text
 你是 L1 跨级别收敛席。输入为同一品种 rb2605 的 15m 与 1h 两份单级别量价时空报告（附后）。

@@ -1,6 +1,6 @@
 # 安装与首次启动导览
 
-本指南说明 OpenLVPA `1.0.0` Windows 桌面版的系统要求、下载核验、安装与 NSH 主界面导览。OpenLVPA 是社区/第三方维护的多 Agent 协同量化交易开源软件汉化整合包（基于 OpenBitFun（NSH 2.0.0 内核）与 OpenAlgo 的开源汉化与整合发行包），不是上游官方发行版；桌面宿主与会话能力继承自 OpenBitFun，量化接口与策略能力继承自 OpenAlgo，安装包内已自带托管 Python 运行时与 OpenAlgo 全部依赖，用户不需要预装 Python、Node.js 或 uv。
+本指南说明 OpenLVPA `0.0.1` Windows 桌面版的系统要求、下载核验、安装与 NSH 主界面导览。OpenLVPA 是社区/第三方维护的多 Agent 协同量化交易开源软件汉化整合包（基于 OpenBitFun（NSH 2.0.0 内核）与 OpenAlgo 的开源汉化与整合发行包），不是上游官方发行版；桌面宿主与会话能力继承自 OpenBitFun，量化接口与策略能力继承自 OpenAlgo，安装包内已自带托管 Python 运行时与 OpenAlgo 全部依赖，用户不需要预装 Python、Node.js 或 uv。
 
 ## 1. 系统要求
 
@@ -17,17 +17,17 @@
 
 ## 2. 下载与 SHA256 核验
 
-1. 从 OpenLVPA 整合包发布仓（社区维护）`https://github.com/1688mengdie/openlvpa` 的 Releases 页面，下载 `v1.0.0` 对应的两个文件：
-   - 安装包：`OpenLVPA-Desktop-1.0.0-windows-x64.exe`（Inno Setup 安装程序）
+1. 从 OpenLVPA 整合包发布仓（社区维护）`https://github.com/1688mengdie/openlvpa` 的 Releases 页面，下载 `v0.0.1` 对应的两个文件：
+   - 安装包：`OpenLVPA-Desktop-0.0.1-windows-x64.exe`（Inno Setup 安装程序）
    - 校验清单：`SHA256SUMS`
 2. 将两个文件放在同一个本地目录，在该目录打开 Windows PowerShell，执行：
 
    ```powershell
-   Get-FileHash .\OpenLVPA-Desktop-1.0.0-windows-x64.exe -Algorithm SHA256
+   Get-FileHash .\OpenLVPA-Desktop-0.0.1-windows-x64.exe -Algorithm SHA256
    Get-Content .\SHA256SUMS
    ```
 
-3. 确认 `Get-FileHash` 输出的 `Hash` 与 `SHA256SUMS` 中 `OpenLVPA-Desktop-1.0.0-windows-x64.exe` 对应的 64 位十六进制值完全一致（不区分大小写）。**不一致时绝不要运行安装包**，删除后从官方 Release 重新下载。
+3. 确认 `Get-FileHash` 输出的 `Hash` 与 `SHA256SUMS` 中 `OpenLVPA-Desktop-0.0.1-windows-x64.exe` 对应的 64 位十六进制值完全一致（不区分大小写）。**不一致时绝不要运行安装包**，删除后从官方 Release 重新下载。
 
 完整的格式说明、自动比对命令与英文版步骤见 [下载文件核验（中文）](../releasing/verify-downloads.zh-CN.md)。
 
@@ -37,20 +37,24 @@
 
 在哈希匹配的前提下继续安装：
 
-1. 在 SmartScreen 页面点击「更多信息」，确认显示的当前文件名为 `OpenLVPA-Desktop-1.0.0-windows-x64.exe`。
+1. 在 SmartScreen 页面点击「更多信息」，确认显示的当前文件名为 `OpenLVPA-Desktop-0.0.1-windows-x64.exe`。
 2. 点击「仍要运行」。
 3. 在 Inno Setup 安装向导中按提示选择安装目录。默认安装位置为 `%LOCALAPPDATA%\Programs\OpenLVPA\`（若向导显示自定义目录则以向导为准）。
 4. 安装向导可创建桌面快捷方式，完成后直接启动，或从桌面/开始菜单启动。
+
+**快捷方式图标与名称说明**：本版桌面与开始菜单快捷方式名为 `OpenLVPA`（`OpenLVPA.lnk`），图标取自安装目录 `nsh\icon.ico`；主程序 `openbitfun-desktop.exe` 本身不内嵌 `.ico` 资源，手动指向 exe 创建的快捷方式或指向 exe 的卸载项显示默认图标属上游原生行为。若曾安装/卸载旧目录（如旧测试隔离目录或旧路径）后桌面图标变空白或打开报错，是残留 `.lnk` 指向已删除目录或 `IconLocation` 失效，删除该残留快捷方式后用当前版本开始菜单项重新创建即可；任务栏已固定图标不会被安装器自动刷新，换路径重装后先取消任务栏固定再重新固定。
 
 安装目录内的主可执行文件名为 `openbitfun-desktop.exe`（继承原生二进制标识，不改名）。安装包旁边的 `resources\miniapps\openalgo\` 目录包含托管 `python\python.exe`、OpenAlgo 运行代码与前端资源，首次释放时由宿主拷入用户配置目录。
 
 > 安全提醒：如果 SmartScreen 提示的文件名与预期不符、或者你下载的是他人转发的压缩包/修改版 exe，即使界面允许继续运行也不要安装。
 
-## 4. 版本号说明：OpenLVPA `1.0.0` 与 NSH `2.0.0`
+## 4. 版本号说明：OpenLVPA `0.0.1` 与 NSH `2.0.0`
 
-- **OpenLVPA `1.0.0`** 是 OpenLVPA 汉化整合包的首个正式发行版本（区别于上游 OpenBitFun 的 NSH `2.0.0` 与 OpenAlgo 自身版本），GitHub tag 为 `v1.0.0`，安装包名、发行版本字段（`package.json`、Cargo workspace `version`、`nsh.json` `version`）与文档统一为 `1.0.0`。
-- **NSH `2.0.0`** 是宿主桌面框架（OpenBitFun NSH 原生桌面内核）的基线版本。OpenLVPA `1.0.0` 建立在 NSH `2.0.0` 内核之上，并在其上合成 CodeBuddy/Qoder 适配、派发枚举扩展与 OpenAlgo 内置 MiniApp 定制。
-- 为避免破坏原生引用与共享用户配置目录，窗口标题、内部 crate 名、二进制名（`openbitfun-desktop`）、NSH app id（`com.openbitfun.desktop`）与 `dataNamespace`（`openbitfun`）保持原生继承不变。因此窗口标题或系统应用信息里看到 `OpenBitFun` 属于预期现象，发行版本号以 `1.0.0` 为准。
+- **OpenLVPA `0.0.1`** 是 OpenLVPA 汉化整合包的首个 beta 预发布版本（GitHub Release 以 `--prerelease` 发布，不设为 Latest 正式版）（区别于上游 OpenBitFun 的 NSH `2.0.0` 与 OpenAlgo 自身版本），GitHub tag 为 `v0.0.1`，安装包名、发行版本字段（`package.json`、Cargo workspace `version`、`nsh.json` `version`）与文档统一为 `0.0.1`。
+- **NSH `2.0.0`** 是宿主桌面框架（OpenBitFun NSH 原生桌面内核）的基线版本。OpenLVPA `0.0.1` 建立在 NSH `2.0.0` 内核之上，并在其上合成 CodeBuddy/Qoder 适配、派发枚举扩展与 OpenAlgo 内置 MiniApp 定制。
+- 为避免破坏原生引用与共享用户配置目录，窗口标题、内部 crate 名、二进制名（`openbitfun-desktop`）、NSH app id（`com.openbitfun.desktop`）与 `dataNamespace`（`openbitfun`）保持原生继承不变。因此窗口标题或系统应用信息里看到 `OpenBitFun` 属于预期现象，发行版本号以 `0.0.1` 为准。
+
+**共享 AppId 卸载项与任务栏混组说明**：本安装包继承上游 Inno `AppId`（`com.openbitfun.desktop`），Windows「应用和功能 / 卸载」注册项 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{com.openbitfun.desktop}_is1` 与上游 OpenBitFun 2.x 桌面安装版为同一个。不建议与上游安装版同时混装在同一台机器后交叉卸载：后安装的一方会接管该 AppId 登记的卸载入口与卸载图标指向，卸载时会运行当前登记的卸载器并执行原生远控服务撤销/移除步骤（`openbitfun-rd-service.exe --revoke` / `--remove`）。本版快捷方式 `OpenLVPA.lnk` 与上游 `OpenBitFun.lnk` 文件名不同、互不覆盖，但两者运行时窗口 AppUserModelID 同为 `com.openbitfun.desktop`（快捷方式本身不写 AUMID），若同时运行会在任务栏归入同一组。用户配置目录始终固定共享 `%APPDATA%\openbitfun`（`path_manager.rs` 由 `data_namespace()` 决定，与 `bundleId`/AppId 无关，MiniApp 释放落点也共用此根）。卸载器本身不删用户数据目录，卸载或清理残留时请妥善备份，勿在清理时误删该目录（其中含个人数据库、`.env` 与密钥）。
 
 ## 5. 安装与启动后首次落地位置
 

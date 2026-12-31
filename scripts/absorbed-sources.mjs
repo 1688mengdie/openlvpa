@@ -104,12 +104,21 @@ export function landAdapters() {
     const to = join(productRoot(), ...segmentsOf(crate.at));
     layFresh(from, to, {
       verbatimSymlinks: true,
-      filter: (at) => !hiddenFromWalk(relative(from, at)) && !relative(from, at).replace(/\\/gu, '/').startsWith('assets/openalgo'),
+      filter: (at) => {
+        const rel = relative(from, at).replace(/\\/gu, '/');
+        return !hiddenFromWalk(rel) && !rel.startsWith('assets/openalgo') && !rel.startsWith('assets/builtin_skills');
+      },
     });
     held.push(`${crate.at}:${crate.name}`);
   }
   layFresh(join(REPOSITORY_ROOT, ...SEED_BUILTIN_ASSETS), join(productRoot(), ...BUILTIN_ASSETS_PLACE, 'openalgo'));
   held.push(`${BUILTIN_ASSETS_PLACE.join('/')}/openalgo`);
+  const skillsFrom = join(SEAMS_PLACE, 'edge', 'assets', 'builtin_skills');
+  const skillsTo = join(productRoot(), 'src', 'crates', 'assembly', 'core', 'builtin_skills');
+  mkdirSync(skillsTo, { recursive: true });
+  for (const entry of readdirSync(skillsFrom)) {
+    cpSync(join(skillsFrom, entry), join(skillsTo, entry), { recursive: true });
+  }
   return held;
 }
 
@@ -181,7 +190,7 @@ export function landTreeCards() {
       layFresh(join(from, entry.name), join(to, entry.name), { verbatimSymlinks: true });
     }
   }
-  for (const name of [...PRODUCT_DOCS, 'scripts/absorbed-sources.json', 'scripts/release-notes/1.0.0.md']) {
+  for (const name of [...PRODUCT_DOCS, 'scripts/absorbed-sources.json', 'scripts/release-notes/0.0.1.md']) {
     const from = join(REPOSITORY_ROOT, name);
     const to = join(productRoot(), name);
     if (existsSync(from)) {
@@ -194,7 +203,7 @@ export function landTreeCards() {
   applyReleaseMetadata();
 }
 
-const RELEASE_VERSION = '1.0.0';
+const RELEASE_VERSION = '0.0.1';
 
 const PRODUCT_DOCS = [
   'README.md',
@@ -261,13 +270,30 @@ export function applyReleaseMetadata() {
   };
   syncPathDeps(root);
   const pkgScriptAt = join(root, 'scripts', 'package-desktop-nsh-windows.mjs');
-  const pkgScript = readFileSync(pkgScriptAt, 'utf8').replace(/\r\n/g, '\n');
+  let pkgScript = readFileSync(pkgScriptAt, 'utf8').replace(/\r\n/g, '\n');
   const anchor = '  const installer = buildWindowsInstaller({\n    sourceDir: app,\n    outputDir: outDir,\n    identity,\n';
   if (pkgScript.split(anchor).length !== 2) throw new Error('installer identity anchor not unique');
-  writeFileSync(
-    pkgScriptAt,
-    pkgScript.replace(anchor, anchor.replace('    identity,\n', "    identity: { ...identity, fileStem: 'OpenLVPA' },\n")),
-    'utf8',
-  );
+  pkgScript = pkgScript.replace(anchor, anchor.replace('    identity,\n', "    identity: { ...identity, fileStem: 'OpenLVPA', displayName: 'OpenLVPA' },\n"));
+  const seams = [
+    [
+      'import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";',
+      'import { createHash } from "node:crypto";\nimport { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";',
+    ],
+    ['import { join } from "node:path";', 'import { basename, join } from "node:path";'],
+    [
+      '  requireFiles([installer.outputPath]);\n',
+      '  requireFiles([installer.outputPath]);\n'
+        + '  writeFileSync(\n'
+        + "    join(outDir, 'SHA256SUMS'),\n"
+        + '    `${createHash("sha256").update(readFileSync(installer.outputPath)).digest("hex")}  ${basename(installer.outputPath)}\\n`,\n'
+        + "    'utf8',\n"
+        + '  );\n',
+    ],
+  ];
+  for (const [from, to] of seams) {
+    if (pkgScript.split(from).length !== 2) throw new Error(`installer seam anchor not unique: ${from}`);
+    pkgScript = pkgScript.replace(from, to);
+  }
+  writeFileSync(pkgScriptAt, pkgScript, 'utf8');
 }
 

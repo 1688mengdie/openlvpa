@@ -231,7 +231,7 @@ Write-Output "备份完成：$Dest"
 5. 检查并恢复重释放会清掉的运行位内容：
    - 把备份的 `strategy_configs.json` 与 `app\strategies\scripts\*.py` 复制回 `<MiniApp根>\app\strategies\...`；
    - 把备份的 `.oscript` 复制回 `<MiniApp根>\app\strategies\openscript\`（或在 `/python`、Scripts 界面重新导入）；
-   - 若之前配置了 OpenAlgo MCP，检查 `openalgo-runtime.json` 的 `port` 是否变化：端口若变了，按 [OpenAlgo MCP](../agent/openalgo-mcp.md) 更新 `args[2]` 并在 NSH MCP 设置界面点启动/重连。
+   - 若之前配置了 OpenAlgo MCP，预置 `args` 不含端口或明文 Key，无需手改 `args`；后端端口变化会在 MiniApp 后端自启/重启完成后自动重连对齐，也可按 [OpenAlgo MCP](../agent/openalgo-mcp.md) 手动在 NSH MCP 设置重连 `openalgo`。
 
 ### 6.2 回滚边界与风险
 

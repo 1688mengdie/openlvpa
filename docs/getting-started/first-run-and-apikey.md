@@ -57,11 +57,11 @@
 API Key 的两个主要用途：
 
 - **REST `/api/v1/*` 调用**：多数公开接口在 JSON 请求体中携带 `"apikey": "<64位密钥>"` 字段（不是统一靠 `Authorization` 头）。在 MiniApp 页面内调用时，`worker.js` 会自动补会话 `api_key`。
-- **MCP stdio 连接参数**：`mcpserver.py` 从命令行位置参数读取密钥——`sys.argv[1]` 即 `args` 中脚本路径后的第 1 个参数（也就是整个 `args` 数组的第 2 项，索引 `args[1]`）；第 2 个参数 `sys.argv[2]`（`args[2]`）必须是完整 `http://127.0.0.1:<port>`。完整 MCP 模板与排错见 [OpenAlgo MCP 配置](../agent/openalgo-mcp.md)。
+- **MCP stdio 连接参数**：上游 `mcpserver.py` 从命令行位置参数读取 `sys.argv[1]`（API Key）与 `sys.argv[2]`（`http://127.0.0.1:<port>`），这两项由宿主 `prepare_openalgo_mcp` 在启动时自动注入，预置配置的 `args` 里只写脚本路径。完整 MCP 模板与排错见 [OpenAlgo MCP 配置](../agent/openalgo-mcp.md)。
 
 ### 安全与覆盖规则
 
-- **重新生成即作废旧 Key**：每个用户只有一条当前有效记录，重新生成后旧 Key 立即无法通过鉴权。轮换 Key 后必须同步更新 MCP 配置里的 `args[1]` 并在 MCP 设置页重连。
+- **重新生成即作废旧 Key**：每个用户只有一条当前有效记录，重新生成后旧 Key 立即无法通过鉴权。预置 MCP 不写明文 Key，`prepare_openalgo_mcp` 在启动时自动解密读取；轮换 Key 后在 MCP 设置重连 `openalgo`（或下次 MiniApp 后端自启完成自动重连）即生效，无需手改 `args`。
 - **订单模式（Order Mode）**：API Key 页面还可设置 `auto` 或 `semi_auto`：
   - `auto`：符合条件的请求立即进入当前生效的模拟（Analyzer）或实盘链路执行。
   - `semi_auto`：符合条件的实盘下单请求进入 **Action Center（操作中心）** 等待人工审批后才发单；`semi_auto` 下 API 也不能切换 Analyzer 开关，必须在已登录 UI 顶部手动切换。

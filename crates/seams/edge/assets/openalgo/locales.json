@@ -71988,5 +71988,130 @@
     "en-US": "Disclaimer and licenses",
     "zh-CN": "免责声明与许可",
     "zh-TW": "免責聲明與許可"
+  },
+  ", also the {0} your filters hide": {
+    "en-US": ", also the {0} your filters hide",
+    "zh-CN": "，以及筛选条件隐藏的 {0}",
+    "zh-TW": "，以及篩選條件隱藏的 {0}"
+  },
+  ". This action cannot be undone.": {
+    "en-US": ". This action cannot be undone.",
+    "zh-CN": "。此操作无法撤销。",
+    "zh-TW": "。此操作無法復原。"
+  },
+  "{0} is selected but no {1} key is stored, so link searches run on {2}.": {
+    "en-US": "{0} is selected but no {1} key is stored, so link searches run on {2}.",
+    "zh-CN": "已选择 {0}，但未保存 {1} 密钥，因此链接搜索将使用 {2}。",
+    "zh-TW": "已選擇 {0}，但未儲存 {1} 金鑰，因此連結搜尋將使用 {2}。"
+  },
+  "A written answer with its sources needs an Exa or Perplexity key.": {
+    "en-US": "A written answer with its sources needs an Exa or Perplexity key.",
+    "zh-CN": "带引用来源的文字回答需要 Exa 或 Perplexity 密钥。",
+    "zh-TW": "附引用來源的文字回答需要 Exa 或 Perplexity 金鑰。"
+  },
+  "DuckDuckGo": {
+    "en-US": "DuckDuckGo",
+    "zh-CN": "DuckDuckGo",
+    "zh-TW": "DuckDuckGo"
+  },
+  "DuckDuckGo works with nothing set up. A key for Exa, Firecrawl, Tavily or TinyFish replaces it. Exa, Firecrawl and TinyFish can also read a whole page, and Exa and Perplexity answer questions with their sources.": {
+    "en-US": "DuckDuckGo works with nothing set up. A key for Exa, Firecrawl, Tavily or TinyFish replaces it. Exa, Firecrawl and TinyFish can also read a whole page, and Exa and Perplexity answer questions with their sources.",
+    "zh-CN": "DuckDuckGo 无需任何设置即可使用。Exa、Firecrawl、Tavily 或 TinyFish 的密钥可替代它。Exa、Firecrawl 和 TinyFish 还能读取整个网页，Exa 和 Perplexity 则提供附引用来源的回答。",
+    "zh-TW": "DuckDuckGo 無需任何設定即可使用。Exa、Firecrawl、Tavily 或 TinyFish 的金鑰可取代它。Exa、Firecrawl 和 TinyFish 還能讀取整個網頁，Exa 和 Perplexity 則提供附引用來源的回答。"
+  },
+  "Filter orders by status or strategy": {
+    "en-US": "Filter orders by status or strategy",
+    "zh-CN": "按状态或策略筛选订单",
+    "zh-TW": "按狀態或策略篩選訂單"
+  },
+  "Filter trades by action, exchange, or strategy": {
+    "en-US": "Filter trades by action, exchange, or strategy",
+    "zh-CN": "按买卖方向、交易所或策略筛选成交",
+    "zh-TW": "按買賣方向、交易所或策略篩選成交"
+  },
+  "Filter trades by action, exchange, product, or strategy": {
+    "en-US": "Filter trades by action, exchange, product, or strategy",
+    "zh-CN": "按买卖方向、交易所、产品或策略筛选成交",
+    "zh-TW": "按買賣方向、交易所、產品或策略篩選成交"
+  },
+  "Link searches run on {0}, because its key is stored. DuckDuckGo answers when no key does.": {
+    "en-US": "Link searches run on {0}, because its key is stored. DuckDuckGo answers when no key does.",
+    "zh-CN": "链接搜索使用 {0}，因为其密钥已保存。未保存任何密钥时使用 DuckDuckGo。",
+    "zh-TW": "連結搜尋使用 {0}，因為其金鑰已儲存。未儲存任何金鑰時使用 DuckDuckGo。"
+  },
+  "Link searches run on DuckDuckGo, which needs no key.": {
+    "en-US": "Link searches run on DuckDuckGo, which needs no key.",
+    "zh-CN": "链接搜索使用 DuckDuckGo，无需密钥。",
+    "zh-TW": "連結搜尋使用 DuckDuckGo，無需金鑰。"
+  },
+  "Manual is an order OpenAlgo has no record of sending: from the broker's own app, from a GTT the broker triggered or, at a few brokers, from Close All in Live.": {
+    "en-US": "Manual is an order OpenAlgo has no record of sending: from the broker's own app, from a GTT the broker triggered or, at a few brokers, from Close All in Live.",
+    "zh-CN": "手动订单指 OpenAlgo 无发送记录的单子：来自券商自有 App、券商触发的 GTT，或在部分券商处来自 Live 中的全部平仓。",
+    "zh-TW": "手動訂單指 OpenAlgo 無發送記錄的單子：來自券商自有 App、券商觸發的 GTT，或在部分券商處來自 Live 中的全部平倉。"
+  },
+  "Nothing to choose from yet.": {
+    "en-US": "Nothing to choose from yet.",
+    "zh-CN": "暂无可选项。",
+    "zh-TW": "暫無可選項。"
+  },
+  "open orders": {
+    "en-US": "open orders",
+    "zh-CN": "未成交订单",
+    "zh-TW": "未成交訂單"
+  },
+  "Opens a page for the web_fetch tool. If it fails, the others with a key are tried. Reverts to": {
+    "en-US": "Opens a page for the web_fetch tool. If it fails, the others with a key are tried. Reverts to",
+    "zh-CN": "为 web_fetch 工具打开网页。若失败，会依次尝试其他已配置密钥的服务。恢复为",
+    "zh-TW": "為 web_fetch 工具開啟網頁。若失敗，會依次嘗試其他已配置金鑰的服務。恢復為"
+  },
+  "Pages are read from this server. A page that needs a browser to show its text reads better with an Exa, Firecrawl or TinyFish key, which is then tried first.": {
+    "en-US": "Pages are read from this server. A page that needs a browser to show its text reads better with an Exa, Firecrawl or TinyFish key, which is then tried first.",
+    "zh-CN": "网页由此服务器读取。需要浏览器才能显示文本的网页，配置 Exa、Firecrawl 或 TinyFish 密钥后读取效果更好，此时会优先尝试它们。",
+    "zh-TW": "網頁由此伺服器讀取。需要瀏覽器才能顯示文字的網頁，配置 Exa、Firecrawl 或 TinyFish 金鑰後讀取效果更好，此時會優先嘗試它們。"
+  },
+  "Questions are answered with their sources by {0}.": {
+    "en-US": "Questions are answered with their sources by {0}.",
+    "zh-CN": "问题由 {0} 回答并附引用来源。",
+    "zh-TW": "問題由 {0} 回答並附引用來源。"
+  },
+  "Reading the strategies behind these {0}.": {
+    "en-US": "Reading the strategies behind these {0}.",
+    "zh-CN": "正在读取这些{0}对应的策略。",
+    "zh-TW": "正在讀取這些{0}對應的策略。"
+  },
+  "The agent cannot open pages: there is no Exa, Firecrawl or TinyFish key and reading from this server is off. Until one is set it can search but only read the short extracts.": {
+    "en-US": "The agent cannot open pages: there is no Exa, Firecrawl or TinyFish key and reading from this server is off. Until one is set it can search but only read the short extracts.",
+    "zh-CN": "Agent 无法打开网页：未配置 Exa、Firecrawl 或 TinyFish 密钥，且从本服务器读取已关闭。在设置其中一项之前，Agent 只能搜索并读取简短摘要。",
+    "zh-TW": "Agent 無法開啟網頁：未配置 Exa、Firecrawl 或 TinyFish 金鑰，且從本伺服器讀取已關閉。在設定其中一項之前，Agent 只能搜尋並讀取簡短摘要。"
+  },
+  "The model Perplexity answers with. Leave it empty to restore {0}.": {
+    "en-US": "The model Perplexity answers with. Leave it empty to restore {0}.",
+    "zh-CN": "Perplexity 用于回答的模型。留空则恢复为 {0}。",
+    "zh-TW": "Perplexity 用於回答的模型。留空則恢復為 {0}。"
+  },
+  "The strategies behind these {0} could not be read. Press Refresh to try again.": {
+    "en-US": "The strategies behind these {0} could not be read. Press Refresh to try again.",
+    "zh-CN": "无法读取这些{0}对应的策略。请点击刷新重试。",
+    "zh-TW": "無法讀取這些{0}對應的策略。請按「重新整理」重試。"
+  },
+  "Until then {0} of every strategy may be shown, not only of those you chose.": {
+    "en-US": "Until then {0} of every strategy may be shown, not only of those you chose.",
+    "zh-CN": "在此之前，可能会显示所有策略的{0}，而不只是您选择的策略。",
+    "zh-TW": "在此之前，可能會顯示所有策略的{0}，而不只是您選擇的策略。"
+  },
+  "When no Exa, Firecrawl or TinyFish key reads a page, the agent reads it from this machine: only a page you wrote or a search returned, and never a private or local address. The site sees this machine's address, as it would for your browser.": {
+    "en-US": "When no Exa, Firecrawl or TinyFish key reads a page, the agent reads it from this machine: only a page you wrote or a search returned, and never a private or local address. The site sees this machine's address, as it would for your browser.",
+    "zh-CN": "当没有 Exa、Firecrawl 或 TinyFish 密钥读取网页时，Agent 会从本机读取：仅限您编写的或搜索返回的网页，绝不访问私有或本地地址。网站看到的将是本机的地址，就像您用浏览器访问一样。",
+    "zh-TW": "當沒有 Exa、Firecrawl 或 TinyFish 金鑰讀取網頁時，Agent 會從本機讀取：僅限您編寫的或搜尋返回的網頁，絕不存取私有或本地地址。網站看到的將是本機的地址，就像您用瀏覽器造訪一樣。"
+  },
+  "Without it: {0}": {
+    "en-US": "Without it: {0}",
+    "zh-CN": "未配置时：{0}",
+    "zh-TW": "未配置時：{0}"
+  },
+  "Your broker lists its trades under the exchange's order number, so OpenAlgo cannot tell which strategy a trade is from. The Order Book shows it.": {
+    "en-US": "Your broker lists its trades under the exchange's order number, so OpenAlgo cannot tell which strategy a trade is from. The Order Book shows it.",
+    "zh-CN": "券商按交易所订单号列出成交，因此 OpenAlgo 无法判断一笔成交来自哪个策略。订单簿中会显示它。",
+    "zh-TW": "券商按交易所訂單號列出成交，因此 OpenAlgo 無法判斷一筆成交來自哪個策略。訂單簿中會顯示它。"
   }
 }

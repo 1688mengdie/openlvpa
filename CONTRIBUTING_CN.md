@@ -2,7 +2,7 @@
 
 [English](./CONTRIBUTING.md)
 
-感谢你关注 OpenLVPA！OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），把 OpenBitFun（NSH 2.0 多 Agent 运行时、跨设备远控与原生多语）与 OpenAlgo（量化交易、券商接口、行情数据底座与 MiniApp 运行时）两套上游开源软件做汉化、原生机制整合与量化链路整合。它是非官方社区整合发行包、不取代上游；`1.0.0` 是整合包发行版号（底座 OpenBitFun NSH 2.0.0 内核 + OpenAlgo），上游原生能力归上游作者。本指南说明在不破坏种子/吸收树/成品边界的前提下如何提交代码、文档与复核。
+感谢你关注 OpenLVPA！OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），把 OpenBitFun（NSH 2.0 多 Agent 运行时、跨设备远控与原生多语）与 OpenAlgo（量化交易、券商接口、行情数据底座与 MiniApp 运行时）两套上游开源软件做汉化、原生机制整合与量化链路整合。它是非官方社区整合发行包、不取代上游；`0.0.1`（beta 预发布）是整合包发行版号（底座 OpenBitFun NSH 2.0.0 内核 + OpenAlgo），上游原生能力归上游作者。本指南说明在不破坏种子/吸收树/成品边界的前提下如何提交代码、文档与复核。
 
 ## 行为准则
 
@@ -30,7 +30,7 @@
 
 - **Windows 10/11 x64**（主发行目标平台，运行期需 WebView2）。
 - **Git** 与 **PowerShell 5.1+**，能访问 GitHub、npm、crates.io 与 Python 包源（种子展开直接从 GitHub 声明分支浅克隆最新 commit，不读本地固定 `E:/lvpa-baselines`）。
-- 可选预装：Rust stable（经 `rustup`）、Node `22.24.0`、`uv`、pnpm（版本对齐 `.lvpa/package.json` 的 `packageManager`）与 Inno Setup 6。缺省时 `scripts/target-dir.mjs` 与 `scripts/run-chain.mjs` 会自动铺设 Rust 工具链、`uv`、Node 与声明版本 pnpm，并在 `desktop:build` 时通过 `winget` 静默安装 Inno Setup 6。
+- 可选预装：MSVC C++ 生成工具（VS 2022 Build Tools VCTools 工作负载）、Rust stable（经 `rustup`）、Node `22.24.0`、`uv`、pnpm（版本对齐 `.lvpa/package.json` 的 `packageManager`）与 Inno Setup 6。缺省时 `scripts/target-dir.mjs` 与 `scripts/run-chain.mjs` 会自动铺设或安装 MSVC 生成工具（`winget` 安装并经 `vswhere` 定位、`vcvars64.bat` 注入当前进程环境）、Rust 工具链、`uv`、Node 与声明版本 pnpm，并在 `desktop:build` 时通过 `winget` 静默安装 Inno Setup 6。
 
 ### 种子根命令
 
@@ -66,7 +66,7 @@ pnpm run desktop:dev
 - `docs/<短名>`：纯文档变更
 - `chore/<短名>`：维护性杂务
 
-**禁止**：强推 `main`、复用已合并分支做无关任务、未经 L0 明令推送 tag（如 `v1.0.0`）或创建/公开发布 GitHub Release。
+**禁止**：强推 `main`、复用已合并分支做无关任务、未经 L0 明令推送 tag（如 `v0.0.1`）或创建/公开发布 GitHub Release。
 
 ### Commit 规范
 

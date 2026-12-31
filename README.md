@@ -4,13 +4,13 @@
 
 <h1>OpenLVPA</h1>
 <p><b>多 Agent 协同量化交易开源软件汉化整合包（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包）</b></p>
-<p>以 OpenBitFun（NSH 2.0.0 原生框架基线）与 OpenAlgo 两套开源上游为主体做汉化、原生机制整合与量化链路整合，OpenAlgo 作为同等地位的原生内置 MiniApp 嵌入。<br/>当前首版发行版本：<b>OpenLVPA 1.0.0</b>（对应 GitHub tag <code>v1.0.0</code>）。</p>
+<p>以 OpenBitFun（NSH 2.0.0 原生框架基线）与 OpenAlgo 两套开源上游为主体做汉化、原生机制整合与量化链路整合，OpenAlgo 作为同等地位的原生内置 MiniApp 嵌入。<br/>当前首版发行版本（beta 预发布）：<b>OpenLVPA 0.0.1</b>（对应 GitHub tag <code>v0.0.1</code>）。</p>
 
 </div>
 
 > **非官方汉化整合包归属与风险声明**：OpenLVPA 是社区/第三方开源软件汉化整合包，**非 OpenBitFun 或 OpenAlgo 上游官方发行版**，与上游作者无隶属、赞助或背书关系；`OpenBitFun`、`OpenAlgo`、券商与交易所名称及商标仅用于标识上游来源与兼容对象，权利归各自权利人所有。期货、期权、加密衍生品与杠杆交易风险极高，可能损失全部本金，AI 输出与回测结果不构成投资建议——详见 [免责声明](DISCLAIMER.md)。
 
-> **版本说明**：OpenLVPA `1.0.0` 是本整合包的发行版号，建立在宿主 **NSH `2.0.0` 原生框架基线**之上，不代表替代上游或自研超越上游。安装包版本、产品版本字段统一为 OpenLVPA 发行版本 `1.0.0`；安装包名为 `OpenLVPA-Desktop-1.0.0-windows-x64.exe`（整合发行物命名与外观），窗口标题与部分内部组件保留 OpenBitFun 原生标识。
+> **版本说明**：OpenLVPA `0.0.1` 是本整合包的首版 beta 预发布发行版号（GitHub Release 以 `--prerelease` 发布，不设为 Latest 正式版），建立在宿主 **NSH `2.0.0` 原生框架基线**之上，不代表替代上游或自研超越上游。安装包版本、产品版本字段统一为 OpenLVPA 发行版本 `0.0.1`；安装包名为 `OpenLVPA-Desktop-0.0.1-windows-x64.exe`（整合发行物命名与外观），窗口标题与部分内部组件保留 OpenBitFun 原生标识。
 
 ## 目录
 
@@ -52,9 +52,9 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于
 
 详细步骤见 [INSTALL.md](INSTALL.md) 与下方新手入门文档。
 
-1. **下载与核验**：从 [GitHub Releases](https://github.com/1688mengdie/openlvpa/releases) 下载 `OpenLVPA-Desktop-1.0.0-windows-x64.exe` 与随包 `SHA256SUMS`（或同名 `.sha256`）。在 PowerShell 执行：
+1. **下载与核验**：从 [GitHub Releases](https://github.com/1688mengdie/openlvpa/releases) 下载 `OpenLVPA-Desktop-0.0.1-windows-x64.exe` 与随包 `SHA256SUMS`（或同名 `.sha256`）。在 PowerShell 执行：
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\OpenLVPA-Desktop-1.0.0-windows-x64.exe
+   Get-FileHash -Algorithm SHA256 .\OpenLVPA-Desktop-0.0.1-windows-x64.exe
    Get-Content .\SHA256SUMS
    ```
    两者哈希一致后再安装。首版本地/默认发行构建**未做 Authenticode 代码签名**，若 Windows SmartScreen 提示「未知发布者」，确认哈希无误后点「更多信息 → 仍要运行」。
@@ -89,8 +89,9 @@ pnpm run desktop:dev
 
 - **冷启动六步时序**：① 种子展开（克隆声明分支到 `.work/`、重建 `.lvpa/` 并铺入骨架与接缝资产）→ ② `openalgo` 依赖安装 → ③ 构建 `openalgo` 原生运行时成品（含前端产物、托管 Python 与 OpenAlgo payload）→ ④ 合成 `openbitfun`（适配器 wrapper、路径/数据/派发等 `seams.json` 补丁与 MiniApp 内联 bundle）→ ⑤ `openbitfun` 依赖安装与前端构建（`.lvpa` 内 `pnpm install --frozen-lockfile` 与 `pnpm run desktop-nsh:web`）→ ⑥ 构建 `openbitfun`。
 - **分叉归属**：第 ①～⑤ 步归前置展开命令 `pnpm run expand`（内部经 `node scripts/run-chain.mjs expand` 调 `compose()`）；第 ⑥ 步归构建/开发模式命令 `pnpm run desktop:build` 与 `pnpm run desktop:dev`。构建/开发分叉要求先跑过 `pnpm run expand`（脚本本身在 `.lvpa` 目录内执行上游 `pnpm run desktop:build` / `desktop:dev`，不自动重做前五步）。
+- **开发模式退出**：Windows/Linux 关窗默认按 `app.close_button_behavior`（默认 `minimize_to_tray`）最小化到托盘；正常退出走系统托盘右键退出或应用菜单退出（或设 `app.close_button_behavior` 为 `quit`），子进程树由原生链回收。在 `desktop:dev` 终端按 Ctrl+C 属强制中断，runner 以退出码 `1`（`status ?? (signal ? 1 : 0)`）结束，非构建失败且无孤儿进程/黑窗残留。
 - **工具链自举**：`scripts/run-chain.mjs` 与 `target-dir.mjs` 自动准备 Rust stable/rustup、cargo、`uv`、Node `22.24.0`（落 `~/.openlvpa/node`）及 `.lvpa/package.json` 声明版本的 `pnpm`；`desktop:build` 缺 Inno Setup 6 时自动通过 `winget` 静默安装。构建与运行全程隐藏子进程窗口。
-- **产物位置**：Windows 安装包输出在 `.lvpa/target/desktop-nsh/` 下（文件名 `OpenLVPA-Desktop-1.0.0-windows-x64.exe`，具体子目录以 `.lvpa/scripts/package-desktop-nsh-windows.mjs` 的 `outDir` 为准）。不要把 `.lvpa/` 当作修改源头——任何持久改动必须改种子并重新展开合成。
+- **产物位置**：Windows 安装包输出在 `.lvpa/target/desktop-nsh/` 下（文件名 `OpenLVPA-Desktop-0.0.1-windows-x64.exe`，具体子目录以 `.lvpa/scripts/package-desktop-nsh-windows.mjs` 的 `outDir` 为准）。不要把 `.lvpa/` 当作修改源头——任何持久改动必须改种子并重新展开合成。
 
 ## 文档导航
 
@@ -103,7 +104,7 @@ pnpm run desktop:dev
 | 策略与指标 | [Python 策略托管](docs/strategy/python-strategies.md) · [OpenScript 研究/回测/部署](docs/strategy/openscript.md) · [自定义指标机制](docs/strategy/custom-indicators.md) · [四象与乾坤量价背离](docs/strategy/sixiang-qiankun.md) |
 | 远控、多语与运维 | [远控与多端打开](docs/remote-i18n-ops/remote-access.md) · [原生多语与扩词](docs/remote-i18n-ops/i18n.md) · [目录契约、备份与重释放](docs/remote-i18n-ops/directories-and-backup.md) · [故障排查 FAQ](docs/remote-i18n-ops/troubleshooting-and-faq.md) |
 | 下载核验与发行 | [下载核验（中文）](docs/releasing/verify-downloads.zh-CN.md) · [Verify downloads (EN)](docs/releasing/verify-downloads.md) · [首版发行流程与发布前检查](docs/releasing/releasing.md) |
-| 治理与合规 | [INSTALL](INSTALL.md) · [CONTRIBUTING](CONTRIBUTING.md) / [中文](CONTRIBUTING_CN.md) · [CODE_OF_CONDUCT](CODE_OF_CONDUCT.md) · [SECURITY](SECURITY.md) / [中文](SECURITY_CN.md) · [CHANGELOG](CHANGELOG.md) · [DISCLAIMER](DISCLAIMER.md) · [发行说明源文件](scripts/release-notes/1.0.0.md) |
+| 治理与合规 | [INSTALL](INSTALL.md) · [CONTRIBUTING](CONTRIBUTING.md) / [中文](CONTRIBUTING_CN.md) · [CODE_OF_CONDUCT](CODE_OF_CONDUCT.md) · [SECURITY](SECURITY.md) / [中文](SECURITY_CN.md) · [CHANGELOG](CHANGELOG.md) · [DISCLAIMER](DISCLAIMER.md) · [发行说明源文件](scripts/release-notes/0.0.1.md) |
 
 ## 安全与免责声明
 
@@ -116,7 +117,7 @@ pnpm run desktop:dev
 
 - **非官方整合声明**：OpenLVPA 是社区/第三方开源软件汉化整合包，非 OpenBitFun 或 OpenAlgo 上游官方发行版，与上游作者无隶属、赞助或背书关系；`OpenBitFun`、`OpenAlgo`、券商与交易所名称及商标仅用于标识上游来源与兼容对象，其权利归各自权利人所有（见 [DISCLAIMER.md](DISCLAIMER.md)）。
 
-- **许可证分层说明**：本仓库与成品根目录的 `LICENSE`（顶部附许可分层说明、正文为标准 MIT 全文）、`LICENSE-MIT`、`LICENSE-AGPL-3.0` 与 `NOTICE` 一一对应：OpenLVPA 整合补丁与原创代码（不含 OpenAlgo 衍生部分）以及 OpenBitFun 上游及其衍生主体均采用 **MIT**（OpenBitFun 版权 `Copyright (c) 2026 CWing`，上游 <https://github.com/GCWing/BitFun>）；OpenAlgo 上游代码及针对 OpenAlgo 的衍生整合（OpenAlgo 侧 MiniApp 适配、中文简繁词表、OpenAlgo 侧定制券商/数据插件与 `scripts/openalgo-*` 合成脚本）采用 **AGPL-3.0-only**（无 Section 7 附加条款，见 [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0) 与 [NOTICE](NOTICE)）。LNFU 仅作机制参考、未直接搬运源码。
+- **许可证分层说明**：根 `LICENSE` 为 GitHub 可识别的标准 MIT 正文（版权行保留 `LICENSE-MIT` 原文），OpenLVPA 整合代码、OpenBitFun（MIT）与 OpenAlgo（AGPL-3.0-only）的许可分层与第三方归属见 `NOTICE`、`LICENSE-MIT` 与 `LICENSE-AGPL-3.0`，对应关系如下：OpenLVPA 整合补丁与原创代码（不含 OpenAlgo 衍生部分）以及 OpenBitFun 上游及其衍生主体均采用 **MIT**（OpenBitFun 版权 `Copyright (c) 2026 CWing`，上游 <https://github.com/GCWing/BitFun>）；OpenAlgo 上游代码及针对 OpenAlgo 的衍生整合（OpenAlgo 侧 MiniApp 适配、中文简繁词表、OpenAlgo 侧定制券商/数据插件与 `scripts/openalgo-*` 合成脚本）采用 **AGPL-3.0-only**（无 Section 7 附加条款，见 [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0) 与 [NOTICE](NOTICE)）。LNFU 仅作机制参考、未直接搬运源码。
 - **完整源码仓库**：
   - OpenLVPA 定制合成代码、文档与发行源码：<https://github.com/1688mengdie/openlvpa>（OpenAlgo MiniApp 界面右下角常驻「完整源码 (AGPL-3.0)」链接即指向此仓，经 `system.openExternal` 打开）
   - OpenAlgo 上游源码：<https://github.com/marketcalls/openalgo>

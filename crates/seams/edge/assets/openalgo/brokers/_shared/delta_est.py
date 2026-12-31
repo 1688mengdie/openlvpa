@@ -146,7 +146,11 @@ def record_quote(symbol, exchange, quote, root=None):
         with _STATE_LOCK:
             prev_vol = _LAST_VOL.get(key)
             prev_price = _LAST_PRICE.get(key)
-            dv = 0.0 if prev_vol is None else vol - prev_vol
+            _LAST_VOL[key] = vol
+            _LAST_PRICE[key] = ltp
+            if prev_vol is None:
+                return False
+            dv = vol - prev_vol
             if dv <= 0:
                 return False
             cur = conn.execute(
@@ -155,8 +159,6 @@ def record_quote(symbol, exchange, quote, root=None):
             )
             if cur.rowcount == 0:
                 return False
-            _LAST_VOL[key] = vol
-            _LAST_PRICE[key] = ltp
             buy, sell = classify(dv, ltp, prev_price, bid, ask)
             with conn:
                 conn.execute(

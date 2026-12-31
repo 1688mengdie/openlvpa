@@ -1,0 +1,218 @@
+[
+  {
+    "file": "what-is-openalgo.md",
+    "title_zh": "OpenAlgo 是什么：平台定位与能力地图",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/01-what-is-openalgo/README.md",
+    "source_path": "docs/userguide/01-what-is-openalgo/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "overview"
+  },
+  {
+    "file": "key-concepts.md",
+    "title_zh": "新手核心概念速通：Key、会话、模式与接口契约",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/03-key-concepts/README.md",
+    "source_path": "docs/userguide/03-key-concepts/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "concepts"
+  },
+  {
+    "file": "installation.md",
+    "title_zh": "安装、更新与运行目录：上游方式与 OpenLVPA MiniApp 形态对照",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/04-installation/README.md",
+    "source_path": "docs/userguide/04-installation/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "installation"
+  },
+  {
+    "file": "first-time-setup.md",
+    "title_zh": "首次启动：建管理员账户、登录与首次安全设置",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/05-first-time-setup/README.md",
+    "source_path": "docs/userguide/05-first-time-setup/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "setup"
+  },
+  {
+    "file": "broker-connection.md",
+    "title_zh": "通用券商连接机制：密钥来源、登录会话与切换规则",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/06-broker-connection/README.md",
+    "source_path": "docs/userguide/06-broker-connection/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "broker"
+  },
+  {
+    "file": "cn-brokers-and-crypto.md",
+    "title_zh": "OpenLVPA 国内与加密数据源实操指南",
+    "source_url": "https://github.com/1688mengdie/openlvpa",
+    "source_path": "crates/seams/edge/assets/openalgo/brokers/",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "broker-cn-crypto"
+  },
+  {
+    "file": "dashboard-and-apikey.md",
+    "title_zh": "仪表盘总览与 API Key 管理",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/07-dashboard-overview/README.md",
+    "source_path": "docs/userguide/07-dashboard-overview/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "apikey"
+  },
+  {
+    "file": "symbol-format.md",
+    "title_zh": "合约代码（Symbol）与交易所（Exchange）格式",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/symbol-format/README.md",
+    "source_path": "docs/userguide/symbol-format/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "symbol-format"
+  },
+  {
+    "file": "placing-first-order.md",
+    "title_zh": "下第一笔订单：从安全模拟到接口调用与订单常量",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/10-placing-first-order/README.md",
+    "source_path": "docs/userguide/10-placing-first-order/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "orders"
+  },
+  {
+    "file": "order-types.md",
+    "title_zh": "订单类型详解：市价、限价、SL、SL-M、产品与 GTT 触发单",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/11-order-types/README.md",
+    "source_path": "docs/userguide/11-order-types/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "orders"
+  },
+  {
+    "file": "smart-basket-split-orders.md",
+    "title_zh": "智能单、篮子单与拆单：批量下单语义与部分失败风控",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/api/order-management/placesmartorder.md",
+    "source_path": "docs/userguide/12-smart-orders/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "smart-orders"
+  },
+  {
+    "file": "positions-and-holdings.md",
+    "title_zh": "持仓、资金、策略归属标签与平仓安全",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/14-positions-holdings/README.md",
+    "source_path": "docs/userguide/14-positions-holdings/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "positions"
+  },
+  {
+    "file": "market-data-and-history.md",
+    "title_zh": "行情与历史数据：history 接口、K 线周期与 OI/delta 口径",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/api/market-data/history.md",
+    "source_path": "docs/api/market-data/history.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "market-data"
+  },
+  {
+    "file": "option-chain-basics.md",
+    "title_zh": "期权链基础：optionchain 参数、Greeks 与字段解读",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/api/options-services/optionchain.md",
+    "source_path": "docs/api/options-services/optionchain.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "options"
+  },
+  {
+    "file": "analyzer-mode.md",
+    "title_zh": "Analyzer 模拟模式：安全练单、参数边界与手续费核算",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/15-analyzer-mode/README.md",
+    "source_path": "docs/userguide/15-analyzer-mode/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "analyzer"
+  },
+  {
+    "file": "action-center-and-security.md",
+    "title_zh": "Action Center 审批模式与安全设置面板",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/27-security-settings/README.md",
+    "source_path": "docs/userguide/27-security-settings/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "security"
+  },
+  {
+    "file": "custom-indicators.md",
+    "title_zh": "原生自定义指标机制与四象乾坤使用边界",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/custom-indicators.md",
+    "source_path": "docs/custom-indicators.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "indicators"
+  },
+  {
+    "file": "charting-terminal.md",
+    "title_zh": "图表终端使用指南：布局、OI、模板与回放边界",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/32-charting-terminal/README.md",
+    "source_path": "docs/userguide/32-charting-terminal/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "charting"
+  },
+  {
+    "file": "openscript-guide.md",
+    "title_zh": "OpenScript 完整指南：Study、Strategy、回测与部署边界",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/openscript.md",
+    "source_path": "docs/openscript.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "openscript"
+  },
+  {
+    "file": "openvarsity-openscript-syllabus.md",
+    "title_zh": "OpenScript 官方 46 章学习路径导读",
+    "source_url": "https://www.openalgo.in/learn/openscript",
+    "source_path": "",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "openscript-course"
+  },
+  {
+    "file": "python-strategies.md",
+    "title_zh": "Python 策略托管指南：目录契约、调度与生命周期",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/20-python-strategies/README.md",
+    "source_path": "docs/userguide/20-python-strategies/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "python-strategy"
+  },
+  {
+    "file": "troubleshooting-faq.md",
+    "title_zh": "故障排查与常见问题：登录、下单、行情与恢复",
+    "source_url": "https://github.com/marketcalls/openalgo/blob/main/docs/userguide/29-troubleshooting/README.md",
+    "source_path": "docs/userguide/29-troubleshooting/README.md",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "troubleshooting"
+  },
+  {
+    "file": "user-responsibilities.md",
+    "title_zh": "使用者责任与平台边界（官方 Responsibilities 导读）",
+    "source_url": "https://docs.openalgo.in/responsibilities.md",
+    "source_path": "",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "compliance"
+  },
+  {
+    "file": "openvarsity-intro.md",
+    "title_zh": "Open Varsity 新手投资与风控入门导读",
+    "source_url": "https://www.openalgo.in/learn",
+    "source_path": "",
+    "license": "AGPL-3.0-only",
+    "retrieved_at": "2026-12-31",
+    "topic": "trading-basics-risk"
+  }
+]

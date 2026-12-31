@@ -4,13 +4,13 @@
 
 <h1>OpenLVPA</h1>
 <p><b>An open-source Chinese localization and integration distribution package for multi-agent collaborative quantitative trading, integrating and localizing OpenBitFun and OpenAlgo</b></p>
-<p>Built on two upstream open-source projects — OpenBitFun (NSH 2.0.0 native framework baseline) and OpenAlgo — with OpenAlgo embedded as a first-class native MiniApp.<br/>Initial distribution release: <b>OpenLVPA 1.0.0</b> (GitHub tag <code>v1.0.0</code>).</p>
+<p>Built on two upstream open-source projects — OpenBitFun (NSH 2.0.0 native framework baseline) and OpenAlgo — with OpenAlgo embedded as a first-class native MiniApp.<br/>Initial distribution release (beta prerelease, `--prerelease`): <b>OpenLVPA 0.0.1</b> (GitHub tag <code>v0.0.1</code>).</p>
 
 </div>
 
 > **Unofficial localization distribution & risk notice**: OpenLVPA is a community/third-party Chinese localization and integration package — **not** an official release of OpenBitFun or OpenAlgo, and has **no affiliation with, sponsorship from, or endorsement by** their upstream authors. `OpenBitFun`, `OpenAlgo`, broker and exchange names and trademarks belong to their respective rights holders and are used only to identify origins and compatibility. Futures, options, crypto derivatives and leveraged trading carry extreme risk of losing all principal; AI outputs and backtests are not investment advice. See [Disclaimer (免责声明)](DISCLAIMER.md) (Chinese text with English Summary).
 
-> **Versioning note**: OpenLVPA `1.0.0` is this integration package's release version, built on the OpenBitFun / **NSH `2.0.0` native kernel baseline** — it does not replace or claim superiority over upstream. Package and product version fields for this release are unified to OpenLVPA `1.0.0`. The installer is `OpenLVPA-Desktop-1.0.0-windows-x64.exe` (distribution branding/naming); window titles and some internal components retain native OpenBitFun identifiers.
+> **Versioning note**: OpenLVPA `0.0.1` is this integration package's initial beta prerelease version (published with `--prerelease`, not marked Latest), built on the OpenBitFun / **NSH `2.0.0` native kernel baseline** — it does not replace or claim superiority over upstream. Package and product version fields for this release are unified to OpenLVPA `0.0.1`. The installer is `OpenLVPA-Desktop-0.0.1-windows-x64.exe` (distribution branding/naming); window titles and some internal components retain native OpenBitFun identifiers.
 
 ## Contents
 
@@ -52,9 +52,9 @@ OpenLVPA's own contribution and modifications are: localization i18n (`zh-CN`, `
 
 See [INSTALL.md](INSTALL.md) (Chinese) for full step-by-step details.
 
-1. **Download and verify**: download `OpenLVPA-Desktop-1.0.0-windows-x64.exe` and `SHA256SUMS` (or matching `.sha256`) from [Releases](https://github.com/1688mengdie/openlvpa/releases), then in PowerShell:
+1. **Download and verify**: download `OpenLVPA-Desktop-0.0.1-windows-x64.exe` and `SHA256SUMS` (or matching `.sha256`) from [Releases](https://github.com/1688mengdie/openlvpa/releases), then in PowerShell:
    ```powershell
-   Get-FileHash -Algorithm SHA256 .\OpenLVPA-Desktop-1.0.0-windows-x64.exe
+   Get-FileHash -Algorithm SHA256 .\OpenLVPA-Desktop-0.0.1-windows-x64.exe
    Get-Content .\SHA256SUMS
    ```
    The release build is **not Authenticode-signed**. If SmartScreen warns about an unknown publisher, verify the SHA256 first and choose **More info → Run anyway**.
@@ -91,7 +91,7 @@ Full index: [docs/INDEX.md](docs/INDEX.md).
 - **Agent & trading workflow**: [model & modes](docs/agent/model-and-modes.md), [OpenAlgo MCP](docs/agent/openalgo-mcp.md), [roles & prompts](docs/agent/agent-roles-and-prompts.md), [multi-agent trading workflow](docs/agent/multi-agent-trading-workflow.md)
 - **Strategy & indicators**: [Python strategies](docs/strategy/python-strategies.md), [OpenScript](docs/strategy/openscript.md), [custom indicators](docs/strategy/custom-indicators.md), [Sixiang & Qiankun](docs/strategy/sixiang-qiankun.md)
 - **Remote, i18n & ops**: [remote access](docs/remote-i18n-ops/remote-access.md), [i18n](docs/remote-i18n-ops/i18n.md), [directories & backup](docs/remote-i18n-ops/directories-and-backup.md), [troubleshooting](docs/remote-i18n-ops/troubleshooting-and-faq.md)
-- **Release & governance**: [verify downloads](docs/releasing/verify-downloads.md), [releasing](docs/releasing/releasing.md), [CONTRIBUTING](CONTRIBUTING.md), [CODE_OF_CONDUCT](CODE_OF_CONDUCT.md), [SECURITY](SECURITY.md), [CHANGELOG](CHANGELOG.md), [DISCLAIMER](DISCLAIMER.md), [release notes source](scripts/release-notes/1.0.0.md)
+- **Release & governance**: [verify downloads](docs/releasing/verify-downloads.md), [releasing](docs/releasing/releasing.md), [CONTRIBUTING](CONTRIBUTING.md), [CODE_OF_CONDUCT](CODE_OF_CONDUCT.md), [SECURITY](SECURITY.md), [CHANGELOG](CHANGELOG.md), [DISCLAIMER](DISCLAIMER.md), [release notes source](scripts/release-notes/0.0.1.md)
 
 ## Security and disclaimer
 
@@ -104,8 +104,8 @@ Full index: [docs/INDEX.md](docs/INDEX.md).
 
 - **Unofficial distribution notice**: OpenLVPA is a community/third-party open-source software localization and integration distribution (汉化整合包), **not** an official release of OpenBitFun or OpenAlgo, and is neither affiliated with nor sponsored or endorsed by their upstream authors. The names and trademarks `OpenBitFun`, `OpenAlgo`, brokers and exchanges are used solely to identify upstream origins and compatible targets and belong to their respective rights holders (see [DISCLAIMER.md](DISCLAIMER.md)).
 
-- **License layering**: [LICENSE](LICENSE) (full MIT text with a top license-layering header note), [LICENSE-MIT](LICENSE-MIT), [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0) and [NOTICE](NOTICE) correspond one-to-one. **MIT** applies to OpenLVPA's original integration patches and code (excluding OpenAlgo-derived parts, including OpenBitFun-side assembly, adapter wrappers and seams) and to **OpenBitFun** upstream and its derivatives (`Copyright (c) 2026 CWing`, upstream <https://github.com/GCWing/BitFun>). **AGPL-3.0-only** (without Section 7 additional terms) applies to **OpenAlgo** upstream and OpenAlgo-derived integration parts (OpenAlgo-side MiniApp adaptation, Chinese Simplified/Traditional locale tables, OpenAlgo custom broker/data plugins and `scripts/openalgo-*` synthesis scripts): [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0). LNFU is used only as a mechanism reference (no LNFU source files copied).
+- **License layering**: Root [LICENSE](LICENSE) is the standard MIT text recognizable by GitHub (keeping `LICENSE-MIT`'s copyright line verbatim); license layering and third-party attribution for OpenLVPA integration code, OpenBitFun (MIT) and OpenAlgo (AGPL-3.0-only) are in [NOTICE](NOTICE), [LICENSE-MIT](LICENSE-MIT) and [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0): **MIT** applies to OpenLVPA's original integration patches and code (excluding OpenAlgo-derived parts, including OpenBitFun-side assembly, adapter wrappers and seams) and to **OpenBitFun** upstream and its derivatives (`Copyright (c) 2026 CWing`, upstream <https://github.com/GCWing/BitFun>). **AGPL-3.0-only** (without Section 7 additional terms) applies to **OpenAlgo** upstream and OpenAlgo-derived integration parts (OpenAlgo-side MiniApp adaptation, Chinese Simplified/Traditional locale tables, OpenAlgo custom broker/data plugins and `scripts/openalgo-*` synthesis scripts): [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0). LNFU is used only as a mechanism reference (no LNFU source files copied).
 - **Complete source code**:
-  - OpenLVPA synthesis, customizations and docs: <https://github.com/1688mengdie/openlvpa> (release tag `v1.0.0` or release commit)
+  - OpenLVPA synthesis, customizations and docs: <https://github.com/1688mengdie/openlvpa> (release tag `v0.0.1` or release commit)
   - OpenAlgo upstream: <https://github.com/marketcalls/openalgo>
   - OpenBitFun upstream: <https://github.com/GCWing/BitFun>
