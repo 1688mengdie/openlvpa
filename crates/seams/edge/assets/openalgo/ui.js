@@ -20,7 +20,7 @@ if (window.app && typeof window.app.onLocaleChange === 'function') {
 }
 
 const backendHealthy = async () => {
-  const res = await window.app.call('worker.call', { method: 'http', params: { path: '/health/status', method: 'GET' } });
+  const res = await window.app.call('http', { path: '/health/status', method: 'GET' });
   return res && res.status === 200;
 };
 
