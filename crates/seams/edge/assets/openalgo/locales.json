@@ -72032,7 +72032,7 @@
   "Signs in automatically with the local Goldminer terminal (gmterm-serv) token. Optionally save a GM Token as API Key and your GM account_id as API Secret for order placement.": {
     "en-US": "Signs in automatically with the local Goldminer terminal (gmterm-serv) token. Optionally save a GM Token as API Key and your GM account_id as API Secret for order placement.",
     "zh-CN": "自动使用本机掘金终端（gmterm-serv）的本地 token 登录。如需下单，可选在券商配置中保存 GM Token（API Key）与掘金资金账号 account_id（API Secret）。",
-    "zh-TW": "自動使用本機掘金立端（gmterm-serv）的本機 token 登入。如需下單，可選在券商設定中儲存 GM Token（API Key）與掘金資金帳號 account_id（API Secret）。"
+    "zh-TW": "自動使用本機掘金終端（gmterm-serv）的本機 token 登入。如需下單，可選在券商設定中儲存 GM Token（API Key）與掘金資金帳號 account_id（API Secret）。"
   },
   "Sign in with your TqSdk (Kuaiqi) account and password. Uses TqAuth with TqKq simulation by default; set TQ_BROKER_ID, TQ_ACCOUNT_ID and TQ_ACCOUNT_PASSWORD in .env for TqAccount.": {
     "en-US": "Sign in with your TqSdk (Kuaiqi) account and password. Uses TqAuth with TqKq simulation by default; set TQ_BROKER_ID, TQ_ACCOUNT_ID and TQ_ACCOUNT_PASSWORD in .env for TqAccount.",
@@ -72073,5 +72073,20 @@
     "en-US": "TqSdk Password",
     "zh-CN": "TqSdk 密码",
     "zh-TW": "TqSdk 密碼"
+  },
+  "Failed to load document": {
+    "en-US": "Failed to load document",
+    "zh-CN": "加载文档失败",
+    "zh-TW": "載入文件失敗"
+  },
+  "TqSdk account username (API Key slot).": {
+    "en-US": "TqSdk account username (API Key slot).",
+    "zh-CN": "天勤账号用户名（填入 API Key 栏）。",
+    "zh-TW": "天勤帳號使用者名稱（填入 API Key 欄）。"
+  },
+  "TqSdk account password (API Secret slot).": {
+    "en-US": "TqSdk account password (API Secret slot).",
+    "zh-CN": "天勤账号密码（填入 API Secret 栏）。",
+    "zh-TW": "天勤帳號密碼（填入 API Secret 欄）。"
   }
 }

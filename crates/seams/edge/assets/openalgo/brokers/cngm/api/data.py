@@ -32,13 +32,13 @@ def _quote_dict(tick):
     quotes = tick.get("quotes") or []
     q0 = quotes[0] if quotes else {}
     return {
-        "bid": clean_float(q0.get("bid_p")),
-        "ask": clean_float(q0.get("ask_p")),
-        "open": clean_float(tick.get("open")),
-        "high": clean_float(tick.get("high")),
-        "low": clean_float(tick.get("low")),
-        "ltp": clean_float(tick.get("price")),
-        "prev_close": clean_float(tick.get("pre_close")),
+        "bid": _opt_float(q0.get("bid_p")),
+        "ask": _opt_float(q0.get("ask_p")),
+        "open": _opt_float(tick.get("open")),
+        "high": _opt_float(tick.get("high")),
+        "low": _opt_float(tick.get("low")),
+        "ltp": _opt_float(tick.get("price")),
+        "prev_close": _opt_float(tick.get("pre_close")),
         "volume": int(clean_float(tick.get("cum_volume"))),
         "oi": _opt_float(tick.get("cum_position")),
     }
@@ -135,8 +135,8 @@ class BrokerData:
         asks = []
         for i in range(5):
             q = quotes[i] if i < len(quotes) else {}
-            bids.append({"price": clean_float(q.get("bid_p")), "quantity": int(q.get("bid_v") or 0)})
-            asks.append({"price": clean_float(q.get("ask_p")), "quantity": int(q.get("ask_v") or 0)})
+            bids.append({"price": _opt_float(q.get("bid_p")), "quantity": int(q.get("bid_v") or 0)})
+            asks.append({"price": _opt_float(q.get("ask_p")), "quantity": int(q.get("ask_v") or 0)})
         snap = _quote_dict(tick)
         return {
             "bids": bids, "asks": asks,

@@ -114,7 +114,7 @@ export function buildOpenAlgoRuntime(project, environment) {
 
 function collectMiniAppDocs() {
   const docs = {};
-  for (const name of ['README.md', 'README.zh-CN.md', 'README.en.md', 'INSTALL.md', 'DISCLAIMER.md', 'CHANGELOG.md', 'LICENSE', 'LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
+  for (const name of ['README.md', 'README.zh-CN.md', 'README.en.md', 'INSTALL.md', 'DISCLAIMER.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'CONTRIBUTING_CN.md', 'SECURITY.md', 'SECURITY_CN.md', 'CODE_OF_CONDUCT.md']) {
     const from = join(REPOSITORY_ROOT, name);
     if (existsSync(from)) docs[name] = readFileSync(from, 'utf8');
   }
@@ -138,8 +138,7 @@ function landMiniAppDocs(app) {
   const docs = collectMiniAppDocs();
   const targetRoot = join(app, 'docs');
   for (const [key, content] of Object.entries(docs)) {
-    const rel = key.startsWith('docs/') ? key.slice(5) : key;
-    const to = join(targetRoot, rel);
+    const to = join(targetRoot, key);
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, content, 'utf8');
   }

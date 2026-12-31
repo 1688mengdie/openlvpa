@@ -1,4 +1,5 @@
 import time
+from datetime import datetime, timezone
 
 import requests
 
@@ -59,20 +60,28 @@ def _zip_day(base_url, category, filename):
     return []
 
 
+def _metrics_ts_ms(raw):
+    s = str(raw or "").strip()
+    if s.isdigit():
+        v = int(s)
+        if v > 10**14:
+            return v // 1000
+        if v < 10**11:
+            return v * 1000
+        return v
+    return int(datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp() * 1000)
+
+
 def archive_metrics_day(symbol, day_ms):
-    from datetime import datetime, timezone
     ds = datetime.fromtimestamp(int(day_ms) / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
-    fname = f"{symbol}_{ds}_metrics"
+    fname = f"{symbol}-metrics-{ds}"
     rows = _zip_day(ARCHIVE_UM, "metrics", fname)
     if not rows:
         return {}
     out = {}
     for r in rows:
-        # columns: create_time,symbol,sum_open_interest,sum_open_interest_value,count_toptrader_long_short_ratio,...
         try:
-            ts = int(float(r[0]))
-            if ts < 10**11:
-                ts *= 1000
+            ts = _metrics_ts_ms(r[0])
             if r[2] not in ("", None):
                 out[ts] = float(r[2])
         except (ValueError, IndexError):

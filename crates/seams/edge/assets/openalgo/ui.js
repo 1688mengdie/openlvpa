@@ -19,15 +19,32 @@ if (window.app && typeof window.app.onLocaleChange === 'function') {
   window.app.onLocaleChange(renderStatus);
 }
 
+const backendHealthy = async () => {
+  const res = await window.app.call('worker.call', { method: 'http', params: { path: '/health/status', method: 'GET' } });
+  return res && res.status === 200;
+};
+
 void (async () => {
   try {
     renderStatus();
     if (!window.app || typeof window.app.shell?.exec !== 'function') throw new Error('window.app.shell.exec unavailable');
     const r = await window.app.shell.exec(['python/python.exe', 'openalgo_start.py'], { timeout: 60000 });
     if (!r || r.exit_code !== 0) throw new Error(r?.stderr || r?.stdout || 'exit_code ' + (r && r.exit_code));
-    if (statusEl) statusEl.style.display = 'none';
   } catch (e) {
     console.error('[OpenAlgo] backend launch failed:', e);
     showFailure(t('OpenAlgo backend failed to start.') + ': ' + errI18n(errText(e)));
+    return;
+  }
+  const deadline = Date.now() + 90000;
+  while (Date.now() < deadline && !failedDetail) {
+    try {
+      if (await backendHealthy()) {
+        failedDetail = '';
+        if (statusEl) statusEl.style.display = 'none';
+        return;
+      }
+    } catch {}
+    renderStatus();
+    await new Promise((resolve) => setTimeout(resolve, 2000));
   }
 })();

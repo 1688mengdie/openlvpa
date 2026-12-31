@@ -281,6 +281,27 @@ def launch():
         if existing is not None:
             print(json.dumps({"port": existing}), flush=True)
             return 0
+        try:
+            cur = json.loads(runtime_file.read_text(encoding="utf-8"))
+            cur_port = cur.get("port")
+            cur_pid = int(cur.get("supervisor_pid") or 0)
+            hproc = k32.OpenProcess(0x1000, False, cur_pid) if cur_pid > 0 else None
+            if hproc:
+                k32.CloseHandle(hproc)
+            if (
+                cur.get("status") == "starting"
+                and hproc
+                and isinstance(cur_port, int)
+                and 0 < cur_port <= 65535
+                and time.time() - runtime_file.stat().st_mtime < 90
+            ):
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline and not healthy(cur_port):
+                    time.sleep(0.5)
+                print(json.dumps({"port": cur_port, "starting": True}), flush=True)
+                return 0
+        except Exception:
+            pass
         run_stop(8)
         runtime_file.unlink(missing_ok=True)
         prepare_runtime()
@@ -298,7 +319,7 @@ def launch():
                 close_fds=True,
                 creationflags=_CREATE_NO_WINDOW,
             )
-        write_runtime({"port": port, "supervisor_pid": proc.pid, "status": "starting"})
+        write_runtime({"port": port, "supervisor_pid": proc.pid, "status": "starting", "started_at": time.time()})
         print(json.dumps({"port": port}), flush=True)
         return 0
     finally:

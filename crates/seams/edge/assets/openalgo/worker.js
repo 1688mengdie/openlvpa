@@ -175,7 +175,7 @@ async function withSessionApiKey(bodyObj) {
 }
 
 async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, csrfRetried = false) {
-  const port = await flaskPort(false);
+  let port = await flaskPort(false);
   if (!port) return backendReadyError();
   const curPath0 = rawPath.startsWith('/') ? rawPath : '/' + rawPath;
   const makeHeaders = async (curMethod, curBase) => {
@@ -207,37 +207,45 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
     }
   }
   const deadline = Date.now() + 20000;
-  let curMethod = method;
-  let curBody = body;
-  let curPath = curPath0;
-  const curBase = { ...baseHeaders };
-  try {
-    for (let hop = 0; hop < 4; hop++) {
-      const remain = deadline - Date.now();
-      if (remain <= 0) throw new Error('OpenAlgo native request deadline exceeded');
-      const headers = await makeHeaders(curMethod, curBase);
-      const res = await rawFetch(port, curMethod, curPath, headers, curBody, { ...params, stream: false, timeoutMs: Math.min(20000, Math.max(1000, remain)) }, (r) => storeCookies(r));
-      if (!csrfRetried && !['GET', 'HEAD', 'OPTIONS'].includes(curMethod) && (res.status === 403 || (res.status === 400 && /csrf/i.test(res.body || '')))) {
-        csrfCache = { cookie: '', token: '' };
-        return sendNative(method, rawPath, body, baseHeaders, params, true);
-      }
-      const loc = res.headers.location;
-      if ([301, 302, 303, 307, 308].includes(res.status) && loc && hop < 3) {
-        const origin = 'http://127.0.0.1:' + port;
-        const u = new URL(loc, origin + curPath);
-        const safe = curMethod === 'GET' || curMethod === 'HEAD';
-        if (u.origin === origin && (safe || res.status === 307 || res.status === 308)) {
-          curPath = u.pathname + u.search;
-          continue;
+  const canRetryPort = ['GET', 'HEAD'].includes(String(method).toUpperCase());
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let curMethod = method;
+    let curBody = body;
+    let curPath = curPath0;
+    const curBase = { ...baseHeaders };
+    try {
+      for (let hop = 0; hop < 4; hop++) {
+        const remain = deadline - Date.now();
+        if (remain <= 0) throw new Error('OpenAlgo native request deadline exceeded');
+        const headers = await makeHeaders(curMethod, curBase);
+        const res = await rawFetch(port, curMethod, curPath, headers, curBody, { ...params, stream: false, timeoutMs: Math.min(20000, Math.max(1000, remain)) }, (r) => storeCookies(r));
+        if (!csrfRetried && !['GET', 'HEAD', 'OPTIONS'].includes(curMethod) && (res.status === 403 || (res.status === 400 && /csrf/i.test(res.body || '')))) {
+          csrfCache = { cookie: '', token: '' };
+          return sendNative(method, rawPath, body, baseHeaders, params, true);
         }
+        const loc = res.headers.location;
+        if ([301, 302, 303, 307, 308].includes(res.status) && loc && hop < 3) {
+          const origin = 'http://127.0.0.1:' + port;
+          const u = new URL(loc, origin + curPath);
+          const safe = curMethod === 'GET' || curMethod === 'HEAD';
+          if (u.origin === origin && (safe || res.status === 307 || res.status === 308)) {
+            curPath = u.pathname + u.search;
+            continue;
+          }
+        }
+        res.headers['x-openalgo-final-path'] = curPath;
+        return res;
       }
-      res.headers['x-openalgo-final-path'] = curPath;
-      return res;
+      return jsonResult(508, { status: 'error', message: 'Too many redirects' });
+    } catch (e) {
+      flaskCache = { port: 0, expiresAt: 0 };
+      csrfCache = { cookie: '', token: '' };
+      if (attempt === 0 && canRetryPort && Date.now() < deadline) {
+        port = await flaskPort(true);
+        if (port) continue;
+      }
+      throw e;
     }
-    return jsonResult(508, { status: 'error', message: 'Too many redirects' });
-  } catch (e) {
-    flaskCache = { port: 0, expiresAt: 0 };
-    throw e;
   }
 }
 

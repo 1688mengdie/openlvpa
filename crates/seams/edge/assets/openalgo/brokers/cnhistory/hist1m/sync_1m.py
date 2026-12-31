@@ -123,18 +123,6 @@ def _apply_oi(conn, symbol, pairs):
             )
 
 
-def _metrics_ts_ms(raw):
-    s = str(raw or "").strip()
-    if s.isdigit():
-        v = int(s)
-        if v > 10 ** 14:
-            return v // 1000
-        if v < 10 ** 11:
-            return v * 1000
-        return v
-    return int(datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp() * 1000)
-
-
 def _archive_metrics_day(symbol, day_ms):
     from broker._shared.binance_um import archive_metrics_day
     return archive_metrics_day(symbol, day_ms)

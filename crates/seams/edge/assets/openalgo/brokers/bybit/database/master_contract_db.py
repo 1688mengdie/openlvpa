@@ -17,8 +17,9 @@ def master_contract_download(*args, **kwargs):
             if item.get("quoteCoin") == "USDT" and item.get("status") == "Trading":
                 s = item["symbol"]
                 lot = item.get("lotSizeFilter") or {}
+                price = item.get("priceFilter") or {}
                 step = float(lot.get("qtyStep") or 1) or 1
-                tick = float(lot.get("tickSize") or 0.01) or 0.01
+                tick = float(price.get("tickSize") or 0.01) or 0.01
                 pairs.append((s, s, max(1, int(step)), tick))
         cursor = res.get("nextPageCursor")
         if not cursor:

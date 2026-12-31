@@ -22,14 +22,6 @@ def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
             if int(start_ms) <= t <= int(end_ms)}
 
 
-def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
-    if interval not in OI_PERIODS:
-        return {}
-    period = "1d" if interval == "D" else interval
-    return {t // 1000: v for t, v in fetch_oi_history(symbol, start_ms, end_ms, period).items()
-            if int(start_ms) <= t <= int(end_ms)}
-
-
 def fetch_bars(symbol, exchange, interval, start_date, end_date):
     iv = TIMEFRAME_MAP.get(interval)
     if not iv:
