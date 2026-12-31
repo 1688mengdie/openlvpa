@@ -104,12 +104,21 @@ export function landAdapters() {
     const to = join(productRoot(), ...segmentsOf(crate.at));
     layFresh(from, to, {
       verbatimSymlinks: true,
-      filter: (at) => !hiddenFromWalk(relative(from, at)) && !relative(from, at).replace(/\\/gu, '/').startsWith('assets/openalgo'),
+      filter: (at) => {
+        const rel = relative(from, at).replace(/\\/gu, '/');
+        return !hiddenFromWalk(rel) && !rel.startsWith('assets/openalgo') && !rel.startsWith('assets/builtin_skills');
+      },
     });
     held.push(`${crate.at}:${crate.name}`);
   }
   layFresh(join(REPOSITORY_ROOT, ...SEED_BUILTIN_ASSETS), join(productRoot(), ...BUILTIN_ASSETS_PLACE, 'openalgo'));
   held.push(`${BUILTIN_ASSETS_PLACE.join('/')}/openalgo`);
+  const skillsFrom = join(SEAMS_PLACE, 'edge', 'assets', 'builtin_skills');
+  const skillsTo = join(productRoot(), 'src', 'crates', 'assembly', 'core', 'builtin_skills');
+  mkdirSync(skillsTo, { recursive: true });
+  for (const entry of readdirSync(skillsFrom)) {
+    cpSync(join(skillsFrom, entry), join(skillsTo, entry), { recursive: true });
+  }
   return held;
 }
 

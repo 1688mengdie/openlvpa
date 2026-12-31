@@ -39,6 +39,7 @@ function pathDependency(card, member) {
 const WORKSPACE_DEPENDENCIES = Object.freeze([
   [CARD, 'wasmi', '"0.31.2"'],
   [CARD, 'getrandom', '"0.2"'],
+  [CARD, EDGE_CRATE, pathDependency(CARD, EDGE_MEMBER)],
   [AGENT_SDK_CARD, 'wasmi', '"0.31.2"'],
   [AGENT_SDK_CARD, 'getrandom', '"0.2"'],
   [AGENT_SDK_CARD, EDGE_CRATE, pathDependency(AGENT_SDK_CARD, EDGE_MEMBER)],
@@ -50,12 +51,17 @@ const PROVIDERS_MEMBER = 'third_party/agent-sdk/src/crates/providers';
 
 function landEdgeDependency() {
   return [
-    {
-      file: `${PROVIDERS_MEMBER}/${CARD}`,
+    ...[
+      PROVIDERS_MEMBER,
+      'src/crates/services/services-integrations',
+      'src/crates/assembly/core',
+      'src/apps/desktop',
+    ].map((member) => ({
+      file: `${member}/${CARD}`,
       table: ['dependencies'],
       key: EDGE_CRATE,
       value: { set: '{ workspace = true }' },
-    },
+    })),
     {
       file: `${PROVIDERS_MEMBER}/${CARD}`,
       table: ['dependencies'],
