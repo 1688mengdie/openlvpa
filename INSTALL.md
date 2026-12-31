@@ -53,6 +53,9 @@ if ($actual -eq $expected) { "SHA256 OK" } else { throw "SHA256 mismatch" }
    - 若之前测过旧版 MiniApp 且看到旧界面，先关闭应用，**只删除** `%APPDATA%\openbitfun\data\miniapps\openalgo` 这一项（不要动 `%APPDATA%\openbitfun` 其他配置），再重启触发全新释放。
 
 **快捷方式图标与名称说明**：本版桌面与开始菜单快捷方式名为 `OpenLVPA`（`OpenLVPA.lnk`），图标取自安装目录 `nsh\icon.ico`；主程序 `openbitfun-desktop.exe` 本身不内嵌 `.ico` 资源，手动指向 exe 创建的快捷方式或指向 exe 的卸载项显示默认图标属上游原生行为。若曾安装/卸载旧目录（如旧测试隔离目录或旧路径）后桌面图标变空白或打开报错，是残留 `.lnk` 指向已删除目录或 `IconLocation` 失效，删除该残留快捷方式后用当前版本开始菜单项重新创建即可；任务栏已固定图标不会被安装器自动刷新，换路径重装后先取消任务栏固定再重新固定。
+
+**共享 AppId 卸载项与任务栏分组说明**：本安装包继承上游 Inno `AppId`（`com.openbitfun.desktop`），Windows「应用和功能 / 卸载」注册项 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{com.openbitfun.desktop}_is1` 与上游 OpenBitFun 2.x 桌面安装版为同一个。不建议与上游安装版同时混装在同一台机器后交叉卸载：后安装的一方会接管该 AppId 登记的卸载入口与卸载图标指向，卸载时会运行当前登记的卸载器并执行原生远控服务撤销/移除步骤（`openbitfun-rd-service.exe --revoke` / `--remove`）。本版开始菜单与桌面快捷方式名为 `OpenLVPA.lnk`，与上游 `OpenBitFun.lnk` 文件名不同、互不覆盖，但两者运行时窗口 AppUserModelID 同为 `com.openbitfun.desktop`（快捷方式本身不写 AUMID），若同时运行会在任务栏归入同一组。用户配置目录始终固定共享 `%APPDATA%\openbitfun`（`path_manager.rs` 由 `data_namespace()` 决定，与 `bundleId`/AppId 无关，MiniApp 释放落点也共用此根）。卸载器本身不删用户数据目录，卸载或清理残留时请妥善备份，勿在清理时误删该目录（其中含个人数据库、`.env` 与密钥）。
+
 3. **打开 OpenAlgo MiniApp**：在 NSH 主界面的 MiniApp 入口中点击 **OpenAlgo**。
    - 释放后的 `ui.js` 引导壳会自动运行 `python/python.exe openalgo_start.py` 拉起 Flask-SocketIO 后端（`CREATE_NO_WINDOW` 无黑窗），监听 `127.0.0.1` 上的**操作系统分配动态空闲端口**（没有固定 18741 端口，也没有本地反向代理）。
    - 实时运行信息写在 MiniApp 根目录 `openalgo-runtime.json`：`instance_id`、`child_pid`、`supervisor_pid`、`port`、`job_name`。取端口只读 `port`。

@@ -54,6 +54,8 @@
 - **NSH `2.0.0`** 是宿主桌面框架（OpenBitFun NSH 原生桌面内核）的基线版本。OpenLVPA `0.0.1` 建立在 NSH `2.0.0` 内核之上，并在其上合成 CodeBuddy/Qoder 适配、派发枚举扩展与 OpenAlgo 内置 MiniApp 定制。
 - 为避免破坏原生引用与共享用户配置目录，窗口标题、内部 crate 名、二进制名（`openbitfun-desktop`）、NSH app id（`com.openbitfun.desktop`）与 `dataNamespace`（`openbitfun`）保持原生继承不变。因此窗口标题或系统应用信息里看到 `OpenBitFun` 属于预期现象，发行版本号以 `0.0.1` 为准。
 
+**共享 AppId 卸载项与任务栏混组说明**：本安装包继承上游 Inno `AppId`（`com.openbitfun.desktop`），Windows「应用和功能 / 卸载」注册项 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{com.openbitfun.desktop}_is1` 与上游 OpenBitFun 2.x 桌面安装版为同一个。不建议与上游安装版同时混装在同一台机器后交叉卸载：后安装的一方会接管该 AppId 登记的卸载入口与卸载图标指向，卸载时会运行当前登记的卸载器并执行原生远控服务撤销/移除步骤（`openbitfun-rd-service.exe --revoke` / `--remove`）。本版快捷方式 `OpenLVPA.lnk` 与上游 `OpenBitFun.lnk` 文件名不同、互不覆盖，但两者运行时窗口 AppUserModelID 同为 `com.openbitfun.desktop`（快捷方式本身不写 AUMID），若同时运行会在任务栏归入同一组。用户配置目录始终固定共享 `%APPDATA%\openbitfun`（`path_manager.rs` 由 `data_namespace()` 决定，与 `bundleId`/AppId 无关，MiniApp 释放落点也共用此根）。卸载器本身不删用户数据目录，卸载或清理残留时请妥善备份，勿在清理时误删该目录（其中含个人数据库、`.env` 与密钥）。
+
 ## 5. 安装与启动后首次落地位置
 
 启动 NSH 桌面端后，宿主会把内置 OpenAlgo MiniApp 释放到用户配置根下的固定目录：
