@@ -81,7 +81,7 @@
 - `OPENBITFUN_USER_ROOT` 决定用户配置根（MiniApp 释放目录 `data/miniapps/openalgo`、会话与配置所在处）；
 - `OPENBITFUN_HOME` 决定默认 `~/.openbitfun` 对应的主目录数据落点（dispatch 等数据）。
 
-只设其中一个会导致另一部分数据仍落回真实用户目录（`E2E_STORAGE_GUARD=1` 保护模式下也强制要求两者同设）。因此**两个必须同时设成同一隔离基目录下的不同子目录**。
+只设其中一个会导致另一部分数据仍落回真实用户目录（`OPENBITFUN_E2E_STORAGE_GUARD=1` 保护模式下也强制要求两者同设）。因此**两个必须同时设成同一隔离基目录下的不同子目录**。
 
 ### 2. 启动隔离实例（PowerShell 进程级环境变量）
 
