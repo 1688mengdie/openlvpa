@@ -64,6 +64,54 @@ pub fn default_openalgo_mcp_servers(
     Some(merged)
 }
 
+pub fn default_quant_agent_profiles(
+    profiles: &mut HashMap<String, openbitfun_config_contracts::AgentProfileConfig>,
+) -> bool {
+    const KEY_PREFIX: &str = "user::openbitfun-system::";
+    const ALL: [&str; 9] = [
+        "openalgo-mcp",
+        "quant-onboarding",
+        "quant-analysis",
+        "chart-indicator",
+        "backtesting",
+        "quant-risk",
+        "flow-builder",
+        "openscript",
+        "python-strategy",
+    ];
+    const PROFILES: [(&str, &[&str]); 5] = [
+        ("openlvpa-quant-coach", &["openalgo-mcp", "quant-onboarding"]),
+        (
+            "openlvpa-quant-analyst",
+            &["openalgo-mcp", "quant-analysis", "chart-indicator", "backtesting"],
+        ),
+        ("openlvpa-quant-conductor", &["openalgo-mcp", "quant-analysis"]),
+        ("openlvpa-quant-risk", &["openalgo-mcp", "quant-risk"]),
+        ("openlvpa-quant-execution", &["openalgo-mcp"]),
+    ];
+    let mut changed = false;
+    for (agent_id, enabled) in PROFILES {
+        if profiles.contains_key(agent_id) {
+            continue;
+        }
+        let disabled_user_skills = ALL
+            .iter()
+            .filter(|skill| !enabled.contains(skill))
+            .map(|skill| format!("{KEY_PREFIX}{skill}"))
+            .collect();
+        profiles.insert(
+            agent_id.to_string(),
+            openbitfun_config_contracts::AgentProfileConfig {
+                profile_id: agent_id.to_string(),
+                disabled_user_skills,
+                ..Default::default()
+            },
+        );
+        changed = true;
+    }
+    changed
+}
+
 pub fn seed_quant_agents(user_agents_dir: &Path) {
     let _ = fs::create_dir_all(user_agents_dir);
     let marker_path = user_agents_dir.join(".openlvpa-seeded-agents");
