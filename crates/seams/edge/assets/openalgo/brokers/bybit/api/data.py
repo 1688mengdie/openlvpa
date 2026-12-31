@@ -1,8 +1,7 @@
 import pandas as pd
+from datetime import datetime, timezone
 from broker._shared.http_feed import cached_history, merge_oi
-from broker.bybit.api.http_feed import (
-    COLUMNS, depth_from_quote, http_get, make_quote, multiquotes,
-)
+from broker._shared.http_feed import COLUMNS, depth_from_quote, http_get, make_quote, multiquotes
 
 TIMEFRAME_MAP = {"1m": "1", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120", "4h": "240", "D": "D", "W": "W"}
 timeframe_map = TIMEFRAME_MAP
@@ -11,17 +10,23 @@ BASE = "https://api.bybit.com"
 
 def _ms(d, end=False):
     from datetime import datetime
-    dt = datetime.strptime(str(d)[:10], "%Y-%m-%d")
+    dt = datetime.strptime(str(d)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
     return int(dt.timestamp() * 1000) + (86399999 if end else 0)
 
 
-def fetch_oi_map(symbol, start_ms, end_ms):
+OI_PERIODS = {"5m": "5min", "15m": "15min", "30m": "30min", "1h": "1h", "2h": "2h", "4h": "4h", "D": "1d"}
+
+
+def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
+    oi_iv = OI_PERIODS.get(interval)
+    if not oi_iv:
+        return {}
     sym = str(symbol).upper()
     out = {}
     end_cursor = int(end_ms)
     for _ in range(10_000):
         payload = http_get(f"{BASE}/v5/market/open-interest", {
-            "category": "linear", "symbol": sym, "intervalTime": "5min",
+            "category": "linear", "symbol": sym, "intervalTime": oi_iv,
             "startTime": int(start_ms), "endTime": end_cursor, "limit": 200,
         }).json()
         if payload.get("retCode") != 0:
@@ -99,7 +104,7 @@ class BrokerData:
                             lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
         if df is None or df.empty:
             raise ValueError(f"No bybit history data for {exchange}:{symbol}")
-        return merge_oi(df, fetch_oi_map(symbol, _ms(start_date), _ms(end_date, True)))
+        return merge_oi(df, fetch_oi_map(symbol, _ms(start_date), _ms(end_date, True), interval))
 
     def get_quotes(self, symbol, exchange):
         return fetch_quote(symbol, exchange)

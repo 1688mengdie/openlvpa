@@ -1,29 +1,32 @@
 import time
+from datetime import datetime, timezone
 
 import pandas as pd
 from broker._shared.http_feed import cached_history, merge_oi
-from broker.binance.api.http_feed import (
-    COLUMNS, depth_from_quote, make_quote, multiquotes,
-)
+from broker._shared.http_feed import COLUMNS, depth_from_quote, make_quote, multiquotes
+from broker._shared.binance_um import fetch_oi_history, fapi_get as _um_get
 
 TIMEFRAME_MAP = {"1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1h", "2h": "2h", "4h": "4h", "6h": "6h", "12h": "12h", "D": "1d", "W": "1w", "M": "1M"}
 timeframe_map = TIMEFRAME_MAP
 
 
-def _um_get(path, params=None):
-    from broker.cnhistory.hist1m.sync_1m import _fapi_get
-    return _fapi_get(path, params)
-
-
 def _ms(d, end=False):
     from datetime import datetime
-    dt = datetime.strptime(str(d)[:10], "%Y-%m-%d")
+    dt = datetime.strptime(str(d)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
     return int(dt.timestamp() * 1000) + (86399999 if end else 0)
 
 
-def fetch_oi_map(symbol, start_ms, end_ms):
-    from broker.cnhistory.hist1m.sync_1m import fetch_oi_history
-    return {t // 1000: v for t, v in fetch_oi_history(symbol, start_ms, end_ms, "5m").items()
+def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
+    period = "1d" if interval == "D" else interval
+    return {t // 1000: v for t, v in fetch_oi_history(symbol, start_ms, end_ms, period).items()
+            if int(start_ms) <= t <= int(end_ms)}
+
+
+def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
+    if interval not in OI_PERIODS:
+        return {}
+    period = "1d" if interval == "D" else interval
+    return {t // 1000: v for t, v in fetch_oi_history(symbol, start_ms, end_ms, period).items()
             if int(start_ms) <= t <= int(end_ms)}
 
 
@@ -61,8 +64,11 @@ def fetch_quote(symbol, exchange):
     r = _um_get("/fapi/v1/ticker/24hr", {"symbol": sym})
     if not isinstance(r, dict) or "lastPrice" not in r:
         raise ValueError(f"Binance UM ticker error: {r}")
-    oi_r = _um_get("/fapi/v1/openInterest", {"symbol": sym})
-    oi_val = float(oi_r["openInterest"]) if oi_r and oi_r.get("openInterest") is not None else None
+    try:
+        oi_r = _um_get("/fapi/v1/openInterest", {"symbol": sym})
+        oi_val = float(oi_r["openInterest"]) if oi_r and oi_r.get("openInterest") is not None else None
+    except Exception:
+        oi_val = None
     q = make_quote(r.get("lastPrice"), r.get("openPrice"), r.get("highPrice"), r.get("lowPrice"),
                    r.get("openPrice"), r.get("volume"), None, r.get("bidPrice"), r.get("askPrice"))
     q["oi"] = oi_val
@@ -79,7 +85,7 @@ class BrokerData:
                             lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
         if df is None or df.empty:
             raise ValueError(f"No binance history data for {exchange}:{symbol}")
-        return merge_oi(df, fetch_oi_map(symbol, _ms(start_date), _ms(end_date, True)))
+        return merge_oi(df, fetch_oi_map(symbol, _ms(start_date), _ms(end_date, True), interval))
 
     def get_quotes(self, symbol, exchange):
         return fetch_quote(symbol, exchange)

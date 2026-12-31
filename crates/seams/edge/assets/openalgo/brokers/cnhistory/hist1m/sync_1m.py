@@ -39,16 +39,7 @@ def disk_ok(root):
     return ok
 
 
-def _fapi_get(path, params=None, timeout=10):
-    last_exc = None
-    for base in FAPI_BASES:
-        try:
-            r = download._session().get(f"{base}{path}", params=params, timeout=timeout)
-            r.raise_for_status()
-            return r.json()
-        except Exception as exc:
-            last_exc = exc
-    raise RuntimeError(f"Binance official UM endpoint unavailable: {path}") from last_exc
+from broker._shared.binance_um import fapi_get as _fapi_get
 
 
 def _zip_rows(content, symbol, start_ms, now_ms):
@@ -144,93 +135,14 @@ def _metrics_ts_ms(raw):
     return int(datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp() * 1000)
 
 
-def _archive_metrics_day(symbol, day_start_ms):
-    ds = datetime.fromtimestamp(day_start_ms / 1000, timezone.utc).strftime("%Y-%m-%d")
-    for mbase in ARCHIVE_UM_MIRRORS:
-        url = f"{mbase}/daily/metrics/{symbol}/{symbol}-metrics-{ds}.zip"
-        try:
-            r = download._session().get(url, timeout=30)
-        except Exception as exc:
-            logger.warning("metrics archive request failed %s: %s", url, exc)
-            continue
-        if r.status_code == 404:
-            return None
-        if r.status_code != 200:
-            logger.warning("metrics archive HTTP %s for %s", r.status_code, url)
-            continue
-        try:
-            out = {}
-            with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
-                names = [n for n in zf.namelist() if n.endswith(".csv")]
-                if not names:
-                    continue
-                with zf.open(names[0]) as fh:
-                    rows = csv.reader(io.TextIOWrapper(fh, encoding="utf-8"))
-                    time_idx, oi_idx = 0, 2
-                    for row in rows:
-                        if not row:
-                            continue
-                        if "create_time" in row[0]:
-                            header = [h.strip() for h in row]
-                            time_idx = header.index("create_time")
-                            oi_idx = header.index("sum_open_interest")
-                            continue
-                        if len(row) <= max(time_idx, oi_idx) or not row[oi_idx].strip():
-                            continue
-                        ts = _metrics_ts_ms(row[time_idx])
-                        if day_start_ms <= ts < day_start_ms + 86_400_000:
-                            out.setdefault(ts, float(row[oi_idx]))
-            return out
-        except Exception as exc:
-            logger.warning("metrics archive parse failed %s: %s", url, exc)
-    return None
+def _archive_metrics_day(symbol, day_ms):
+    from broker._shared.binance_um import archive_metrics_day
+    return archive_metrics_day(symbol, day_ms)
 
 
 def fetch_oi_history(symbol, start_ms, end_ms, period="5m"):
-    sym = str(symbol).strip().upper()
-    out = {}
-    cur = int(start_ms)
-    range_end = min(int(end_ms), int(time.time() * 1000))
-    try:
-        for _ in range(10_000):
-            if cur > range_end:
-                break
-            data = _fapi_get("/futures/data/openInterestHist", {
-                "symbol": sym, "period": period, "startTime": cur, "endTime": range_end, "limit": 500,
-            })
-            if not isinstance(data, list) or not data:
-                break
-            for x in data:
-                if x.get("sumOpenInterest") is not None:
-                    t = int(x["timestamp"])
-                    if int(start_ms) <= t <= range_end:
-                        out[t] = float(x["sumOpenInterest"])
-            nxt = int(data[-1]["timestamp"]) + 1
-            if nxt <= cur:
-                break
-            cur = nxt
-            if len(data) < 500:
-                break
-    except Exception as exc:
-        logger.warning("openInterestHist REST unavailable for %s, trying archive: %s", sym, exc)
-    day_s = (int(start_ms) // 86_400_000) * 86_400_000
-    days = 0
-    while day_s <= range_end:
-        if days >= 3650:
-            raise ValueError(f"OI archive range too long for {sym}")
-        days += 1
-        day_e = min(day_s + 86_400_000 - 1, range_end)
-        seg_s = max(day_s, int(start_ms))
-        cnt = sum(1 for t in out if seg_s <= t <= day_e)
-        expected = max(1, (day_e - seg_s + 1) // 300_000)
-        if cnt * 10 < expected * 7:
-            day_map = _archive_metrics_day(sym, day_s)
-            if day_map:
-                for k, v in day_map.items():
-                    if int(start_ms) <= k <= range_end:
-                        out.setdefault(k, v)
-        day_s += 86_400_000
-    return out
+    from broker._shared.binance_um import fetch_oi_history as _fetch_oi
+    return _fetch_oi(symbol, start_ms, end_ms, period)
 
 
 def _fill_oi_for_range(conn, symbol, start_ms, end_ms, oi_map):

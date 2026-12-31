@@ -1,100 +1,58 @@
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
-
-from utils.httpx_client import get_httpx_client
-
 from broker._shared.contract_store import contract_row, upsert_contracts
-from broker.cntqsdk.api.contract_map import to_tq_symbol
-
-PRODUCT_EXCHANGE = {
-    "RB": "SHFE", "HC": "SHFE", "CU": "SHFE", "AL": "SHFE", "ZN": "SHFE",
-    "PB": "SHFE", "NI": "SHFE", "SN": "SHFE", "AU": "SHFE", "AG": "SHFE",
-    "RU": "SHFE", "FU": "SHFE", "BU": "SHFE", "SP": "SHFE", "SS": "SHFE",
-    "BR": "SHFE", "AO": "SHFE", "AD": "SHFE", "OP": "SHFE",
-    "I": "DCE", "J": "DCE", "JM": "DCE", "M": "DCE", "Y": "DCE",
-    "P": "DCE", "C": "DCE", "A": "DCE", "B": "DCE", "CS": "DCE",
-    "JD": "DCE", "LH": "DCE", "EG": "DCE", "EB": "DCE", "PG": "DCE",
-    "L": "DCE", "V": "DCE", "PP": "DCE", "LG": "DCE", "RR": "DCE", "BZ": "DCE",
-    "CF": "CZCE", "SR": "CZCE", "TA": "CZCE", "MA": "CZCE", "OI": "CZCE",
-    "FG": "CZCE", "RM": "CZCE", "ZC": "CZCE", "AP": "CZCE", "CJ": "CZCE",
-    "UR": "CZCE", "SA": "CZCE", "PF": "CZCE", "PK": "CZCE", "SF": "CZCE",
-    "SM": "CZCE", "CY": "CZCE", "SH": "CZCE", "PX": "CZCE", "PL": "CZCE",
-    "IF": "CFFEX", "IH": "CFFEX", "IC": "CFFEX", "IM": "CFFEX",
-    "T": "CFFEX", "TF": "CFFEX", "TS": "CFFEX", "TL": "CFFEX",
-    "LC": "GFEX", "SI": "GFEX", "PS": "GFEX", "PT": "GFEX", "PD": "GFEX",
-    "SC": "INE", "LU": "INE", "NR": "INE", "BC": "INE", "EC": "INE",
-}
-
-
-def _candidate_codes():
-    now = datetime.now()
-    months_ahead = set()
-    for offset in range(0, 15):
-        total = (now.year * 12 + now.month - 1) + offset
-        months_ahead.add(((total // 12) % 100, total % 12 + 1))
-    candidates = []
-    for prod, ex in PRODUCT_EXCHANGE.items():
-        for yy, mm in sorted(months_ahead):
-            code = f"{prod}{yy:02d}{mm:02d}"
-            candidates.append((ex, prod, yy, mm, code))
-    return candidates
-
-
-def _fetch_sina_batch(batch):
-    headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}
-    url = "https://hq.sinajs.cn/list=" + ",".join("nf_" + item[4].upper() for item in batch)
-    out = {}
-    r = get_httpx_client().get(url, headers=headers, timeout=8)
-    r.raise_for_status()
-    for line in r.content.decode("gbk", errors="replace").splitlines():
-        if '="' not in line:
-            continue
-        left, right = line.split('="', 1)
-        code = left.split("nf_")[-1].strip().upper()
-        fields = right.rsplit('"', 1)[0].split(",")
-        if not fields[0]:
-            continue
-        try:
-            price = float(fields[3] or 0)
-        except ValueError:
-            continue
-        if price > 0:
-            out[code] = (fields[0], price)
-    return out
-
-
-def _local_codes(ex, prod, yy, mm):
-    local = f"{prod}{yy % 10}{mm:02d}" if ex == "CZCE" else (f"{prod}{yy:02d}{mm:02d}" if ex == "CFFEX" else f"{prod.lower()}{yy:02d}{mm:02d}")
-    aliases = {local}
-    if ex == "CZCE":
-        aliases.add(f"{prod}{yy:02d}{mm:02d}")
-    elif ex != "CFFEX":
-        aliases.add(local.upper())
-    return local, aliases
+from broker.cntqsdk.api.auth_api import _credentials
+from broker.cntqsdk.api.contract_map import from_tq_symbol, to_tq_symbol
+from broker.cntqsdk.api.tq_session import close_session, import_tqsdk, open_session
 
 
 def master_contract_download(*args, **kwargs):
+    api_key, api_secret = _credentials()
+    if not api_key or not api_secret:
+        raise RuntimeError("Save TqSdk account and password in Broker Configuration before downloading contracts")
+    token = open_session(api_key, api_secret, timeout=30)
+    try:
+        from broker.cntqsdk.api.tq_session import get_session
+        session = get_session(token)
+        api = session.api
+
+        def _query():
+            quotes = []
+            for ins_class in ("FUTURE", "CONT"):
+                for ex in ("SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX"):
+                    quotes.extend(api.query_quotes(ins_class=ins_class, exchange_id=ex, expired=False) or [])
+            if not quotes:
+                raise RuntimeError("TqSdk query_quotes returned no active futures contracts")
+            df = api.query_symbol_info(quotes)
+            return df
+
+        df = session.call(_query)
+    finally:
+        close_session(token)
+
     rows = {}
-
-    def add(ex, local, display_symbol, name):
-        rows[(display_symbol, ex)] = contract_row(
-            display_symbol, ex, name or display_symbol, to_tq_symbol(local, ex), 1, "FUT", token=to_tq_symbol(local, ex)
-        )
-
-    candidates = _candidate_codes()
-    batches = [candidates[i:i + 60] for i in range(0, len(candidates), 60)]
-    quotes = {}
-    with ThreadPoolExecutor(max_workers=12) as pool:
-        for result in pool.map(_fetch_sina_batch, batches):
-            quotes.update(result)
-    for ex, prod, yy, mm, sina_code in candidates:
-        hit = quotes.get(sina_code.upper())
-        if not hit:
+    for r in df.to_dict("records"):
+        tq_sym = str(r.get("instrument_id") or "")
+        if not tq_sym or "@" in tq_sym and tq_sym.startswith("KQ.m@") is False:
             continue
-        local, aliases = _local_codes(ex, prod, yy, mm)
-        for sym in aliases:
-            add(ex, local, sym, f"{hit[0]} ({sym})")
-
+        try:
+            if tq_sym.startswith("KQ.m@"):
+                inner = tq_sym.split("@", 1)[1]
+                raw_ex, code = inner.split(".", 1)
+                symbol = f"{code.upper()}0"
+                exchange = raw_ex.upper()
+                is_main = True
+            else:
+                symbol, exchange = from_tq_symbol(tq_sym)
+                is_main = False
+            if exchange not in ("SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX"):
+                continue
+        except Exception:
+            continue
+        lotsize = int(float(r.get("volume_multiple") or 0) or 0)
+        tick = float(r.get("price_tick") or 0.01)
+        name = str(r.get("instrument_name") or symbol)
+        display = symbol if is_main else symbol.upper() if exchange == "CZCE" else symbol
+        row = contract_row(display, exchange, name, tq_sym, max(1, lotsize), "FUT", token=tq_sym, tick_size=tick)
+        rows[(row["symbol"], exchange)] = row
     if not rows:
-        raise RuntimeError("Sina futures quotes returned no active contracts")
+        raise RuntimeError("TqSdk symbol info returned no valid domestic futures contracts")
     return upsert_contracts(rows.values())

@@ -139,23 +139,6 @@ def run_child(port):
     flask_app = ns["app"]
     sio = ns["socketio"]
     flask_app.db_ready.wait()
-    from database.broker_keys_db import get_broker_keys, save_broker_keys
-    with flask_app.app_context():
-        gm_token = (os.environ.get("GM_TOKEN") or "").strip()
-        if gm_token:
-            stored = get_broker_keys("cngm")
-            if stored is None or not stored.api_key or stored.api_key == gm_token:
-                ok, msg = save_broker_keys("cngm", {"api_key": gm_token, "api_secret": ""})
-                if not ok:
-                    raise RuntimeError(f"save_broker_keys(cngm) failed: {msg}")
-        tq_user = (os.environ.get("TQ_USERNAME") or "").strip()
-        tq_pass = (os.environ.get("TQ_PASSWORD") or "").strip()
-        if tq_user and tq_pass:
-            stored = get_broker_keys("cntqsdk")
-            if stored is None or not stored.api_key or stored.api_key == tq_user:
-                ok, msg = save_broker_keys("cntqsdk", {"api_key": tq_user, "api_secret": tq_pass})
-                if not ok:
-                    raise RuntimeError(f"save_broker_keys(cntqsdk) failed: {msg}")
     from broker.cnhistory.hist1m import sync_1m
     sync_1m.start_background()
     host_ip = os.getenv("FLASK_HOST_IP", "127.0.0.1")

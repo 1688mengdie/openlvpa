@@ -27,7 +27,8 @@ function stripPythonCaches(dir) {
   }
 }
 
-export const CUSTOM_BROKERS = ['cnhistory', 'cnquotes', 'cntqsdk', 'cngm', 'yfinance', 'okx', 'binance', 'bybit', 'stooq', 'baostock', 'pytdx', 'tushare', 'finnhub', 'twelvedata', 'moex'];
+export const CUSTOM_BROKERS = ['cngm', 'cntqsdk', 'cnhistory', 'cnquotes', 'binance', 'okx', 'bybit'];
+const REMOVED_BROKERS = new Set(['baostock', 'pytdx', 'tushare', 'stooq', 'finnhub', 'twelvedata', 'yfinance', 'moex']);
 
 export function mergeEnvText(text) {
   const body = text.split(/\r?\n/).filter((line) => !/^[ \t]*(?:export[ \t]+)?FLASK_PORT[ \t]*=/.test(line)).join('\n');
@@ -35,7 +36,8 @@ export function mergeEnvText(text) {
   const m = body.match(/^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=[ \t]*['"]?([^'"\r\n]*)/m);
   const brokers = (m ? m[1] : '').split(',').map((b) => b.trim().toLowerCase()).filter(Boolean);
   for (const name of CUSTOM_BROKERS) if (!brokers.includes(name)) brokers.push(name);
-  const line = `VALID_BROKERS = '${brokers.join(',')}'`;
+  const kept = brokers.filter((b) => !REMOVED_BROKERS.has(b));
+  const line = `VALID_BROKERS = '${kept.join(',')}'`;
   return key.test(body) ? body.replace(key, () => line) : body.trimEnd() + '\n' + line + '\n';
 }
 
@@ -98,10 +100,6 @@ export function buildOpenAlgoRuntime(project, environment) {
   stripPythonCaches(join(app, 'tqdeps'));
   run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'gmdeps'), '--no-deps', 'gm==3.0.185'], source, environment);
   stripPythonCaches(join(app, 'gmdeps'));
-  run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'bsdeps'), '--no-deps', 'baostock==0.9.4'], source, environment);
-  stripPythonCaches(join(app, 'bsdeps'));
-  run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'tdxdeps'), '--no-deps', 'pytdx==1.72'], source, environment);
-  stripPythonCaches(join(app, 'tdxdeps'));
   const frontend = join(app, 'frontend');
   const env = { ...environment, OPENUI_TELEMETRY_DISABLED: '1' };
   try {
@@ -156,73 +154,80 @@ function patchOpenAlgoNativeDataRoutes(app) {
     }
     writeFileSync(p, raw.replace(from, to), 'utf8');
   };
-  const insertInFunction = (file, defName, anchor, insertText, argsExpr) => {
-    const p = join(app, file);
-    const raw = readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
-    const defIdx = raw.indexOf(defName);
-    if (defIdx === -1) throw new Error(`function not found: ${defName}`);
-    const at = raw.indexOf(anchor, defIdx);
-    if (at === -1) throw new Error(`anchor not found after ${defName}`);
-    const next = raw.slice(0, at) + insertText(argsExpr) + raw.slice(at);
-    writeFileSync(p, next, 'utf8');
-  };
-
-  cpSync(
-    fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/services/lvpa_data_route.py', import.meta.url)),
-    join(app, 'services', 'lvpa_data_route.py'),
-  );
-
   replaceOnce(
     'utils/constants.py',
     '    EXCHANGE_CRYPTO,\n]',
     '    EXCHANGE_CRYPTO,\n    "SH", "SZ", "BJ", "SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX",\n]',
   );
-  const importAnchor = '    broker_module = import_broker_module(broker)\n';
-  const routeInsert = (argsExpr) =>
-    `    from services.lvpa_data_route import resolve_data_route\n    broker, auth_token = resolve_data_route(${argsExpr})\n`;
   replaceOnce(
     'utils/constants.py',
     '    "D",\n    "W",\n    "M",\n    "Q",\n    "Y",\n]',
     '    "D",\n    "W",\n    "M",\n    "Q",\n    "Y",\n    "aggTrades",\n]',
   );
-  insertInFunction(
+  replaceOnce(
+    'utils/broker_keys.py',
+    '    "zerodha": "Zerodha",\n}',
+    '    "zerodha": "Zerodha",\n    "cngm": "CNGM 掘金",\n    "cntqsdk": "TqSdk 天勤",\n    "cnhistory": "CNHistory",\n    "cnquotes": "CNQuotes",\n    "binance": "Binance",\n    "okx": "OKX",\n    "bybit": "Bybit"\n}',
+  );
+  replaceOnce(
+    'utils/broker_keys.py',
+    '    if stored is None or not stored.api_key:\n        return None\n',
+    '    if broker in ("cngm", "cnhistory", "cnquotes", "binance", "okx", "bybit") and (stored is None or not stored.api_key):\n        return BrokerKeys(\n            broker=broker,\n            source="public",\n            api_key="",\n            api_secret="",\n            api_key_market="",\n            api_secret_market="",\n            redirect_url=default_redirect_url(broker),\n        )\n    if stored is None or not stored.api_key:\n        return None\n',
+  );
+  replaceOnce(
+    'blueprints/broker_config.py',
+    '    configured = bool(values.get("api_key"))\n',
+    '    configured = bool(values.get("api_key")) or broker in ("cngm", "cnhistory", "cnquotes", "binance", "okx", "bybit")\n',
+  );
+  replaceOnce(
+    'utils/broker_setup_guide.py',
+    '    },\n}\n\n\ndef guide(broker):',
+    '    },\n    "cngm": {\n        "name": "CNGM 掘金",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Signs in automatically with the local Goldminer terminal (gmterm-serv) token. Optionally save a GM Token as API Key and your GM account_id as API Secret for order placement.",\n        "redirect_hint": "",\n    },\n    "cntqsdk": {\n        "name": "TqSdk 天勤",\n        "sign_in": "saved_keys",\n        "fields": ({"key": "api_key", "label": "TqSdk Account", "hint": "TqSdk account username (API Key slot).", "secret": False, "required": True}, {"key": "api_secret", "label": "TqSdk Password", "hint": "TqSdk account password (API Secret slot).", "secret": True, "required": True},),\n        "banner": "Sign in with your TqSdk (Kuaiqi) account and password. Uses TqAuth with TqKq simulation by default; set TQ_BROKER_ID, TQ_ACCOUNT_ID and TQ_ACCOUNT_PASSWORD in .env for TqAccount.",\n        "redirect_hint": "",\n    },\n    "cnhistory": {\n        "name": "CNHistory",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public CNHistory market data: no broker API key or secret is required. Login checks public quote availability and opens a market-data session.",\n        "redirect_hint": "",\n    },\n    "cnquotes": {\n        "name": "CNQuotes",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public CNQuotes market data: no broker API key or secret is required. Login checks public quote availability and opens a market-data session.",\n        "redirect_hint": "",\n    },\n    "binance": {\n        "name": "Binance",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public Binance perpetual market data only: no API key is required. Login checks Binance public server time. This feed is read-only and does not place orders.",\n        "redirect_hint": "",\n    },\n    "okx": {\n        "name": "OKX",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public OKX perpetual market data only: no API key is required. Login checks OKX public server time. This feed is read-only and does not place orders.",\n        "redirect_hint": "",\n    },\n    "bybit": {\n        "name": "Bybit",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public Bybit perpetual market data only: no API key is required. Login checks Bybit public server time. This feed is read-only and does not place orders.",\n        "redirect_hint": "",\n    },\n}\n\n\ndef guide(broker):',
+  );
+  replaceOnce(
+    'utils/broker_login.py',
+    '        "rmoney",\n    }\n)',
+    '        "rmoney",\n        "cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit",\n    }\n)',
+  );
+  replaceOnce(
+    'blueprints/brlogin.py',
+    '    else:\n        code = request.args.get("code") or request.args.get("request_token")\n        logger.debug("Generic broker - callback code present: %s", bool(code))',
+    '    elif broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n        auth_token, error_message = auth_function(None)\n        forward_url = "broker.html"\n\n    else:\n        code = request.args.get("code") or request.args.get("request_token")\n        logger.debug("Generic broker - callback code present: %s", bool(code))',
+  );
+  replaceOnce(
     'services/history_service.py',
-    'def get_history_with_auth(',
-    importAnchor,
-    () =>
-      '    from services.lvpa_data_route import resolve_data_route\n' +
-      '    if interval == "aggTrades":\n' +
-      '        broker, auth_token = "cnhistory", (auth_token or "cnhistory")\n' +
-      '    else:\n' +
-      '        broker, auth_token = resolve_data_route(broker, symbol, exchange, auth_token)\n',
-    'broker, symbol, exchange, auth_token',
+    '    # Validate symbol and exchange before making broker API call\n    is_valid, error_msg = validate_symbol_exchange(symbol, exchange)\n    if not is_valid:\n        return False, {"status": "error", "message": error_msg}, 400\n',
+    '    # Validate symbol and exchange before making broker API call\n    if broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n        is_valid, error_msg = exchange.upper() in VALID_EXCHANGES, None\n    else:\n        is_valid, error_msg = validate_symbol_exchange(symbol, exchange)\n    if not is_valid:\n        return False, {"status": "error", "message": error_msg or "Unsupported exchange"}, 400\n',
   );
-  insertInFunction('services/quotes_service.py', 'def get_quotes_with_auth(', importAnchor, routeInsert, 'broker, symbol, exchange, auth_token');
-  insertInFunction('services/quotes_service.py', 'def get_multiquotes_with_auth(', importAnchor, routeInsert, 'broker, valid_symbols[0].get("symbol", ""), valid_symbols[0].get("exchange", ""), auth_token');
-  insertInFunction('services/depth_service.py', 'def get_depth_with_auth(', importAnchor, routeInsert, 'broker, symbol, exchange, auth_token');
   replaceOnce(
-    'blueprints/broker_credentials.py',
-    '    return jsonify({"status": "success", "data": capabilities})',
-    [
-      '    from utils.plugin_loader import _broker_capabilities',
-      '    extra_exchanges = []',
-      '    for cap in _broker_capabilities.values():',
-      '        for ex in cap.get("supported_exchanges", []):',
-      '            if ex not in extra_exchanges:',
-      '                extra_exchanges.append(ex)',
-      '    merged = list(dict.fromkeys(list(capabilities.get("supported_exchanges", [])) + extra_exchanges))',
-      '    return jsonify({"status": "success", "data": {**capabilities, "supported_exchanges": merged}})',
-    ].join('\n'),
+    'services/quotes_service.py',
+    '    # Validate symbol and exchange before making broker API call\n    is_valid, error_msg = validate_symbol_exchange(symbol, exchange)\n    if not is_valid:\n        return False, {"status": "error", "message": error_msg}, 400\n',
+    '    # Validate symbol and exchange before making broker API call\n    if broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n        is_valid, error_msg = exchange.upper() in VALID_EXCHANGES, None\n    else:\n        is_valid, error_msg = validate_symbol_exchange(symbol, exchange)\n    if not is_valid:\n        return False, {"status": "error", "message": error_msg or "Unsupported exchange"}, 400\n',
+  );
+  replaceOnce(
+    'services/depth_service.py',
+    '    # Validate symbol and exchange before making broker API call\n    is_valid, error_msg = validate_symbol_exchange(symbol, exchange)\n    if not is_valid:\n        return False, {"status": "error", "message": error_msg}, 400\n',
+    '    # Validate symbol and exchange before making broker API call\n    if broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n        is_valid, error_msg = exchange.upper() in VALID_EXCHANGES, None\n    else:\n        is_valid, error_msg = validate_symbol_exchange(symbol, exchange)\n    if not is_valid:\n        return False, {"status": "error", "message": error_msg or "Unsupported exchange"}, 400\n',
+  );
+  replaceOnce(
+    'services/quotes_service.py',
+    '    all_valid, validated_symbols, first_error = validate_symbols_bulk(symbols)\n',
+    '    if broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n        validated_symbols = []\n        for item in symbols:\n            ex_ok = str(item.get("exchange") or "").upper() in VALID_EXCHANGES\n            err = None if ex_ok else "Unsupported exchange"\n            validated_symbols.append({**item, "valid": ex_ok, "error": err})\n        all_valid = all(i["valid"] for i in validated_symbols)\n        first_error = None if all_valid else "Unsupported exchange"\n    else:\n        all_valid, validated_symbols, first_error = validate_symbols_bulk(symbols)\n',
+  );
+  replaceOnce(
+    'services/history_service.py',
+    '        # Ensure all responses include \'oi\' field, set to 0 if not present\n        if "oi" not in df.columns:\n            df["oi"] = 0\n',
+    '        # Ensure all responses include \'oi\' field; custom brokers keep missing oi as None instead of 0\n        if broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n            values = df["oi"].tolist() if "oi" in df.columns else [None] * len(df)\n            df["oi"] = pd.Series([None if pd.isna(v) else v for v in values], index=df.index, dtype=object)\n        elif "oi" not in df.columns:\n            df["oi"] = 0\n',
   );
   replaceOnce(
     'frontend/src/hooks/useSupportedExchanges.ts',
-    "const FNO_CODES = new Set(['NFO', 'BFO', 'MCX', 'CDS', 'BCD', 'NCO', 'NCDEX', 'CRYPTO'])",
-    "const FNO_CODES = new Set(['NFO', 'BFO', 'MCX', 'CDS', 'BCD', 'NCO', 'NCDEX', 'CRYPTO', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'INE', 'GFEX'])",
+    'const FNO_CODES = new Set([\'NFO\', \'BFO\', \'MCX\', \'CDS\', \'BCD\', \'NCO\', \'NCDEX\', \'CRYPTO\'])',
+    'const FNO_CODES = new Set([\'NFO\', \'BFO\', \'MCX\', \'CDS\', \'BCD\', \'NCO\', \'NCDEX\', \'CRYPTO\', \'SH\', \'SZ\', \'BJ\', \'SHFE\', \'DCE\', \'CZCE\', \'CFFEX\', \'INE\', \'GFEX\'])',
   );
   replaceOnce(
     'frontend/src/hooks/useSupportedExchanges.ts',
-    "const FALLBACK_EXCHANGES = ['NSE', 'BSE', 'NFO', 'BFO', 'CDS', 'MCX', 'CRYPTO']",
-    "const FALLBACK_EXCHANGES = ['NSE', 'BSE', 'NFO', 'BFO', 'CDS', 'MCX', 'CRYPTO', 'SH', 'SZ', 'SHFE', 'DCE', 'CZCE', 'CFFEX']",
+    'const FALLBACK_EXCHANGES = [\'NSE\', \'BSE\', \'NFO\', \'BFO\', \'CDS\', \'MCX\', \'CRYPTO\']',
+    'const FALLBACK_EXCHANGES = [\'NSE\', \'BSE\', \'NFO\', \'BFO\', \'CDS\', \'MCX\', \'CRYPTO\', \'SH\', \'SZ\', \'BJ\', \'SHFE\', \'DCE\', \'CZCE\', \'CFFEX\', \'INE\', \'GFEX\']',
   );
 }
 

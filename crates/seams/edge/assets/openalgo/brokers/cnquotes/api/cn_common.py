@@ -67,7 +67,7 @@ SINA_FUT_TYPE = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60}
 
 TZ_SH = ZoneInfo("Asia/Shanghai")
 COLUMNS = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
-DB_PATH = Path(__file__).resolve().parents[3] / "db" / "cnhistory_klines.db"
+DB_PATH = Path(__file__).resolve().parents[3] / "db" / "cnquotes_klines.db"
 _WRITE_LOCK = threading.Lock()
 
 
@@ -80,7 +80,7 @@ def _db_conn():
         "CREATE TABLE IF NOT EXISTS klines ("
         "symbol TEXT NOT NULL, exchange TEXT NOT NULL, interval TEXT NOT NULL, "
         "ts INTEGER NOT NULL, open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, "
-        "close REAL NOT NULL, volume REAL NOT NULL, oi REAL NOT NULL DEFAULT 0, "
+        "close REAL NOT NULL, volume REAL NOT NULL, oi REAL, "
         "PRIMARY KEY (symbol, exchange, interval, ts))"
     )
     conn.execute(
@@ -218,7 +218,7 @@ def _fetch_em_klines(symbol, exchange, interval, start_ts, end_date_str):
     is_day = interval in ("D", "W", "M")
     for line in payload.get("klines") or []:
         parts = line.split(",")
-        rows.append((_to_ts(parts[0], is_day), float(parts[1]), float(parts[3]), float(parts[4]), float(parts[2]), float(parts[5]) * 100, 0.0))
+        rows.append((_to_ts(parts[0], is_day), float(parts[1]), float(parts[3]), float(parts[4]), float(parts[2]), float(parts[5]) * 100, None))
     return rows
 
 
@@ -270,7 +270,7 @@ def _fetch_tx_min(symbol, exchange, interval):
     rows = []
     for item in arr:
         ts = int(datetime.strptime(item[0], "%Y%m%d%H%M").replace(tzinfo=TZ_SH).timestamp())
-        rows.append((ts, float(item[1]), float(item[3]), float(item[4]), float(item[2]), float(item[5]) * 100, 0.0))
+        rows.append((ts, float(item[1]), float(item[3]), float(item[4]), float(item[2]), float(item[5]) * 100, None))
     return rows
 
 
@@ -290,7 +290,7 @@ def _fetch_sina_fut(symbol, interval, start_ts):
         arr = json.loads(m.group(1)) if m else None
         for item in arr or []:
             ts = _to_ts(item["d"], False)
-            all_rows[ts] = (ts, float(item["o"]), float(item["h"]), float(item["l"]), float(item["c"]), float(item["v"]), float(item.get("p") or 0))
+            all_rows[ts] = (ts, float(item["o"]), float(item["h"]), float(item["l"]), float(item["c"]), float(item["v"]), _opt_float(item.get("p")))
         return [all_rows[k] for k in sorted(all_rows)]
     end_param = ""
     for _ in range(8):
@@ -303,7 +303,7 @@ def _fetch_sina_fut(symbol, interval, start_ts):
             break
         for item in arr:
             ts = _to_ts(item["d"], True)
-            all_rows[ts] = (ts, float(item["o"]), float(item["h"]), float(item["l"]), float(item["c"]), float(item["v"]), float(item.get("p") or 0))
+            all_rows[ts] = (ts, float(item["o"]), float(item["h"]), float(item["l"]), float(item["c"]), float(item["v"]), _opt_float(item.get("p")))
         oldest = min(_to_ts(x["d"], True) for x in arr)
         if oldest <= start_ts or len(arr) < 2000:
             break
@@ -320,7 +320,7 @@ def _fetch_sina_fut(symbol, interval, start_ts):
     grouped = df.set_index("dt").resample(rule, label="left", closed="left").agg(
         {"ts": "first", "open": "first", "high": "max", "low": "min", "close": "last", "volume": "sum", "oi": "last"}
     ).dropna(subset=["open"])
-    return [(int(r.ts), float(r.open), float(r.high), float(r.low), float(r.close), float(r.volume), float(r.oi)) for r in grouped.itertuples()]
+    return [(int(r.ts), float(r.open), float(r.high), float(r.low), float(r.close), float(r.volume), float(r.oi) if pd.notna(r.oi) else None) for r in grouped.itertuples()]
 
 
 def periods_cn():
@@ -419,6 +419,16 @@ def _float(v):
         return 0.0
 
 
+def _opt_float(v):
+    try:
+        if v is None or v == "" or pd.isna(v):
+            return None
+        f = float(v)
+        return f if f == f else None
+    except (TypeError, ValueError):
+        return None
+
+
 def fetch_snapshots(pairs):
     result = {}
     stock_pairs = [(s, e) for s, e in pairs if e.upper() in STOCK_EXCHANGES]
@@ -443,10 +453,10 @@ def fetch_snapshots(pairs):
             item = {
                 "open": _float(f[5]), "high": _float(f[33]), "low": _float(f[34]),
                 "ltp": _float(f[3]), "prev_close": _float(f[4]), "volume": int(_float(f[6]) * 100),
-                "oi": 0, "bid": bids[0]["price"], "ask": asks[0]["price"],
+                "oi": None, "bid": bids[0]["price"], "ask": asks[0]["price"],
                 "bids": bids, "asks": asks,
-                "upper_circuit": _float(f[47]) if len(f) > 48 else 0,
-                "lower_circuit": _float(f[48]) if len(f) > 48 else 0,
+                "upper_circuit": _opt_float(f[47]) if len(f) > 48 else None,
+                "lower_circuit": _opt_float(f[48]) if len(f) > 48 else None,
             }
             raw_code = f[2]
             for s, e in batch:
@@ -491,8 +501,8 @@ def fetch_snapshots(pairs):
             by_sym[scode] = {
                 "open": op_v, "high": hi_v, "low": lo_v,
                 "ltp": ltp_v, "prev_close": prev_v, "volume": int(_float(vol)),
-                "oi": int(_float(oi)), "bid": bid_v, "ask": ask_v,
-                "bids": bids, "asks": asks, "upper_circuit": 0, "lower_circuit": 0,
+                "oi": _opt_float(oi), "bid": bid_v, "ask": ask_v,
+                "bids": bids, "asks": asks, "upper_circuit": None, "lower_circuit": None,
                 "last_trade_quantity": 0,
             }
         for s, e in fut_pairs:

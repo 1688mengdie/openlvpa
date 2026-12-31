@@ -89,7 +89,7 @@
 
 ## 3. OpenLVPA 行情链路与原生路由（纠偏重点）
 
-- OpenLVPA 的所有国内与加密行情请求都走原生 `/api/v1/*`（主要是 `/api/v1/history`、`/api/v1/quotes` 等）。`services/lvpa_data_route.py` 在原生 `history_service` 等服务内做数据源路由选择。
+- OpenLVPA 的所有国内与加密行情请求都走原生 `/api/v1/*`（主要是 `/api/v1/history`、`/api/v1/quotes` 等），由原生 `history_service` 等服务按当前登录券商直接分发到 `broker.<名称>.api.*` 插件，不做跨券商强制路由。
 - **没有私有 HTTP 服务，也没有已拆除的 `/api/v1/orderflow` 旁路**。凡是网上或旧文档提到「连本地某个固定代理端口拉 delta / 主动买卖指标」的说法一律作废，不要照抄。
 - **1m 本地缓存与同步**：MiniApp 启动脚本会拉起 `cnhistory` 的后台 1m 同步 daemon 线程，把增量 1m K 线持续落入本地 SQLite，减少重复向公共源拉取。
 - **OI（持仓量）同源连续原则**：历史与实时 OI 必须来自**同一交易所同一接口体系**的连续序列（例如币安历史用 `/futures/data/openInterestHist`、实时用 `/fapi/v1/openInterest`，同一所内衔接）。**严禁把不同交易所的 OI 拼起来算变化量**，那会产生虚假的巨大跳变。

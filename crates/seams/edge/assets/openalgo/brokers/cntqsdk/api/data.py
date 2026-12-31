@@ -1,6 +1,8 @@
 import math
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+SH_TZ = timezone(timedelta(hours=8))
 
 import pandas as pd
 
@@ -29,7 +31,7 @@ def _quote_dict(quote):
         "ltp": clean_float(getattr(quote, "last_price", 0)),
         "prev_close": clean_float(getattr(quote, "pre_close", 0)) or clean_float(getattr(quote, "pre_settlement", 0)),
         "volume": int(clean_float(getattr(quote, "volume", 0))),
-        "oi": int(clean_float(getattr(quote, "open_interest", 0))),
+        "oi": _oi_float(getattr(quote, "open_interest", None)),
     }
 
 
@@ -61,18 +63,31 @@ class BrokerData:
         if interval not in INTERVAL_SECONDS:
             raise ValueError(f"Unsupported cntqsdk interval: {interval}")
         secs = INTERVAL_SECONDS[interval]
-        start_ts = int(datetime.fromisoformat(str(start_date)[:10]).replace(tzinfo=timezone.utc).timestamp())
-        end_ts = int(datetime.fromisoformat(str(end_date)[:10]).replace(tzinfo=timezone.utc).timestamp()) + 86400 - 1
+        start_ts = int(datetime.fromisoformat(str(start_date)[:10]).replace(tzinfo=SH_TZ).timestamp())
+        end_ts = int(datetime.fromisoformat(str(end_date)[:10]).replace(tzinfo=SH_TZ).timestamp()) + 86400 - 1
         span = max(1, (end_ts - start_ts) // secs + 5)
-        count = min(10000, max(50, span))
         session = require_session(self.auth_token)
         tq_symbol = to_tq_symbol(symbol, exchange)
 
         def _fetch():
+            # get_kline_serial always pages back from the latest bar (max 10000 per call).
+            # Grow data_length so older windows are reached; bounded by tqsdk free-window caps.
             api = session.api
-            df = api.get_kline_serial(tq_symbol, secs, data_length=count)
+            target = min(50_000, max(200, span))
+            df = api.get_kline_serial(tq_symbol, secs, data_length=target)
             api.wait_update(deadline=time.time() + 2)
-            return df.copy()
+            for size in (10_000, 20_000, 50_000):
+                if df is None or df.empty or "datetime" not in df.columns:
+                    break
+                oldest = int(df["datetime"].astype("int64").iloc[0] // 10**9)
+                if oldest <= start_ts or size >= target:
+                    break
+                next_len = min(50_000, max(size, target))
+                df = api.get_kline_serial(tq_symbol, secs, data_length=next_len)
+                api.wait_update(deadline=time.time() + 2)
+                if next_len == size:
+                    break
+            return df.copy() if df is not None else None
 
         df = session.call(_fetch)
         if df is None or df.empty or "datetime" not in df.columns:
@@ -98,9 +113,9 @@ class BrokerData:
             seg = buckets.get(bt)
             deltas.append(float(seg[0] - seg[1]) if seg is not None else None)
             sources.append("quote_rule_estimated" if seg is not None else None)
-        out["oi"] = [None if v is None or (isinstance(v, float) and math.isnan(v)) else v for v in out["oi"]]
-        out["delta"] = deltas
-        out["delta_source"] = sources
+        out["oi"] = pd.Series([None if v is None or (isinstance(v, float) and math.isnan(v)) else v for v in out["oi"]], index=out.index, dtype=object)
+        out["delta"] = pd.Series(deltas, index=out.index, dtype=object)
+        out["delta_source"] = pd.Series(sources, index=out.index, dtype=object)
         return out[cols]
 
     def get_quotes(self, symbol, exchange):

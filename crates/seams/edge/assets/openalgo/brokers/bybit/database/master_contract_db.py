@@ -1,5 +1,5 @@
 from broker._shared.contract_store import contract_row, upsert_contracts
-from broker.bybit.api.http_feed import http_get
+from broker._shared.http_feed import http_get
 
 
 def master_contract_download(*args, **kwargs):
@@ -16,10 +16,13 @@ def master_contract_download(*args, **kwargs):
         for item in res.get("list") or []:
             if item.get("quoteCoin") == "USDT" and item.get("status") == "Trading":
                 s = item["symbol"]
-                pairs.append((s, s))
+                lot = item.get("lotSizeFilter") or {}
+                step = float(lot.get("qtyStep") or 1) or 1
+                tick = float(lot.get("tickSize") or 0.01) or 0.01
+                pairs.append((s, s, max(1, int(step)), tick))
         cursor = res.get("nextPageCursor")
         if not cursor:
             break
     if not pairs:
         raise RuntimeError("Bybit instruments-info returned no Trading USDT symbols")
-    return upsert_contracts([contract_row(s, "CRYPTO", s, s, 1, "CRYPTO", token=s) for s, _ in pairs])
+    return upsert_contracts([contract_row(s, "CRYPTO", s, s, lotsize, "perpetual", token=s, tick_size=tick) for s, _, lotsize, tick in pairs])

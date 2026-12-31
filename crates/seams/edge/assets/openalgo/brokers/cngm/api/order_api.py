@@ -27,6 +27,8 @@ def _place(data, auth):
     token, account_id = parse_auth_token(auth)
     if not token:
         return _err("No GM token in auth session; please log in to CN GM", 503)
+    if not account_id:
+        return _err("GM order placement requires an account_id: save your GM account_id in the API Secret field", 400)
     try:
         gm_symbol = to_gm_symbol(data.get("symbol", ""), data.get("exchange", ""))
         positions = None

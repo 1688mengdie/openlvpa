@@ -71339,16 +71339,6 @@
     "zh-CN": "Bybit 加密货币",
     "zh-TW": "Bybit 加密貨幣"
   },
-  "Stooq Daily": {
-    "en-US": "Stooq Daily",
-    "zh-CN": "Stooq 美股日线",
-    "zh-TW": "Stooq 美股日線"
-  },
-  "BaoStock A-Shares": {
-    "en-US": "BaoStock A-Shares",
-    "zh-CN": "BaoStock A股",
-    "zh-TW": "BaoStock A股"
-  },
   "Free China A-share and futures historical bars with local cache (no token)": {
     "en-US": "Free China A-share and futures historical bars with local cache (no token)",
     "zh-CN": "免费中国 A 股与期货历史 K 线，带本地缓存（免 Token）",
@@ -71388,16 +71378,6 @@
     "en-US": "Free Bybit crypto bars and quotes (no token)",
     "zh-CN": "免费 Bybit 加密货币 K 线与报价（免 Token）",
     "zh-TW": "免費 Bybit 加密貨幣 K 線與報價（免 Token）"
-  },
-  "Free US daily bars from Stooq CSV (no token)": {
-    "en-US": "Free US daily bars from Stooq CSV (no token)",
-    "zh-CN": "免费 Stooq 美股日线 CSV 行情（免 Token）",
-    "zh-TW": "免費 Stooq 美股日線 CSV 行情（免 Token）"
-  },
-  "Free A-share and index daily/intraday bars via BaoStock (no token)": {
-    "en-US": "Free A-share and index daily/intraday bars via BaoStock (no token)",
-    "zh-CN": "免费 BaoStock A 股与指数日线/分钟线（免 Token）",
-    "zh-TW": "免費 BaoStock A 股與指數日線/分鐘線（免 Token）"
   },
   "Binance API Key (optional for trading)": {
     "en-US": "Binance API Key (optional for trading)",
@@ -71699,75 +71679,10 @@
     "zh-CN": "来自通达信公开服务器的免费 A 股日线/分钟线与五档深度",
     "zh-TW": "來自通達信公開伺服器的免費 A 股日線/分鐘線與五檔深度"
   },
-  "Tushare Pro A-share daily and minute bars (token required)": {
-    "en-US": "Tushare Pro A-share daily and minute bars (token required)",
-    "zh-CN": "Tushare Pro A 股日线与分钟线（需要 Token）",
-    "zh-TW": "Tushare Pro A 股日線與分鐘線（需要 Token）"
-  },
-  "Tushare Token": {
-    "en-US": "Tushare Token",
-    "zh-CN": "Tushare Token",
-    "zh-TW": "Tushare Token"
-  },
-  "Paste Tushare token": {
-    "en-US": "Paste Tushare token",
-    "zh-CN": "粘贴 Tushare Token",
-    "zh-TW": "貼上 Tushare Token"
-  },
-  "US stock quotes and candles from Finnhub (API token required)": {
-    "en-US": "US stock quotes and candles from Finnhub (API token required)",
-    "zh-CN": "来自 Finnhub 的美股行情与 K 线（需要 API Token）",
-    "zh-TW": "來自 Finnhub 的美股行情與 K 線（需要 API Token）"
-  },
-  "Finnhub API Token": {
-    "en-US": "Finnhub API Token",
-    "zh-CN": "Finnhub API Token",
-    "zh-TW": "Finnhub API Token"
-  },
-  "Paste Finnhub API token": {
-    "en-US": "Paste Finnhub API token",
-    "zh-CN": "粘贴 Finnhub API Token",
-    "zh-TW": "貼上 Finnhub API Token"
-  },
-  "Global stock and FX bars from Twelve Data (API key required)": {
-    "en-US": "Global stock and FX bars from Twelve Data (API key required)",
-    "zh-CN": "来自 Twelve Data 的全球股票与外汇 K 线（需要 API Key）",
-    "zh-TW": "來自 Twelve Data 的全球股票與外匯 K 線（需要 API Key）"
-  },
-  "Twelve Data API Key": {
-    "en-US": "Twelve Data API Key",
-    "zh-CN": "Twelve Data API Key",
-    "zh-TW": "Twelve Data API Key"
-  },
-  "Paste Twelve Data API key": {
-    "en-US": "Paste Twelve Data API key",
-    "zh-CN": "粘贴 Twelve Data API Key",
-    "zh-TW": "貼上 Twelve Data API Key"
-  },
-  "MOEX Russia": {
-    "en-US": "MOEX Russia",
-    "zh-CN": "莫斯科交易所 (MOEX)",
-    "zh-TW": "莫斯科交易所 (MOEX)"
-  },
   "Free Russian stock quotes and candles from Moscow Exchange (no token)": {
     "en-US": "Free Russian stock quotes and candles from Moscow Exchange (no token)",
     "zh-CN": "来自莫斯科交易所的免费俄股行情与 K 线（无需 Token）",
     "zh-TW": "來自莫斯科交易所的免費俄股行情與 K 線（無需 Token）"
-  },
-  "Tushare Pro": {
-    "en-US": "Tushare Pro",
-    "zh-CN": "Tushare Pro",
-    "zh-TW": "Tushare Pro"
-  },
-  "Finnhub US": {
-    "en-US": "Finnhub US",
-    "zh-CN": "Finnhub 美股",
-    "zh-TW": "Finnhub 美股"
-  },
-  "Twelve Data": {
-    "en-US": "Twelve Data",
-    "zh-CN": "Twelve Data",
-    "zh-TW": "Twelve Data"
   },
   "{0} call{s}": {
     "zh-TW": "{0} 次呼叫",
@@ -72113,5 +72028,50 @@
     "en-US": "Your broker lists its trades under the exchange's order number, so OpenAlgo cannot tell which strategy a trade is from. The Order Book shows it.",
     "zh-CN": "券商按交易所订单号列出成交，因此 OpenAlgo 无法判断一笔成交来自哪个策略。订单簿中会显示它。",
     "zh-TW": "券商按交易所訂單號列出成交，因此 OpenAlgo 無法判斷一筆成交來自哪個策略。訂單簿中會顯示它。"
+  },
+  "Signs in automatically with the local Goldminer terminal (gmterm-serv) token. Optionally save a GM Token as API Key and your GM account_id as API Secret for order placement.": {
+    "en-US": "Signs in automatically with the local Goldminer terminal (gmterm-serv) token. Optionally save a GM Token as API Key and your GM account_id as API Secret for order placement.",
+    "zh-CN": "自动使用本机掘金终端（gmterm-serv）的本地 token 登录。如需下单，可选在券商配置中保存 GM Token（API Key）与掘金资金账号 account_id（API Secret）。",
+    "zh-TW": "自動使用本機掘金立端（gmterm-serv）的本機 token 登入。如需下單，可選在券商設定中儲存 GM Token（API Key）與掘金資金帳號 account_id（API Secret）。"
+  },
+  "Sign in with your TqSdk (Kuaiqi) account and password. Uses TqAuth with TqKq simulation by default; set TQ_BROKER_ID, TQ_ACCOUNT_ID and TQ_ACCOUNT_PASSWORD in .env for TqAccount.": {
+    "en-US": "Sign in with your TqSdk (Kuaiqi) account and password. Uses TqAuth with TqKq simulation by default; set TQ_BROKER_ID, TQ_ACCOUNT_ID and TQ_ACCOUNT_PASSWORD in .env for TqAccount.",
+    "zh-CN": "使用天勤（快期）账号密码登录。默认通过 TqAuth 接入 TqKq 快期模拟；在 .env 设置 TQ_BROKER_ID、TQ_ACCOUNT_ID 与 TQ_ACCOUNT_PASSWORD 后走 TqAccount 实盘。",
+    "zh-TW": "使用天勤（快期）帳號密碼登入。預設透過 TqAuth 接入 TqKq 快期模擬；在 .env 設定 TQ_BROKER_ID、TQ_ACCOUNT_ID 與 TQ_ACCOUNT_PASSWORD 後走 TqAccount 實盤。"
+  },
+  "Public CNHistory market data: no broker API key or secret is required. Login checks public quote availability and opens a market-data session.": {
+    "en-US": "Public CNHistory market data: no broker API key or secret is required. Login checks public quote availability and opens a market-data session.",
+    "zh-CN": "CNHistory 公开行情：无需券商 API Key 或 Secret。登录时检测公开行情接口可用性并建立行情会话。",
+    "zh-TW": "CNHistory 公開行情：無需券商 API Key 或 Secret。登入時檢測公開行情介面可用性並建立行情會話。"
+  },
+  "Public CNQuotes market data: no broker API key or secret is required. Login checks public quote availability and opens a market-data session.": {
+    "en-US": "Public CNQuotes market data: no broker API key or secret is required. Login checks public quote availability and opens a market-data session.",
+    "zh-CN": "CNQuotes 公开行情：无需券商 API Key 或 Secret。登录时检测公开行情接口可用性并建立行情会话。",
+    "zh-TW": "CNQuotes 公開行情：無需券商 API Key 或 Secret。登入時檢測公開行情介面可用性並建立行情會話。"
+  },
+  "Public Binance perpetual market data only: no API key is required. Login checks Binance public server time. This feed is read-only and does not place orders.": {
+    "en-US": "Public Binance perpetual market data only: no API key is required. Login checks Binance public server time. This feed is read-only and does not place orders.",
+    "zh-CN": "币安永续公开行情（只读）：无需 API Key。登录时检测币安公开服务器时间。该行情源不执行下单。",
+    "zh-TW": "幣安永續公開行情（唯讀）：無需 API Key。登入時檢測幣安公開伺服器時間。該行情源不執行下單。"
+  },
+  "Public OKX perpetual market data only: no API key is required. Login checks OKX public server time. This feed is read-only and does not place orders.": {
+    "en-US": "Public OKX perpetual market data only: no API key is required. Login checks OKX public server time. This feed is read-only and does not place orders.",
+    "zh-CN": "OKX 永续公开行情（只读）：无需 API Key。登录时检测 OKX 公开服务器时间。该行情源不执行下单。",
+    "zh-TW": "OKX 永續公開行情（唯讀）：無需 API Key。登入時檢測 OKX 公開伺服器時間。該行情源不執行下單。"
+  },
+  "Public Bybit perpetual market data only: no API key is required. Login checks Bybit public server time. This feed is read-only and does not place orders.": {
+    "en-US": "Public Bybit perpetual market data only: no API key is required. Login checks Bybit public server time. This feed is read-only and does not place orders.",
+    "zh-CN": "Bybit 永续公开行情（只读）：无需 API Key。登录时检测 Bybit 公开服务器时间。该行情源不执行下单。",
+    "zh-TW": "Bybit 永續公開行情（唯讀）：無需 API Key。登入時檢測 Bybit 公開伺服器時間。該行情源不執行下單。"
+  },
+  "TqSdk Account": {
+    "en-US": "TqSdk Account",
+    "zh-CN": "TqSdk 账号",
+    "zh-TW": "TqSdk 帳號"
+  },
+  "TqSdk Password": {
+    "en-US": "TqSdk Password",
+    "zh-CN": "TqSdk 密码",
+    "zh-TW": "TqSdk 密碼"
   }
 }

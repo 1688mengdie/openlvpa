@@ -8,13 +8,13 @@ def norm_symbol(symbol, exchange):
     return m.group(1).upper() + m.group(2)[-3:] if m else str(symbol)
 
 
-def contract_row(symbol, exchange, name, brsymbol, lotsize, itype, token=None):
+def contract_row(symbol, exchange, name, brsymbol, lotsize, itype, token=None, tick_size=0.01):
     symbol = norm_symbol(symbol, exchange)
     return {
         "symbol": symbol, "brsymbol": str(brsymbol or symbol), "name": str(name or symbol),
         "exchange": exchange, "brexchange": exchange, "token": str(token or brsymbol or symbol),
         "expiry": None, "strike": 0.0, "lotsize": lotsize,
-        "instrumenttype": itype, "tick_size": 0.01, "contract_value": 1.0,
+        "instrumenttype": itype, "tick_size": tick_size, "contract_value": 1.0,
     }
 
 
@@ -77,5 +77,10 @@ def sync_crypto_perp_contracts(fetch_json):
                 step = float(f["stepSize"])
                 break
         lotsize = max(1, int(step))
-        rows.append(contract_row(s, "CRYPTO", s, s, lotsize, "perpetual", token=s))
+        tick_size = 0.01
+        for f in item.get("filters") or []:
+            if f.get("filterType") == "PRICE_FILTER" and f.get("tickSize"):
+                tick_size = float(f["tickSize"])
+                break
+        rows.append(contract_row(s, "CRYPTO", s, s, lotsize, "perpetual", token=s, tick_size=tick_size))
     return upsert_contracts(rows)

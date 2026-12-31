@@ -6,6 +6,14 @@ from broker.cngm.api import gm_session
 from broker.cngm.api.auth_api import parse_auth_token
 from broker.cngm.api.contract_map import INTERVAL_MAP, clean_float, from_gm_symbol, to_gm_symbol
 
+
+def _opt_float(value):
+    try:
+        f = float(value)
+        return None if f != f or f in (float("inf"), float("-inf")) else f
+    except (TypeError, ValueError):
+        return None
+
 BJ_TZ = timezone(timedelta(hours=8))
 timeframe_map = INTERVAL_MAP
 
@@ -32,7 +40,7 @@ def _quote_dict(tick):
         "ltp": clean_float(tick.get("price")),
         "prev_close": clean_float(tick.get("pre_close")),
         "volume": int(clean_float(tick.get("cum_volume"))),
-        "oi": int(clean_float(tick.get("cum_position"))),
+        "oi": _opt_float(tick.get("cum_position")),
     }
 
 
@@ -92,7 +100,7 @@ class BrokerData:
         if not rows:
             return pd.DataFrame(columns=cols)
         out = pd.DataFrame(rows, columns=cols).astype({"timestamp": "int64", "volume": "int64"})
-        out["oi"] = [None if v is None else v for v in out["oi"]]
+        out["oi"] = pd.Series([v for v in out["oi"]], index=out.index, dtype=object)
         return out
 
     def get_quotes(self, symbol, exchange):
