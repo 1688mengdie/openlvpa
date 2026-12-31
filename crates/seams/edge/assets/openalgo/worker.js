@@ -1,12 +1,12 @@
-﻿const fs = require('fs');
+const fs = require('fs');
 const path = require('path');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const RUNTIME_FILE = path.join(ROOT_DIR, 'openalgo-runtime.json');
-const LOCALES_FILE = path.join(ROOT_DIR, 'locales.json');
-const LOCALES = JSON.parse(fs.readFileSync(LOCALES_FILE, 'utf8'));
+const DOCS_DIR = path.join(ROOT_DIR, 'app', 'docs');
 const cookies = new Map();
 const controllers = new Map();
+const docCache = new Map();
 let nextStream = 0;
 let csrfCache = { cookie: '', token: '' };
 let runtimeCache = { value: null, expiresAt: 0 };
@@ -47,7 +47,7 @@ function envFlaskPorts() {
 
 async function isOpenAlgo(port) {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/health/status`, { signal: AbortSignal.timeout(1500) });
+    const res = await fetch(`http://127.0.0.1:${port}/health/status`, { signal: AbortSignal.timeout(500) });
     if (res.status !== 200) return false;
     const body = await res.json();
     return !!body && body.serviceId === 'openalgo';
@@ -57,16 +57,17 @@ async function isOpenAlgo(port) {
 }
 
 async function flaskPort(forceRefresh = false) {
-  if (!forceRefresh && flaskCache.port && Date.now() < flaskCache.expiresAt) return flaskCache.port;
+  if (!forceRefresh && Date.now() < flaskCache.expiresAt) return flaskCache.port;
   const info = runtimeInfo(forceRefresh);
   const candidates = [...new Set([validPort(info.port), ...envFlaskPorts()].map(validPort).filter(Boolean))];
-  for (const port of candidates) {
-    if (await isOpenAlgo(port)) {
-      flaskCache = { port, expiresAt: Date.now() + 5000 };
-      return port;
-    }
+  const results = await Promise.all(candidates.map((port) => isOpenAlgo(port)));
+  const hit = results.findIndex(Boolean);
+  if (hit >= 0) {
+    const port = candidates[hit];
+    flaskCache = { port, expiresAt: Date.now() + 30000 };
+    return port;
   }
-  flaskCache = { port: 0, expiresAt: 0 };
+  flaskCache = { port: 0, expiresAt: Date.now() + 2000 };
   return 0;
 }
 
@@ -123,7 +124,7 @@ function backendReadyError() {
 
 async function rawFetch(port, method, rawPath, headers, body, params, onRes) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.stream ? 3600000 : (params.timeoutMs || 60000));
+  const timer = setTimeout(() => controller.abort(), params.stream ? 3600000 : (params.timeoutMs || 20000));
   try {
     const res = await fetch(`http://127.0.0.1:${port}${rawPath}`, { method, headers, body, signal: controller.signal, redirect: 'manual' });
     if (onRes) onRes(res);
@@ -205,7 +206,7 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
       throw e;
     }
   }
-  const deadline = Date.now() + 55000;
+  const deadline = Date.now() + 20000;
   let curMethod = method;
   let curBody = body;
   let curPath = curPath0;
@@ -215,7 +216,7 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
       const remain = deadline - Date.now();
       if (remain <= 0) throw new Error('OpenAlgo native request deadline exceeded');
       const headers = await makeHeaders(curMethod, curBase);
-      const res = await rawFetch(port, curMethod, curPath, headers, curBody, { ...params, stream: false, timeoutMs: Math.max(1000, remain) }, (r) => storeCookies(r));
+      const res = await rawFetch(port, curMethod, curPath, headers, curBody, { ...params, stream: false, timeoutMs: Math.min(20000, Math.max(1000, remain)) }, (r) => storeCookies(r));
       if (!csrfRetried && !['GET', 'HEAD', 'OPTIONS'].includes(curMethod) && (res.status === 403 || (res.status === 400 && /csrf/i.test(res.body || '')))) {
         csrfCache = { cookie: '', token: '' };
         return sendNative(method, rawPath, body, baseHeaders, params, true);
@@ -266,6 +267,25 @@ async function http(params) {
     }
   }
   return sendNative(method, rawPath, body, rawHeaders, params);
+}
+
+function doc(params) {
+  const key = String((params && params.key) || '');
+  if (!key || !key.endsWith('.md') || key.includes('..') || key.includes('\\') || key.startsWith('/') || key.includes('\0')) {
+    throw new Error('Invalid document key');
+  }
+  const file = path.resolve(DOCS_DIR, key);
+  if (!file.startsWith(DOCS_DIR + path.sep)) throw new Error('Document path out of bounds');
+  if (docCache.has(key)) {
+    const cached = docCache.get(key);
+    docCache.delete(key);
+    docCache.set(key, cached);
+    return cached;
+  }
+  const text = fs.readFileSync(file, 'utf8');
+  if (docCache.size >= 64) docCache.delete(docCache.keys().next().value);
+  docCache.set(key, text);
+  return text;
 }
 
 const wsSessions = new Map();
@@ -339,6 +359,7 @@ function wsClose(params) {
 
 module.exports = {
   http,
+  doc,
   wsOpen,
   wsSend,
   wsClose,
@@ -347,5 +368,4 @@ module.exports = {
     if (c) { c.abort(); controllers.delete(streamId); }
     return { closed: true };
   },
-  locales: () => LOCALES,
 };

@@ -454,6 +454,21 @@ document.addEventListener('click', (e) => {
 
 const t = (key: string) => w.__openalgoT(key);
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const DOC_KEYS: string[] = [
+  'README.md', 'README.zh-CN.md', 'README.en.md', 'INSTALL.md', 'DISCLAIMER.md', 'CHANGELOG.md',
+  'CONTRIBUTING.md', 'CONTRIBUTING_CN.md', 'SECURITY.md', 'SECURITY_CN.md', 'CODE_OF_CONDUCT.md',
+  'docs/INDEX.md',
+  'docs/agent/agent-roles-and-prompts.md', 'docs/agent/model-and-modes.md', 'docs/agent/multi-agent-trading-workflow.md',
+  'docs/agent/openalgo-mcp.md', 'docs/agent/openalgo-native-conversion.md',
+  'docs/getting-started/brokers-and-data.md', 'docs/getting-started/first-run-and-apikey.md',
+  'docs/getting-started/indicators-and-charts.md', 'docs/getting-started/installation.md',
+  'docs/getting-started/paper-trading-and-analyzer.md',
+  'docs/remote-i18n-ops/directories-and-backup.md', 'docs/remote-i18n-ops/i18n.md',
+  'docs/remote-i18n-ops/remote-access.md', 'docs/remote-i18n-ops/troubleshooting-and-faq.md',
+  'docs/strategy/custom-indicators.md', 'docs/strategy/openscript.md', 'docs/strategy/python-strategies.md',
+  'docs/strategy/sixiang-qiankun.md',
+];
+const DOC_INDEX: Record<string, string> = Object.fromEntries(DOC_KEYS.map((k) => [k, '1']));
 const docDirname = (key: string) => {
   const i = key.lastIndexOf('/');
   return i < 0 ? '' : key.slice(0, i);
@@ -557,20 +572,38 @@ const DOC_CATEGORIES: Array<{ key: string; match: (k: string) => boolean }> = [
   { key: 'Disclaimer and licenses', match: (k) => /^(DISCLAIMER|LICENSE|NOTICE|CHANGELOG|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT)/i.test(k) },
   { key: 'Remote access and operations', match: () => true },
 ];
-const defaultDocKey = (docs: Record<string, string>) => {
-  for (const k of ['README.md', 'docs/INDEX.md', 'INSTALL.md', ...Object.keys(docs)]) if (docs[k] !== undefined) return k;
-  return '';
-};
 const DocsOverlay = ({ initialKey, onClose, locale }: { initialKey: string; onClose: () => void; locale: string }) => {
-  const docs: Record<string, string> = w.__OPENALGO_DOCS__ || {};
-  const keys = Object.keys(docs);
-  const [current, setCurrent] = useState(initialKey && docs[initialKey] !== undefined ? initialKey : defaultDocKey(docs));
+  const docs = DOC_INDEX;
+  const keys = DOC_KEYS;
+  const [current, setCurrent] = useState(initialKey && docs[initialKey] !== undefined ? initialKey : 'README.md');
+  const [cache, setCache] = useState<Record<string, string>>({});
+  const [docText, setDocText] = useState<string | null>(() => cache[initialKey] ?? null);
+  const [docError, setDocError] = useState('');
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-  const html = renderMarkdown(docs[current] || '', current, docs);
+  useEffect(() => {
+    let cancelled = false;
+    setDocError('');
+    if (cache[current] !== undefined) {
+      setDocText(cache[current]);
+      return;
+    }
+    setDocText(null);
+    call('doc', { key: current }).then((r: any) => {
+      if (cancelled) return;
+      const text = typeof r === 'string' ? r : String(r?.content ?? '');
+      setCache((prev) => ({ ...prev, [current]: text }));
+      setDocText(text);
+    }).catch((err: any) => {
+      if (cancelled) return;
+      setDocError(String(err?.message || err || 'Failed to load document'));
+    });
+    return () => { cancelled = true; };
+  }, [current]);
+  const html = docText !== null ? renderMarkdown(docText, current, docs) : '';
   const listItems = DOC_CATEGORIES.map((cat) => ({
     cat,
     items: keys.filter((k) => DOC_CATEGORIES.find((c) => c.match(k))?.key === cat.key),
@@ -604,7 +637,7 @@ const DocsOverlay = ({ initialKey, onClose, locale }: { initialKey: string; onCl
               const a = (e.target as Element | null)?.closest?.('a[data-doc]') as HTMLAnchorElement | null;
               if (a) { e.preventDefault(); const next = a.getAttribute('data-doc'); if (next && docs[next] !== undefined) setCurrent(next); }
             }}>
-            <div dangerouslySetInnerHTML={{ __html: html }} />
+            {docError ? <div style={{ opacity: 0.85 }}>{t('Failed to load document')}: {docError}</div> : docText === null ? <div style={{ opacity: 0.7 }}>{t('Loading...')}</div> : <div dangerouslySetInnerHTML={{ __html: html }} />}
           </div>
         </div>
       </div>
@@ -613,13 +646,12 @@ const DocsOverlay = ({ initialKey, onClose, locale }: { initialKey: string; onCl
 };
 const DocsLauncher = ({ locale }: { locale: string }) => {
   const [open, setOpen] = useState<string | null>(null);
-  const docs: Record<string, string> = w.__OPENALGO_DOCS__ || {};
   const btnStyle: any = { background: 'rgba(30,34,42,0.85)', color: '#d1d5db', border: '1px solid rgba(128,128,128,0.35)', borderRadius: 4, padding: '2px 8px', fontSize: 11, cursor: 'pointer' };
   return (
     <>
       <div style={{ position: 'fixed', right: 8, bottom: 6, zIndex: 9999, display: 'flex', gap: 6, alignItems: 'center' }}>
-        <button type="button" style={btnStyle} onClick={() => setOpen(defaultDocKey(docs))}>{t('Open documentation')}</button>
-        <button type="button" style={btnStyle} onClick={() => setOpen(docs['DISCLAIMER.md'] !== undefined ? 'DISCLAIMER.md' : defaultDocKey(docs))}>{t('Disclaimer')}</button>
+        <button type="button" style={btnStyle} onClick={() => setOpen('README.md')}>{t('Open documentation')}</button>
+        <button type="button" style={btnStyle} onClick={() => setOpen(DOC_INDEX['DISCLAIMER.md'] !== undefined ? 'DISCLAIMER.md' : 'README.md')}>{t('Disclaimer')}</button>
         <a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>完整源码 (AGPL-3.0)</a>
       </div>
       {open !== null ? <DocsOverlay key={locale} initialKey={open} onClose={() => setOpen(null)} locale={locale} /> : null}

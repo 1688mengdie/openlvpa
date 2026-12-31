@@ -227,6 +227,7 @@ def supervise(port, host_pid):
                         "supervisor_pid": os.getpid(),
                         "port": port,
                         "job_name": job_name,
+                        "status": "ready",
                     }
                 )
                 ready = True
@@ -314,24 +315,9 @@ def launch():
                 close_fds=True,
                 creationflags=_CREATE_NO_WINDOW,
             )
-        deadline = time.monotonic() + 50
-        while time.monotonic() < deadline:
-            if proc.poll() is not None:
-                break
-            try:
-                data = json.loads(runtime_file.read_text(encoding="utf-8"))
-            except Exception:
-                data = {}
-            if data.get("port") == port and data.get("supervisor_pid") == proc.pid and healthy(port):
-                print(json.dumps({"port": port}), flush=True)
-                return 0
-            time.sleep(0.25)
-
-        run_stop(5)
-        msg = "OPENALGO_BACKEND_START_FAILED"
-        sys.stderr.write(msg + "\n")
-        print(json.dumps({"error": msg}), flush=True)
-        return 1
+        write_runtime({"port": port, "supervisor_pid": proc.pid, "status": "starting"})
+        print(json.dumps({"port": port}), flush=True)
+        return 0
     finally:
         if acquired:
             k32.ReleaseMutex(hmutex)

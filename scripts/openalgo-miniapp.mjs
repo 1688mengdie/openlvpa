@@ -85,7 +85,7 @@ const STR_ARRAY_KEYS = ['items', 'notes', 'requirements', 'installSteps', 'tags'
 const NON_DISPLAY_KEYS = new Set(['name', 'value', 'id', 'key', 'type', 'path', 'url', 'href', 'src', 'to', 'pattern', 'step', 'mode', 'variant', 'size', 'status', 'method', 'headers', 'class', 'classes', 'className', 'bodyClassName', 'inputClassName', 'd', 'viewBox', 'fill', 'stroke', 'points', 'role', 'htmlFor', 'target', 'rel', 'accept', 'autoComplete', 'inputMode', 'aria-keyshortcuts', 'width', 'height', 'style', 'color', 'background', 'border', 'margin', 'padding', 'display', 'position', 'top', 'left', 'right', 'bottom', 'transform', 'transition', 'opacity', 'flex', 'gridTemplateColumns', 'gridTemplateRows', 'icon', 'cols', 'columns', 'rows', 'span', 'colSpan', 'rowSpan', 'borderTop', 'borderBottom', 'borderLeft', 'borderRight', 'borderRadius', 'borderColor', 'borderWidth', 'borderStyle', 'outline', 'outlineColor', 'boxShadow', 'fontSize', 'fontWeight', 'fontFamily', 'lineHeight', 'letterSpacing', 'textAlign', 'justifyContent', 'alignItems', 'alignSelf', 'flexDirection', 'flexWrap', 'gap', 'rowGap', 'columnGap', 'zIndex', 'overflow', 'overflowX', 'overflowY', 'visibility', 'cursor', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight', 'backgroundColor', 'backgroundImage', 'objectFit', 'aspectRatio', 'whiteSpace', 'textOverflow', 'pointerEvents', 'userSelect', 'filter', 'backdropFilter', 'gridColumn', 'gridRow', 'gridArea', 'inset', 'command', 'cmd', 'symbol', 'exchange', 'segment', 'broker', 'pricetype']);
 const CONST_MAP_SKIP = NON_DISPLAY_KEYS;
 const ARRAY_EXTRA_SKIP = new Set(['launchers', 'intervals', 'timeframes', 'products', 'sides', 'directions', 'time_frames']);
-const BACKEND_DISPLAY_PROPS = new Set(['title', 'description', 'label', 'applies_to', 'message']);
+const BACKEND_DISPLAY_PROPS = new Set(['title', 'description', 'label', 'applies_to', 'message', 'banner']);
 const NON_VAR_NAME = /(?:Class|Style|Icon|Url|URL|Path|Href|Src|Key|Id|Color|Mode|Type|Status|Variant|Code|Query|Route|Token|Size)$|^(?:class|style|icon|url|path|href|src|key|id|color|bg|border|type|mode|status|variant|code|query|route|endpoint|cmd|command|symbol|exchange|segment|broker|pricetype)(?:_|$)/i;
 const isProse = (raw) => norm(raw).includes(' ') && isDisplayText(raw);
 const badDynamicSkeleton = (key, first) => {
@@ -1105,9 +1105,10 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
 
 const T_INIT_ID = 'openalgo-t-init';
 const T_INIT_RESOLVED = '\0openalgo-t-init';
+const LOCALES_JSON = JSON.stringify(JSON.parse(readFileSync(fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/locales.json', import.meta.url)), 'utf8'))).replace(/</g, '\\u003c');
 const T_INIT_CODE = [
   'const g = globalThis;',
-  'g.__OPENALGO_DICT = g.__OPENALGO_DICT || {};',
+  `g.__OPENALGO_DICT = ${LOCALES_JSON};`,
   "if (!g.__openalgoT) g.__openalgoT = (en) => g.app.t(g.__OPENALGO_DICT[en] || { 'en-US': en }, en);",
 ].join('\n');
 

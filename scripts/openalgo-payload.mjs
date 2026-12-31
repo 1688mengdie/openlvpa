@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { productRoot, takeRoot, REPOSITORY_ROOT } from './absorbed-sources.mjs';
 import { run } from './target-dir.mjs';
@@ -225,16 +226,38 @@ function patchOpenAlgoNativeDataRoutes(app) {
   );
 }
 
+function writeSeedStamp(roots, outFile) {
+  const hasher = createHash('sha256');
+  for (const { label, dir } of roots) {
+    hasher.update(label + '\n');
+    const walk = (current) => {
+      const entries = readdirSync(current, { withFileTypes: true })
+        .filter((e) => e.name !== '__pycache__' && e.name !== 'seed-stamp.json' && !e.name.endsWith('.pyc'))
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      for (const entry of entries) {
+        const at = join(current, entry.name);
+        if (entry.isDirectory()) walk(at);
+        else if (entry.isFile()) {
+          hasher.update(label + '/' + at.slice(dir.length + 1).split('\\').join('/') + '\0');
+          hasher.update(readFileSync(at));
+        }
+      }
+    };
+    walk(dir);
+  }
+  writeFileSync(outFile, JSON.stringify({ stamp: hasher.digest('hex') }) + '\n', 'utf8');
+}
+
 export function inlineOpenAlgoMiniAppBundle() {
-  const dist = join(productRoot(), 'resources', 'miniapps', 'openalgo', 'app', 'frontend', 'miniapp-dist');
+  const payloadRoot = join(productRoot(), 'resources', 'miniapps', 'openalgo');
+  const dist = join(payloadRoot, 'app', 'frontend', 'miniapp-dist');
   const assetsDir = join(productRoot(), 'src', 'crates', 'contracts', 'product-domains', 'src', 'miniapp', 'builtin', 'assets', 'openalgo');
   const css = readFileSync(join(dist, 'app.css'), 'utf8');
   const js = readFileSync(join(dist, 'entry.js'), 'utf8').replace(/<\/script/gi, '<\\/script');
   const stylePath = join(assetsDir, 'style.css');
   writeFileSync(stylePath, readFileSync(stylePath, 'utf8') + '\n' + css + '\n', 'utf8');
   const uiPath = join(assetsDir, 'ui.js');
-  const docsJs = `globalThis.__OPENALGO_DOCS__ = ${JSON.stringify(collectMiniAppDocs()).replace(/</g, '\\u003c')};\n`;
-  const bundle = readFileSync(uiPath, 'utf8') + '\n;(() => {\n' + docsJs + js + '\n})();\n';
+  const bundle = readFileSync(uiPath, 'utf8') + '\n;(() => {\n' + js + '\n})();\n';
   const checkDir = mkdtempSync(join(tmpdir(), 'lvpa-check-'));
   try {
     const checkFile = join(checkDir, 'bundle.mjs');
@@ -244,4 +267,8 @@ export function inlineOpenAlgoMiniAppBundle() {
     rmSync(checkDir, { recursive: true, force: true });
   }
   writeFileSync(uiPath, bundle, 'utf8');
+  writeSeedStamp([
+    { label: 'bundle-assets', dir: assetsDir },
+    { label: 'app', dir: join(payloadRoot, 'app') },
+  ], join(assetsDir, 'seed-stamp.json'));
 }
