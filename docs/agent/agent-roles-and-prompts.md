@@ -1,6 +1,6 @@
 # Agent 提示词与角色文件配置
 
-NSH 支持用 Markdown 文件（YAML frontmatter + 正文提示词）自定义 Mode 与 Subagent。本指南说明文件位置、真实解析字段与发现机制，并提供 4 个可直接复制的 OpenLVPA 量化军团角色模板。
+NSH 支持用 Markdown 文件（YAML frontmatter + 正文提示词）自定义 Mode 与 Subagent。OpenLVPA 已内置 5 个量化军团原生 Agent（1 个 `mode` 主 Agent + 4 个 `subagent`），随种子合成并由宿主首次启动自动补缺释放到用户级 `agents/` 目录，开箱即可被 `AgentSpawn` 直接派发。本指南说明文件位置、真实解析字段、内置角色与参考模板。
 
 ## 1. 放置目录与优先级
 
@@ -34,56 +34,67 @@ NSH 支持用 Markdown 文件（YAML frontmatter + 正文提示词）自定义 M
 
 1. **`description` 必填**：网上常见的「`description` 可选」说法与本版源码不符，缺它整份文件不会注册。
 2. **不要写 `prompt` 键**：frontmatter 里没有 `prompt` 字段，提示词正文写在第二个 `---` 之后。
-3. **Subagent 不会自动挂动态 MCP 工具**：`AgentRegistry::get_agent_tool_policy` 对 `SubAgent`/`Hidden` 只取 `entry.agent.default_tools()`（`query.rs:184–196`），不走 Mode 的 `merge_dynamic_mode_tools`（`L167–171`）。所以子 Agent 要用 OpenAlgo MCP，必须在 frontmatter `tools` 里显式列出 `mcp__openalgo__<工具名>` 全名。同时加载时校验名单来自 `get_all_registered_tool_names()`（`registry/custom.rs` `scan_custom_agents`），未注册工具会被过滤掉。
+3. **Subagent 不会自动挂动态 MCP 工具**：`AgentRegistry::get_agent_tool_policy` 对 `SubAgent`/`Hidden` 只取 `entry.agent.default_tools()`（`query.rs:184–196`），不走 Mode 的 `include_dynamic_mcp_tools`（`query.rs:160–171` 自动并入全部 `mcp__` 工具）。所以子 Agent 要用 OpenAlgo MCP，必须在 frontmatter `tools` 里显式列出 `mcp__openalgo__<工具名>` 精确全名。
 
-MCP 工具全名规则（`third_party/agent-sdk/src/crates/runtime/src/tool_contracts/mcp_tool_bridge.rs:5–29` 的 `build_mcp_tool_bridge_name`）：`"mcp__" + normalize(server_id) + "__" + normalize(tool_name)`，其中非 ASCII 字母数字/`_`/`-` 的字符替换为 `_`。`server_id` 即 MCP 配置 `mcpServers` 的键名（`MCPServerConfig.id`），配置键为 `openalgo` 时 `get_quote` 在 NSH 内的全名是 **`mcp__openalgo__get_quote`**。加载校验 `validate_custom_agent_definition`（`custom_agent.rs:434–497`）只按 `get_all_registered_tool_names()` 过滤未注册工具名（`readonly: true` 本身不剔除 MCP 工具，仅 `review: true` 才按 `readonly_tools` 过滤）；若在 MCP 服务未连接时加载角色，`mcp__openalgo__*` 尚未注册会被过滤，需连上 MCP 后新建会话或重启 NSH。若配置键改成别的名字，全名前缀随之改变，需同步改角色 `tools`。
+MCP 工具全名规则（`third_party/agent-sdk/src/crates/runtime/src/tool_contracts/mcp_tool_bridge.rs:7–28` 的 `build_mcp_tool_bridge_name`）：`"mcp__" + normalize(server_id) + "__" + normalize(tool_name)`，其中非 ASCII 字母数字/`_`/`-` 的字符替换为 `_`。`server_id` 即 MCP 配置 `mcpServers` 的键名（`MCPServerConfig.id`），配置键为 `openalgo` 时 `get_quote` 在 NSH 内的全名是 **`mcp__openalgo__get_quote`**。`tools` **不支持星号通配符**（不要写 `mcp__openalgo__*` 当工具项）。加载校验 `validate_custom_agent_definition`（`custom_agent.rs:448`）会过滤未注册的普通工具名（`readonly: true` 本身不剔除 MCP 工具，仅 `review: true` 才按 `readonly_tools` 过滤）；种子在该处仅放宽一处：带 `mcp__` 前缀但扫描时 MCP 尚未连接、尚未进已注册表的工具名不被当 invalid 剔除，且磁盘 `.md` 从不被写回修改。因此 MCP 未连接时角色里的 `mcp__openalgo__<具体工具名>` 声明也会保留，连上 MCP 后新建会话即可调用；若配置键改成别的名字，全名前缀随之改变，需同步改角色 `tools`。
 
-## 3. 本指南附带的 4 个角色模板
+## 3. 内置量化军团角色与参考模板
 
-角色模板放在种子仓库 `docs/agent/roles/` 下，不会自动写入程序目录，需要用户复制安装：
+### 3.1 5 个自动释放的内置原生 Agent
 
-| 模板文件 | `id` / `name`（`agent_type` 填它） | 角色定位 | `tools` 范围（与各角色文件 frontmatter 一致） |
+种子资产位于 `crates/seams/edge/assets/agents/`，由 `lvpa_edge::quant_eco::seed_quant_agents` 在 `AppState::new_async` 早期自动补缺释放到 `<user_config_root>/agents/`（默认 `%APPDATA%\openbitfun\agents`）。释放器以 `.openlvpa-seeded-agents` 记录已提供文件名：**只补缺省、不覆盖用户编辑、不复活用户删除项**。用户可在 NSH 原生 Agent 管理界面查看、编辑或删除它们。
+
+| 释放文件名 | `id`（`AgentSpawn` 的 `agent_type`） | `kind` | 角色定位 |
 |:--|:--|:--|:--|
-| [openlvpa-quant-conductor.md](./roles/openlvpa-quant-conductor.md) | `openlvpa-quant-conductor` | L1 量化总指挥 / 跨级别收敛席：拆任务、汇总单级别结论为唯一走势研判与条件情景 | `Read` + 子派发工具 5 个（`AgentSpawn`/`AgentWait`/`AgentSendInput`/`AgentControl`/`AgentList`）+ 行情只读 MCP 工具 2 个（`get_quote`/`get_symbol_info`） |
-| [openlvpa-quant-analyst.md](./roles/openlvpa-quant-analyst.md) | `openlvpa-quant-analyst` | 单级别量价时空分析席（可并行多个实例，按品种/级别分席） | 行情/研究只读 MCP 工具（10 个，不含文件工具） |
-| [openlvpa-quant-risk.md](./roles/openlvpa-quant-risk.md) | `openlvpa-quant-risk` | 风控与持仓复核席：核对资金、持仓、保证金敞口与 Analyzer 状态 | 账户/持仓复核只读 MCP 工具 8 个 + 行情只读 2 个（共 10 个，不含文件工具） |
-| [openlvpa-quant-execution.md](./roles/openlvpa-quant-execution.md) | `openlvpa-quant-execution` | 执行呈报席：生成订单草稿 JSON、核对 `retry_safe` 与人工确认前置条件 | 行情/账户只读核对 MCP 工具 8 个（含 `validate_order_constants`，**不预置下单写工具**，不含文件工具） |
+| `openlvpa-quant-coach.md` | `openlvpa-quant-coach` | `mode` | 量化交易新手引导主 Agent / 总教练：带新手完成券商登录、API Key 与 MCP 检查、首笔 Analyzer 模拟单，并按军团拆解派发任务 |
+| `openlvpa-quant-analyst.md` | `openlvpa-quant-analyst` | `subagent` | 单级别量价时空分析席（可并行多个实例，按品种/级别分席，只给量价时空分析不给买卖信号） |
+| `openlvpa-quant-conductor.md` | `openlvpa-quant-conductor` | `subagent` | 跨级别收敛汇总席：汇总各单级别结论为唯一走势研判与条件情景 |
+| `openlvpa-quant-risk.md` | `openlvpa-quant-risk` | `subagent` | 风控与模拟复核席：核对资金、持仓、保证金敞口、Analyzer 状态与只读开关 |
+| `openlvpa-quant-execution.md` | `openlvpa-quant-execution` | `subagent` | 下单呈报与查单席：生成订单草稿、人工确认后走原生链下单，`retry_safe: false` 先查单不重发 |
 
-所有模板统一为 `kind: subagent`、`readonly: true`。执行呈报席的 `tools` 故意只放只读核对工具，从机制上防止角色子智能体绕过人工闸门直接下单；用户确认后的下单动作由主会话（或用户在 MiniApp 界面）在核对订单草稿后调用原生写工具或 `/api/v1/*` 完成。若用户希望单独会话直接具备下单写权限，可自行在会话中于 `tools` 增补对应写工具，但仍须遵守人工确认纪律。
+`AgentSpawn` 的 `agent_type` 在 `schema.rs:157-182` 本来就是 `"type": "string"`（不是固定 enum），`execution.rs:403-408` 按动态 `get_agents_types` 校验。自定义 subagent 默认 enabled、`visibility_policy: public`，非 Swarm planner 父会话下无需父 Agent 声明白名单即可直接派发（`agent_collaboration/mod.rs:112-130`、`query.rs:357-363`）。
+
+### 3.2 `docs/agent/roles/` 参考模板
+
+仓库文档目录 `docs/agent/roles/` 下的 4 个 `.md` 文件与上述同名 `subagent` 对应，作为**角色提示词说明与最小权限参考模板**保留，其 frontmatter 已全部使用精确的 `mcp__openalgo__<工具名>`（无通配符）：
+
+| 参考模板文件 | `id`（`agent_type`） | 角色定位 | `tools` 范围（与各参考文件 frontmatter 一致） |
+|:--|:--|:--|:--|
+| [openlvpa-quant-conductor.md](./roles/openlvpa-quant-conductor.md) | `openlvpa-quant-conductor` | L1 量化总指挥 / 跨级别收敛席参考写法 | `Read` + 子派发工具 5 个（`AgentSpawn`/`AgentWait`/`AgentSendInput`/`AgentControl`/`AgentList`）+ 行情只读 MCP 工具 2 个（`get_quote`/`get_symbol_info`） |
+| [openlvpa-quant-analyst.md](./roles/openlvpa-quant-analyst.md) | `openlvpa-quant-analyst` | 单级别量价时空分析席参考写法 | 行情/研究只读 MCP 工具（10 个，不含文件工具） |
+| [openlvpa-quant-risk.md](./roles/openlvpa-quant-risk.md) | `openlvpa-quant-risk` | 风控与持仓复核席参考写法 | 账户/持仓复核只读 MCP 工具 8 个 + 行情只读 2 个（共 10 个，不含文件工具） |
+| [openlvpa-quant-execution.md](./roles/openlvpa-quant-execution.md) | `openlvpa-quant-execution` | 执行呈报席参考写法 | 行情/账户只读核对 MCP 工具 8 个（含 `validate_order_constants`，**不预置下单写工具**，不含文件工具） |
+
+这 4 个参考文件均为 `kind: subagent`、`readonly: true`。执行呈报席的 `tools` 故意只放只读核对工具，从机制上防止角色子智能体绕过人工闸门直接下单；用户确认后的下单动作由主会话（或用户在 MiniApp 界面）在核对订单草稿后调用原生写工具或 `/api/v1/*` 完成。由于 `id` 与自动释放的内置角色相同，不要再把它们复制到用户级 `agents/` 造成同名覆盖（除非你想用这份精简工具表替换内置同名文件）。完整转换映射见 [OpenAlgo 原生转换映射](./openalgo-native-conversion.md)。
 
 ### `tools` 写不写 `tools` 的取舍
 
 - 不写 `tools`：能合法加载，但 Subagent 只有默认的 `LS`、`Read`、`Glob`、`Grep` 四个工具，调不了 OpenAlgo MCP，也派不了下级子席。
-- 本批模板显式写了最小必要工具名，既通过加载校验又做到最小权限。
+- 内置 subagent 与参考模板均显式写了所需具体工具名，做到最小权限。
 
-## 4. 安装与生效步骤
+## 4. 生效与自定义步骤
 
-### 方式一：复制到用户级目录（推荐，所有项目可用）
+### 默认：零手动安装，直接使用
 
-PowerShell 命令示例（把 `<仓库路径>` 换成本地 `openlvpa` 仓库路径；如设置了 `OPENBITFUN_USER_ROOT` 则用对应路径）：
+宿主首次启动已完成 5 个内置角色到 `%APPDATA%\openbitfun\agents\` 的补缺释放。新建 `Standard`（标准）或 `Ultimate`（极致）会话即可在 `<available_agents>` 看到 4 个 `subagent`，直接以 `agent_type` 派发；也可在原生模式/Agent 选择入口选用 `openlvpa-quant-coach`（`mode`）。若角色要用 OpenAlgo MCP，确认 NSH **设置 → MCP** 里 `openalgo` 服务处于已连接状态（若未启动后端或未建号，先按 [OpenAlgo stdio MCP 配置](./openalgo-mcp.md) 启动后端并点重连）。
 
-```powershell
-$dest = Join-Path $env:APPDATA 'openbitfun\agents'
-New-Item -ItemType Directory -Force -Path $dest | Out-Null
-Copy-Item '<仓库路径>\docs\agent\roles\openlvpa-quant-*.md' $dest -Force
-Get-ChildItem $dest -Filter 'openlvpa-quant-*.md'
-```
+### 自定义方式一：修改用户级 `.md` 或新增自有角色
 
-若角色要用 OpenAlgo MCP：先确认 OpenAlgo MiniApp 后端已启动，并在 NSH **设置 → MCP** 里 `openalgo` 服务为已连接（这样 `mcp__openalgo__*` 工具已注册进全局工具表）。
+直接编辑 `%APPDATA%\openbitfun\agents\` 下的对应 `.md` 改提示词或 `tools`（改内置文件不会被后续补缺释放覆盖；若用户主动删除该文件，`.openlvpa-seeded-agents` 也不会让它复活）。也可在该目录新增其他 `.md` 文件（自定义 `id`，不要与已有 `id` 冲突）。
 
-### 方式二：项目级放置（只限当前工作区）
+### 自定义方式二：项目级放置（只限当前工作区）
 
-把四个文件复制到 `<workspace>/.openbitfun/agents\` 下。这 4 个模板均为 `kind: subagent`，符合项目级限制；若要把角色改成 `kind: mode`，只能放到用户级 `%APPDATA%\openbitfun\agents\`。
+把 `kind: subagent` 的角色文件放到 `<workspace>/.openbitfun/agents\` 下。项目级禁止 `kind: mode`（`openlvpa-quant-coach` 这类 `mode` 只能放用户级 `agents/` 目录）。同名 `id` 项目级先于用户级加载而覆盖用户级。
 
 ### 生效确认
 
-保存/复制 `.md` 后**新开一个会话**（选择 `Standard` 或 `Ultimate` 模式）即可在工具上下文的 `<available_agents>` 中看到对应 `id`。文件监视触发重扫时（或新会话触发 `load_custom_agents` 时）会重读文件；若新会话仍看不到，重启 NSH 并检查：
+保存 `.md` 后**新开一个会话**（选择 `Standard` 或 `Ultimate` 模式）即可在 `<available_agents>` 看到对应 `id`。若新会话仍看不到，重启 NSH 并检查：
 
 1. frontmatter 是否首行 `---`、第二个 `---` 闭合；
 2. `name` 与 `description` 是否都非空；
 3. 项目级是否误写了 `kind: mode`；
-4. `id` 是否与用户级/内置已有角色冲突（项目先加载，先到先得）；
-5. 若只是 `tools` 里的 MCP 工具没生效，检查 NSH 日志是否有 `[Custom agent ...] Invalid tools filtered out` 警告——通常是写角色时 MCP 尚未连接，连上 MCP 后重新打开会话或重启 NSH 让 Registry 重扫即可。
+4. `id` 是否与项目级/其他角色冲突（项目先加载，先到先得）；
+5. `tools` 是否误写了 `mcp__openalgo__*` 星号通配（通配符不是合法工具全名，应改成具体工具名）；若普通工具名被过滤，看 NSH 日志的 `Invalid tools filtered out` 警告核对工具名拼写。
 
 ## 5. 调用方式与参数示例
 
@@ -117,10 +128,11 @@ Get-ChildItem $dest -Filter 'openlvpa-quant-*.md'
 
 后续向该会话追加指令用 `SessionMessage` 传 `session_id` + `message`（不要同时传 `agent_type`）。查看已有会话列表用 `SessionControl` 传 `{"action": "list"}`。
 
-注意 `kind: subagent` 与 `kind: mode` 的语义差别：`kind: mode` 角色是会话顶层模式（`tools` 走 `merge_dynamic_mode_tools` 合并动态 MCP 工具，`readonly` 默认 false），适合放用户级 `agents` 目录当军团总指挥会话模式；`kind: subagent` 适合作为 `AgentSpawn` 的 `agent_type` 或在 `SessionControl`/`SessionMessage` 的 `agent_type` 中按 Registry 解析派发。本批 4 个模板选 `kind: subagent` 是为了既能被 `AgentSpawn` 直接调用，也能由主会话显式指定派发。
+注意 `kind: subagent` 与 `kind: mode` 的语义差别：`kind: mode` 角色是会话顶层模式（`include_dynamic_mcp_tools` 默认开启，自动并入动态 `mcp__` 工具，`readonly` 默认 false），如内置 `openlvpa-quant-coach` 适合当新手引导与总教练会话模式；`kind: subagent` 适合作为 `AgentSpawn` 的 `agent_type` 或在 `SessionControl`/`SessionMessage` 的 `agent_type` 中按 Registry 解析派发。内置其余 4 个角色选 `kind: subagent` 是为了能被 `AgentSpawn` 直接并行派发。
 
 ## 相关文档
 
+- [OpenAlgo 原生技能、工具与 Agent 转换映射](./openalgo-native-conversion.md)
 - [模型配置与会话模式](./model-and-modes.md)
 - [多 Agent 量化交易全链路实操](./multi-agent-trading-workflow.md)
 - [OpenAlgo stdio MCP 配置](./openalgo-mcp.md)

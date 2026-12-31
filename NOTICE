@@ -70,3 +70,43 @@ AGPL-3.0 source transparency (Corresponding Source for OpenAlgo-derived parts):
   the OpenLVPA repository, plus visible Documentation and Disclaimer entries
   and app/docs copies of LICENSE, LICENSE-MIT, LICENSE-AGPL-3.0, NOTICE and
   DISCLAIMER.md.
+
+OpenAlgo-derived skills, prompts and localized onboarding materials
+(OpenLVPA is NOT an official OpenAlgo distribution):
+
+A. Built-in skill conversions (内置技能转换):
+   Five OpenBitFun built-in skills under crates/seams/edge/assets/builtin_skills/
+   named backtesting, openscript, python-strategy, chart-indicator and
+   flow-builder (including their Chinese SKILL.md and references/ files) are
+   translated, organized and adapted from OpenAlgo .claude/skills/ directories
+   of the same names, adapted to OpenBitFun native tool names and
+   mcp__openalgo__* MCP tool naming.
+   Source: https://github.com/marketcalls/openalgo
+   License: AGPL-3.0-only
+   Translated and adapted by OpenLVPA contributors.
+   Corresponding source: https://github.com/1688mengdie/openlvpa
+
+B. Built-in quantitative Agent prompts (内置量化 Agent 提示词):
+   Safety-boundary, data-honesty, symbol-verification, order-constant and
+   Python SDK usage rules in the five built-in OpenLVPA quantitative Agent
+   prompts (openlvpa-quant-coach, openlvpa-quant-analyst,
+   openlvpa-quant-conductor, openlvpa-quant-risk, openlvpa-quant-execution)
+   are adapted in Chinese from OpenAlgo services/agent/prompts.py.
+   Source: https://github.com/marketcalls/openalgo
+   License: AGPL-3.0-only
+   Corresponding source: https://github.com/1688mengdie/openlvpa
+
+C. Chinese onboarding reference library (中文新手入门资料库):
+   The references/ library shipped in the quant-onboarding built-in skill
+   (24 Chinese Markdown tutorials plus index.json) is a local Chinese
+   translation and compilation of OpenAlgo repository docs/ and
+   docs/userguide/ materials and the public tutorials at
+   https://docs.openalgo.in and https://www.openalgo.in/learn (one entry on
+   China/crypto brokers documents OpenLVPA-specific broker plugins).
+   License: AGPL-3.0-only or the license stated on the respective source page.
+   Each entry preserves its source URL, retrieval/compilation date
+   (retrieved_at) and license field in index.json.
+   Corresponding source: https://github.com/1688mengdie/openlvpa
+   Upstream OpenAlgo source: https://github.com/marketcalls/openalgo
+   OpenLVPA is an unofficial community integration distribution and is not
+   endorsed by or affiliated with the OpenAlgo upstream project.

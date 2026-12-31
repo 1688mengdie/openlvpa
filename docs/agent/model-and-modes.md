@@ -75,7 +75,8 @@
 - 项目级目录：`<workspace>/.openbitfun/agents`（`path_manager.rs:555–558`）。
 - 加载与覆盖：项目目录先于用户目录加载，按小写 `id` 先到先得去重（`custom_agent.rs:343–432`）。**项目级目录禁止 `kind: mode`**（`custom_agent.rs:378–386` 报 `"Project-scoped custom modes are not supported"`），只能放 `kind: subagent`；自定义 Mode 只能放用户级 `agents` 目录。
 - 生效机制：Registry 开启文件监视（`file-watch` feature）时，用户级目录文件变更会触发 `CustomAgentLoadState` 标脏并在下次查询时重扫（`custom.rs` `ensure_user_custom_agents_loaded` / `scan_custom_agents`）；**每次派发前（特别是新开会话时）查询都会刷新 `<available_agents>`**（`query.rs:101, 325, 387, 494` 调用 `load_custom_agents`）。若宿主未开文件监视（非 `file-watch` 构建）或文件刚改未触发事件，`prepare()` 在无 `file-watch` 时恒返回 `true` 每次查询重扫（见 `custom.rs` `CustomAgentLoadState::prepare` 的 `#[cfg(not(feature = "file-watch"))]` 分支）；为确保新文件与 `tools` 变更干净加载，**新增/修改角色 `.md` 后新建会话即可，仍找不到时重启 NSH**。
-- 关键提醒：自定义 Subagent 加载时会用**当前全局已注册工具名集合** `get_all_registered_tool_names()` 校验 `tools` 白名单，非法或未注册工具会被静默过滤并打印 `Invalid tools filtered out` 警告（`registry/custom.rs` `scan_custom_agents` + `validate_custom_agent_definition`）。因此角色 `.md` 的 `tools` 里写 `mcp__openalgo__*` 前，必须先在 MCP 设置页确认 `openalgo` 服务处于已连接状态，然后重新打开会话让 Registry 重扫。
+- **内置量化 Agent 自动补缺释放**：宿主首次启动会把种子自带 5 个角色（`openlvpa-quant-coach` 为 `kind: mode` 新手引导总教练，`openlvpa-quant-analyst`、`openlvpa-quant-conductor`、`openlvpa-quant-risk`、`openlvpa-quant-execution` 为 `kind: subagent`）补缺释放到用户级 `<user_config_root>/agents/`（以 `.openlvpa-seeded-agents` 记录，只补缺、不覆盖用户编辑、不复活用户删除项）。用户可直接在原生界面编辑，无需手动复制安装。
+- 关键提醒：自定义 Subagent 的 `tools` 白名单里，普通未注册工具会被 `validate_custom_agent_definition`（`custom_agent.rs:448`）过滤并打印 `Invalid tools filtered out` 警告；种子已放宽 `mcp__` 前缀工具在 MCP 未连接时的保留校验，因此写精确的 `mcp__openalgo__<具体工具名>` 即使未连接也不会被剔除。**`tools` 不支持 `mcp__openalgo__*` 星号通配写法**，必须列具体工具全名（`mode` 类型则默认 `include_dynamic_mcp_tools` 自动并入全部 `mcp__` 工具，`query.rs:160-171`）。
 
 ## 5. 军团派发工具真实契约
 
@@ -100,7 +101,7 @@
 - `"DeepResearch"` / `"DEEPRESEARCH"` / `"deepresearch"` → `DeepResearch`
 - 其它任意字符串原样透传（`Other(raw)`），交给 Agent Registry 解析已注册的 Mode 或 Subagent；schema 中旧的固定 `enum` 数组已由种子补丁移除（`seams.json` `crates` 对 `session_control_tool.rs` / `session_message_tool.rs` 的条目）。
 
-示例（创建一个走 `openlvpa-quant-conductor` 角色的新会话）：
+示例（创建一个走内置 `openlvpa-quant-conductor` 角色的新会话）：
 
 ```json
 {
@@ -149,10 +150,11 @@
 }
 ```
 
-三者区别一句话：`AgentSpawn` 在当前主会话下派生受主会话协调的子智能体（轻量军团主力）；`SessionControl` 创建/取消/列出独立顶层会话；`SessionMessage` 跨会话投递指令或新建会话后跑独立会话。
+三者区别一句话：`AgentSpawn` 在当前主会话下派生受主会话协调的子智能体（轻量军团主力，`agent_type` 直接传 `openlvpa-quant-analyst` 等自定义 subagent 的 `id`）；`SessionControl` 创建/取消/列出独立顶层会话；`SessionMessage` 跨会话投递指令或新建会话后跑独立会话。新手引导可先切到 `openlvpa-quant-coach`（`kind: mode`）会话，由它拆解并用 `AgentSpawn` 直派 4 个 `subagent`。内置角色转换细节见 [OpenAlgo 原生转换映射](./openalgo-native-conversion.md)。
 
 ## 相关文档
 
+- [OpenAlgo 原生技能、工具与 Agent 转换映射](./openalgo-native-conversion.md)
 - [OpenAlgo stdio MCP 配置](./openalgo-mcp.md)
 - [Agent 角色文件与提示词配置](./agent-roles-and-prompts.md)
 - [多 Agent 量化交易全链路实操](./multi-agent-trading-workflow.md)

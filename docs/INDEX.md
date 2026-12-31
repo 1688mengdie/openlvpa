@@ -25,9 +25,12 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包（基于 O
 |:--|:--|
 | [agent/model-and-modes.md](agent/model-and-modes.md) | NSH 模型供应商与模型池配置、Standard/Ultimate/Minimal/Creative 会话模式边界 |
 | [agent/openalgo-mcp.md](agent/openalgo-mcp.md) | OpenAlgo stdio MCP 配置 JSON、`openalgo-runtime.json` 端口读取、只读与工具集筛选、51/37 工具口径 |
-| [agent/agent-roles-and-prompts.md](agent/agent-roles-and-prompts.md) | 自定义 Agent frontmatter、`agents/` 目录优先级、交易军团角色分工与提示词写法 |
+| [agent/agent-roles-and-prompts.md](agent/agent-roles-and-prompts.md) | 自定义 Agent frontmatter、`agents/` 目录优先级、5 个自动释放的内置角色与参考模板 |
+| [agent/openalgo-native-conversion.md](agent/openalgo-native-conversion.md) | OpenAlgo 技能/51 个 MCP 工具/未覆盖工具/提示词到 NSH 原生机制的转换映射表，内置 MCP 预置契约与 24 篇中文新手资料索引 |
 | [agent/multi-agent-trading-workflow.md](agent/multi-agent-trading-workflow.md) | 单级别量价时空分析到跨级别收敛、风控复核与人工呈报的端到端会话流程 |
-| [agent/roles/](agent/roles/) | 各交易军团角色（量价时空分析、跨级别收敛、风控复核、汇总呈报等）可直接复制的 `.md` 提示词模板目录 |
+| [agent/roles/](agent/roles/) | 各交易军团角色的最小权限 `.md` 提示词参考模板目录（内置同名角色已自动释放到用户级 `agents/`，无需手动复制） |
+
+本地中文新手入门资料库：随内置技能 `quant-onboarding` 释放到 `%APPDATA%\openbitfun\skills\.system\quant-onboarding\references\`（24 篇中文教程 + `index.json`，离线可读），也可在 NSH「关于」弹窗点击「本地中文资料」「OpenAlgo 官方文档」「OpenVarsity 官方教程」三个按钮进入；逐篇清单与许可说明见 [agent/openalgo-native-conversion.md](agent/openalgo-native-conversion.md) 第 5.4 节。
 
 ## 策略与指标
 
