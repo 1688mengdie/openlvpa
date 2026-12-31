@@ -3,8 +3,8 @@
 > - 来源：在线 Open Varsity OpenScript 课程页 `https://www.openalgo.in/learn/openscript`（已抓取成功）
 > - 来源 URL：`https://www.openalgo.in/learn/openscript`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
-> - 许可：`AGPL-3.0-only`（页面代码示例按来源许可整理；课程大纲翻译归 OpenLVPA 整理稿）
+> - 整理入库日期：2026-12-31
+> - 许可与版权：Copyright OpenAlgo/OpenVarsity authors；本文为注明来源的中文翻译整理稿，原文版权归原站作者并适用原站条款（不主张 OpenAlgo 仓库 AGPL-3.0 授权）；来源 URL：https://www.openalgo.in/learn/openscript
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。官方课程页面标注配套编译器版本 `openalgo-script 0.9.0`；原文每章附可粘贴进 `/charts` Scripts 面板直接运行的完整脚本。
 
 ## 1. 怎么用这份导读

@@ -1,10 +1,10 @@
 # OpenLVPA 国内与加密数据源实操指南（cngm / cntqsdk / cnhistory / cnquotes / CRYPTO）
 
-> - 来源：OpenLVPA 整合包定制数据源说明与插件契约（`crates/seams/edge/assets/openalgo/brokers/`；上游 `docs/userguide/06-broker-connection/README.md` 框架）
-> - 来源 URL：`https://github.com/marketcalls/openalgo`（上游框架）；整合包定制部分见 `https://github.com/1688mengdie/openlvpa`
+> - 来源：OpenLVPA 自有券商插件整理稿（`crates/seams/edge/assets/openalgo/brokers/`；上游 `docs/userguide/06-broker-connection/README.md` 框架参考）
+> - 来源 URL：`https://github.com/1688mengdie/openlvpa/tree/main/crates/seams/edge/assets/openalgo/brokers`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
-> - 许可：`AGPL-3.0-only`
+> - 整理入库日期：2026-12-31
+> - 许可：`AGPL-3.0-only`（OpenLVPA 自有券商插件整理稿，许可随插件）
 > - 声明：本篇含 OpenLVPA 整合包定制数据源的核实口径（非上游原版单篇文档），供中文新手直接使用；所有数据源统一走 OpenAlgo 原生 `/api/v1/*`、原生 `broker.<name>.api.*` 插件契约与原生登录回调链，无私有 HTTP 旁路、无跨券商强制路由。
 
 ## 1. 全景速查表
@@ -54,7 +54,7 @@
 
 3. **合约表与历史数据真实性**：
    - 合约表由官方 `tqsdk` 会话 `query_quotes` + `query_symbol_info` 拉取真实合约乘数与最小变动价位，不猜新浪代码、不清空 `SymToken` 全表，只按 `(symbol, exchange)` 更新。
-   - 历史起止日期按东八区（`+08:00`）解析；因 `tqsdk` K 线序列从最新向过去取，插件按上限 50,000 根内的窗口回溯覆盖请求的 `start_date`，免费版权限之外拿不到的历史如实返回已有真实区间，不拿其他源假数据顶替。
+   - 历史起止日期按东八区（`+08:00`）解析；插件用 tqsdk 底层 `set_chart`（单页 `view_width<=10000` + `focus_datetime`/`focus_position` 时间游标）逐页向更早翻页，游标严格递减、空页/停滞/超时即停，不依赖专业版 `DataDownloader`/`get_kline_data_series`。服务端不再提供更早区间时如实返回已有真实区间，不拿其他源假数据顶替。
 
 4. **主动买卖 `delta` 的口径（必须如实告诉用户）**：
    - 上游 `tqsdk` 原生不提供全市场逐笔主动买卖 `delta`/`side`。
@@ -77,7 +77,7 @@
 - **原生数据通路**：
   - K 线历史与实时报价：`POST /api/v1/history` 传 `"exchange": "CRYPTO"` 与标准周期（如 `1m`、`5m`、`15m`、`1h`、`4h`、`D`），按当前登录的 `binance`/`okx`/`bybit` 分发。起止日期统一按 UTC 零点解析，避免本地时区偏移。
   - 合约表与标的对齐：`okx` 合约表拉取 `instType="SWAP"` 且 `s` 归一为 `BTCUSDT` 形式（与 `inst_id()` 拼出的 `BTC-USDT-SWAP` 对应）；`bybit` 合约表保留合约张数单位并记录 `tick_size` 价格步长，不伪造整手 `qtyStep`。OKX 实时报价若暂时取不到 OI，报价本身照常返回且 `oi` 为 `null`。
-  - 持仓量 `OI` 历史与实时快照：历史按请求周期映射请求官方 OI 接口对应周期（如 Binance `openInterestHist` 的 `5m`/`15m`/`1h` 等、OKX rubik `period`、Bybit `intervalTime`），无对应周期或该 bar 无 OI 数据时给 `null`，**不补 0、不跨所差分**。
+  - 持仓量 `OI` 历史与实时快照：三家原生历史 OI 端点最小粒度均为 `5m`（无原生 `1m` 端点），历史与实时来自同一交易所官方接口（如 Binance `openInterestHist` 与 `/fapi/v1/openInterest`）。对 `1m` K 线用同所 `5m` OI 最近真实观测在 30 分钟陈旧上界内步进对齐（`bisect` 取不晚于该 bar 时间的观测，不插值、不补 0、不跨所），早于首个真实观测或超 30 分钟处给 `null`。合并后的非空 OI 回写本地 `feed_klines`（不把已有非空覆盖成 NULL），写库前检查磁盘安全闸 `OPENALGO_MIN_FREE_GB`（默认 20 GiB，不足时跳过落盘仍返回真实数据）。
   - 按需逐笔 `aggTrades` 归档：以 `cnhistory` 会话调用 `POST /api/v1/history`，传 `"interval": "aggTrades"`、`"exchange": "CRYPTO"`。`SUPPORTED_INTERVALS` 中保留 `"aggTrades"` 仅用于让 schema 放行该周期，没有任何 broker 路由改写；由 `cnhistory` 自身的 `get_history` 分支触发真实 REST 游标 + 币安官方 `data.binance.vision` zip 归档并查询本地 `agg_trades` 表，非 `CRYPTO` 明确报错。归档线程受 `disk_ok` 磁盘安全闸（默认至少空闲 20 GiB，`OPENALGO_MIN_FREE_GB` 可调）保护。
 - **外网不可达处理**：币安 U 本位 REST 依次尝试 `https://fapi.binance.com` → `https://www.binance.com`（共用客户端位于 `broker/_shared/binance_um.py`）。所选加密源整体不可达时原生接口如实返回错误，请在 `/broker` 改登另一家可达加密源；**绝不跨源偷换、不生成假 K 线、假 OI 或假成交**。
 

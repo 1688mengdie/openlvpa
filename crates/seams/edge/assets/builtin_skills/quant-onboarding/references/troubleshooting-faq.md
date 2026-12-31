@@ -1,9 +1,10 @@
 # 故障排查与常见问题（FAQ）：登录、下单、行情与恢复
 
 > - 来源：`docs/userguide/29-troubleshooting/README.md`（并结合 OpenLVPA MiniApp 运行事实作端口与日志位置校准）
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/main/docs/userguide/29-troubleshooting/README.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/29-troubleshooting/README.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
+> - 整理入库日期：2026-12-31
+> - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
 > - 许可：`AGPL-3.0-only`
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。文中上游独立版命令（如 `uv run app.py`）在 OpenLVPA 中已由 MiniApp 托管，排错时以界面操作和实际端口为准。
 
@@ -201,8 +202,8 @@
 ### 上游「全量重置」（Clear databases）为什么危险
 
 上游排错最后一步写着删除 `db/*.db` 再重启——**这会同时抹掉管理员账户、模拟账本、API Key 记录、策略配置和已保存的券商凭据**！
-- 在 OpenLVPA 中**绝对不要**随手删 `data/openalgo.db`、`db/sandbox.db` 或改 `.env`：管理员密码、加密密钥配对和你的账本都在里面，删错且没备份会导致无法登录或券商凭据永久无法解密。
-- 遇到疑难杂症需要清库重来时，务必先把整个 `data/`、`app/db/`、`.env` 完整复制备份到别的目录，确认不再需要旧数据或已经导出 CSV 后再操作。
+- 在 OpenLVPA 中**绝对不要**随手删 `app/db/openalgo.db`、`app/db/sandbox.db` 或改 `app/.env`：管理员密码、加密密钥配对和你的账本都在里面，删错且没备份会导致无法登录或券商凭据永久无法解密。
+- 遇到疑难杂症需要清库重来时，务必先把整个 `app/db/` 与 `app/.env` 完整复制备份到别的目录，确认不再需要旧数据或已经导出 CSV 后再操作。
 
 ## 12. 向社区求助前准备什么（官方渠道）
 

@@ -1,9 +1,10 @@
 # 原生自定义指标机制（JS 指标）与四象/乾坤使用边界
 
 > - 来源：`docs/custom-indicators.md`（四象/乾坤参数口径另按 OpenLVPA 种子指标说明核对）
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/main/docs/custom-indicators.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/custom-indicators.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
+> - 整理入库日期：2026-12-31
+> - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
 > - 许可：`AGPL-3.0-only`
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。四象与乾坤内置指标说明为整合包定制事实补充。
 

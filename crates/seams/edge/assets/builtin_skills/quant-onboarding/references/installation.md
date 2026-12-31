@@ -1,9 +1,10 @@
 # 安装、更新与运行目录：上游方式与 OpenLVPA MiniApp 形态对照
 
 > - 来源：`docs/userguide/04-installation/README.md` 与上游根目录 `INSTALL.md`
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/main/docs/userguide/04-installation/README.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/04-installation/README.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
+> - 整理入库日期：2026-12-31
+> - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
 > - 许可：`AGPL-3.0-only`
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。文中「上游独立安装」仅供理解原理；OpenLVPA 用户日常使用不需要手动跑这些命令。
 
@@ -14,8 +15,8 @@
 - 默认释放目录（MiniApp 根）：`%APPDATA%\openbitfun\data\miniapps\openalgo\`
 - 内置 Python 解释器：`<MiniApp根>\python\python.exe`（绿色内置运行时，不依赖系统全局 Python）
 - 后端代码目录：`<MiniApp根>\app\`
-- 数据库与运行状态：`<MiniApp根>\data\openalgo.db`、`<MiniApp根>\openalgo-runtime.json`
-- 环境密钥文件：`<MiniApp根>\.env`（部分场景另有 `data/.env`）
+- 数据库与运行状态：`<MiniApp根>\app\db\openalgo.db`、`<MiniApp根>\openalgo-runtime.json`
+- 环境密钥文件：`<MiniApp根>\app\.env`（没有根目录 `.env` 或 `data\.env`）
 - 实际 HTTP 端口：读 `<MiniApp根>\openalgo-runtime.json` 的 **`port`** 字段（默认基准可能冲突顺延，不要写死 `5000` 或任何固定端口）。
 
 **首次使用步骤**：在 OpenBitFun 中打开 OpenAlgo MiniApp → 等后端自启并加载界面 → 进入 `/setup` 建管理员 → `/apikey` 取 Key → 配置券商或数据源。
@@ -53,7 +54,7 @@ uv run app.py
 
 在 OpenLVPA 中的日常运维纪律：
 
-1. **绝不拆改密钥三件套与数据库的配对**：`API_KEY_PEPPER`、`FERNET_SALT`（以及 `APP_KEY`）与 `data/openalgo.db` 是一体的。密钥轮换或丢失会导致已保存的券商凭据无法解密。
-2. **重释放保留边界**：重新释放/覆盖 MiniApp 时，平台保留用户数据与 `.env`，但你自己直接写在 `app/strategies/` 下的临时脚本建议另行备份到安全目录。
+1. **绝不拆改密钥三件套与数据库的配对**：`app/.env` 中的 `API_KEY_PEPPER`、`FERNET_SALT`（以及 `APP_KEY`）与 `app/db/openalgo.db` 是一体的。密钥轮换或丢失会导致已保存的券商凭据无法解密。
+2. **重释放保留边界**：重新释放 MiniApp 时，`app/strategies/` 整树、`app/db/`、`app/data/` 与 `app/.env` 均被同步守卫跳过保留（仅内置 `sixiang.js`、`qiankun.js` 会被覆写），重要脚本与配置仍建议外部备份防误删。
 3. **不要在 MiniApp 目录里手动执行 `git pull` 或改上游源码**：MiniApp 释放后与种子源码解耦、可热更新，界面/指标类调整按内置 MiniApp 自定义机制进行；升级由整合包发行版统一承载。
 4. **官方周边配套（上游生态说明）**：上游另有 OpenAlgo Desktop、FastScalper Desktop、Chrome 插件、Excel 加载项（通过实例地址 + API Key 连接已有实例）。注意 Excel 公式重算即可能触发下单，启用真实下单前务必确认计算设置。OpenLVPA 用户优先使用内置 MiniApp 界面。

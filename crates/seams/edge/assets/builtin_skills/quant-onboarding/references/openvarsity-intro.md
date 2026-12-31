@@ -7,8 +7,8 @@
 >   - `https://www.openalgo.in/risk-management/drawdowns-losing-streaks`（风险管理课 Drawdowns and Losing Streaks）
 > - 来源 URL：`https://www.openalgo.in/learn`（四个子页完整 URL 如上，均为 200 成功抓取原文）
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
-> - 许可：`AGPL-3.0-only`（课程文字内容衍生翻译整理；保留来源链接与原作者归属）
+> - 整理入库日期：2026-12-31
+> - 许可与版权：Copyright OpenAlgo/OpenVarsity authors；本文为注明来源的中文翻译整理稿，原文版权归原站作者并适用原站条款（不主张 OpenAlgo 仓库 AGPL-3.0 授权）；来源 URL：https://www.openalgo.in/learn
 > - 声明：本文为 OpenLVPA 中文翻译整理合并稿，非 OpenAlgo/Open Varsity 官方原版。原文为印度市场免费投教课程，举例货币为印度卢比（₹ / Rs），制度举例（PAN、demat 账户、SEBI、Nifty）属印度市场概念；本篇提炼对任何市场（含国内期货与加密市场）通用的核心风控方法，并指出差异边界。
 
 ## 1. Open Varsity 是什么，怎么选读
