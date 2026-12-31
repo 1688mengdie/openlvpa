@@ -16,7 +16,7 @@ OpenScript 是 OpenAlgo 原生内置的图表脚本语言，支持在浏览器�
 
 文件名约束：名称不超过 64 个字符，首字符须为字母或数字，其余可含字母、数字、点 `.`、横线 `-`、下划线 `_`；源码大小上限 **256 kB**（`openscriptFiles.ts:437–456`）。
 
-**重释放会被清理**：`strategies/openscript/` 目录、`openscript_run_configs.json` 与 `openscript_runner_schedules.json` 都不在 `builtin/mod.rs:196` 的 `KEEP = [".env", "data", "db", "keys", "storage.json"]` 里，也不在 `app/strategies/indicators/` 豁免内。**自写 OpenScript 脚本的权威母本必须另存到 `<MiniApp根>/app/data/openscript-master/`（`app/data/` 在 `KEEP` 内保留）或外部仓库**，重释放后再拷回 `app/strategies/openscript/` 并在编辑器打开编译保存。详见 [目录与备份](../remote-i18n-ops/directories-and-backup.md)。
+**重释放守卫保护、不会被清理**：`builtin/mod.rs` 的 `openalgo_user_path` 守卫保护相对 `app/` 的 `strategies/openscript` 目录（含 `.oscript` 与编译产物，同步与 `prune` 均跳过），同时保护 `strategies/` 下文件名以 `openscript_` 开头且以 `.json` 结尾的配置文件——`openscript_run_configs.json` 与 `openscript_runner_schedules.json` 均以 `openscript_` 开头，**同样受守卫保护、重释放不被覆盖也不被清理**。重要脚本与运行配置仍建议定期备份到 `<MiniApp根>/app/data/` 或外部仓库以防误删与磁盘故障。详见 [目录与备份](../remote-i18n-ops/directories-and-backup.md)。
 
 ## 2. 语法契约：版本头是 `version 1`
 
@@ -107,7 +107,7 @@ if crossDown(fast, slow)
 | 改了 inputs 没反应 | inputs 只在启动时读取，修改后须停止并重新 `Start` 该部署 |
 | 点 `Pause` 或 `Remove` 后持仓还在 | `Pause` 与 `Remove` 本来就不平仓；确认风险后使用 `Stop`（Close and stop）或手动平仓 |
 | 定时调度不触发 | 检查时间是否误填成北京时间（应按 IST 减 2.5 小时）、`stop_time` 是否早于 `start_time`、当日是否交易所节假日（用 `get_holidays`/`check_holiday` 核对） |
-| 升级后脚本不见了 | 重释放清理了 `app/strategies/openscript/`；从 `app/data/openscript-master/` 母本备份复制回去并重新编译保存 |
+| 升级后脚本不见了 | `app/strategies/openscript/` 受守卫保护不会被重释放清理；请排查是否被误删、整目录重置或放在其它目录，再从外部备份恢复或在 Scripts 界面重新保存编译 |
 
 ## 相关文档
 

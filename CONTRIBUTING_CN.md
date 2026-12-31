@@ -78,7 +78,7 @@ pnpm run desktop:dev
 
 - PR 目标分支为 `main` 并链对应 issue。
 - **PR 正文首行必须为 `Closes #<issue号>`**（`chore/` 按项目规矩豁免的除外）。军团任务 PR 必须保留这一行原样不动，其余说明追加在下方。
-- 使用 [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md)，如实勾选「种子/成品边界自查」与「文档与源码事实核对」清单；未核实的项不要勾。
+- 使用 [.github/PULL_REQUEST_TEMPLATE.md](https://github.com/1688mengdie/openlvpa/blob/main/.github/PULL_REQUEST_TEMPLATE.md)，如实勾选「种子/成品边界自查」与「文档与源码事实核对」清单；未核实的项不要勾。
 - PR 保持小而聚焦，严格在令文写面内改动，不顺手改无关模块或格式化全仓。
 - **绝不新建 `.github/workflows/` 或任何 CI/e2e/构建门禁工作流**，不把原料树自带的 CI/e2e 引入为合并门禁。
 

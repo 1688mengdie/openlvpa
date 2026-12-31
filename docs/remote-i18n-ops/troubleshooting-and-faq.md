@@ -44,7 +44,7 @@
 | 16 | 桌面或远控界面点了外链打不开 | 浏览器弹窗拦截或宿主 `openExternal` 权限受限 | [FAQ-16](#faq-16) |
 | 17 | 退出后担心黑窗/孤儿进程残留 | 窗口未真正退出宿主，或需按精确路径辨认 MiniApp `python.exe` | [FAQ-17](#faq-17) |
 | 18 | 策略定时到点不跑或差了 2.5 小时 | 调度硬编码 IST（`Asia/Kolkata`），比北京时间晚 2.5 小时 | [FAQ-18](#faq-18) |
-| 19 | 升级重释放后自写策略脚本/OpenScript 不见了 | 不在 `KEEP` 与 `indicators` 豁免名单内，被 `prune_stale` 清理 | [FAQ-19](#faq-19) |
+| 19 | 升级重释放后自写策略脚本/OpenScript 不见了 | 受守卫保护的目录不会被重释放清理；优先排查手工误删、整目录重置或未命中守卫的自定义位置 | [FAQ-19](#faq-19) |
 | 20 | 远控手机/浏览器打开报网络连接失败 | 误用旧 `127.0.0.1` 直连链接，未走 NSH 原生 `window.app` 桥 | [FAQ-20](#faq-20) |
 | 21 | 文档/免责声明/AGPL 完整源码入口在哪 | 右下角常驻链接、仓库文档与 `DISCLAIMER.md` | [FAQ-21](#faq-21) |
 | 22 | `desktop:dev` 关窗不退出或 Ctrl+C 退出码为 1 | 默认最小化到托盘，或强制中断 runner 的既定退出码 | [FAQ-22](#faq-22) |
@@ -374,17 +374,17 @@ $procs | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine |
 
 ### FAQ-19：升级或重释放后，自写的 Python 策略、OpenScript 或 `strategy_configs.json` 不见了 {#faq-19}
 
-**底层原因（精确规则）**：内置释放函数 `seed_openalgo_runtime` 的 `KEEP` 只有 `[".env", "data", "db", "keys", "storage.json"]`（针对 `app/` 顶层），子目录里唯一的豁免特判是 `strategies/indicators`。
+**底层原因（精确规则）**：内置释放函数 `seed_openalgo_runtime` 的同步与清理（`openalgo_sync_tree` / `openalgo_prune_stale`）都会先过 `openalgo_user_path` 守卫，命中守卫的路径**同步与 `prune` 同时跳过**。
 
 所以：
 
-- **会被删**：`app/strategies/scripts/` 下自写脚本、`app/strategies/strategy_configs.json`、`app/strategies/openscript/` 下 `.oscript` 源码；
-- **会保留**：`app/strategies/indicators/` 里的其它自写 `.js` 指标（但同名 `sixiang.js`、`qiankun.js` 被覆写），以及 `app/data/`、`app/db/` 整个目录。
+- **会保留、不会被重释放清理**：`app/strategies/scripts/`（自写 Python 脚本）、任意层级 `strategy_configs.json`、`app/strategies/openscript/` 下 `.oscript` 源码及 `strategies/` 下 `openscript_*.json`（含 `openscript_run_configs.json`、`openscript_runner_schedules.json`）、`app/strategies/indicators/` 里的自写 `.js` 指标（但同名 `sixiang.js`、`qiankun.js` 每次重释放强制覆写），以及 `app/data/`、`app/db/`、`app/log/`、`app/logs/`、`app/keys/` 等守卫保护目录。
+- **可能被清理**：未命中 `openalgo_user_path` 守卫、且新版源中没有对应同名文件的 `app/` 下其它自定义文件/目录，或 `python/` 下手工额外安装的内容。
 
 **处理与长期防护**：
 
-1. 如果你升级前按 [目录与备份](directories-and-backup.md) 备份过外部目录，把 `scripts` 和 `strategy_configs.json` 拷回 `<MiniApp根>\app\strategies\` 下（OpenScript 拷回 `openscript/` 或在 Scripts 界面重新粘贴源码保存编译）。
-2. 以后养成「**母本在持久目录，运行位按需同步**」的习惯：把自写脚本母本放在 `<MiniApp根>\app\data\strategies-master\`（`app\data` 在 `KEEP` 中，重释放绝不清理）或你自己的项目目录（如 git 仓库），每次重释放后从母本复制到 `app\strategies\` 运行位。这也与策略实现指南「持久源放 `U\data` 而非 `U\app`」的原则一致。
+1. 若确认文件是在 `app/strategies/scripts/`、`app/strategies/openscript/` 或 `strategy_configs.json` 原位置丢失，优先排查是否被手工误删、执行过第 6.3 节整目录重置（删除整个 MiniApp 落点再释放），或是否被放在了未命中守卫的自定义路径；有外部备份则从备份拷回原位（或在界面重新导入/保存编译）。
+2. 重释放本身不会删除上述守卫保护目录中的策略与配置；仍建议把重要脚本与配置定期备份到 MiniApp 目录之外的项目仓库（如私有 git 仓库）或外部备份盘，以防误操作与磁盘故障。
 
 ### FAQ-20：远控手机或浏览器打开 MiniApp 提示网络连接失败 / 请求 `127.0.0.1` 失败 {#faq-20}
 

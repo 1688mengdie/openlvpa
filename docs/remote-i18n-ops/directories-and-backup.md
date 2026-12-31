@@ -1,9 +1,9 @@
 # 用户配置目录、文件契约、保留规则与备份恢复
 
-本篇详细说明 OpenAlgo MiniApp 在用户配置目录里的真实文件落点、数据库与密钥绑定关系、内置重释放时哪些保留/哪些会被清理（精确到 `KEEP` 源码常量），以及安全的备份、升级、回滚与重置步骤。
+本篇详细说明 OpenAlgo MiniApp 在用户配置目录里的真实文件落点、数据库与密钥绑定关系、内置重释放时的保留与清理规则（精确到 `openalgo_user_path` 守卫），以及安全的备份、升级、回滚与重置步骤。
 
-> **最重要的一条防丢提醒**：
-> 你自写的 **Python 策略脚本（`app/strategies/scripts/`）**、**策略配置文件（`app/strategies/strategy_configs.json`）** 和 **OpenScript 源码（`app/strategies/openscript/`）** 在重释放内置 MiniApp 时**会被清理删除**！请把它们的**权威母本**放在持久保留目录（例如 `<MiniApp根>\app\data\` 下自建子目录，或 MiniApp 目录之外的本地文件夹），`app/strategies/...` 只当运行位使用。
+> **防丢提醒**：
+> 你自写的 **Python 策略脚本（`app/strategies/scripts/`）**、**策略配置（任意层级 `strategy_configs.json`）** 和 **OpenScript 源码与运行配置（`app/strategies/openscript/`、`app/strategies/openscript_*.json`）** 已被重释放守卫保护，**不会被同步覆盖也不会被 `prune` 清理**。不过定期把重要策略与配置备份到 MiniApp 目录之外的本地文件夹，仍是防范误删、磁盘故障或手动重置目录的稳妥习惯。
 
 ## 1. 用户配置根与 MiniApp 根
 
@@ -64,25 +64,25 @@ OpenAlgo MiniApp 的释放落点是所有 OpenBitFun / NSH 2.0 版本共享的�
                 │   ├── cngm\  cntqsdk\  cnhistory\  cnquotes\
                 │   ├── binance\  okx\  bybit\
                 │   └── ...                   # 上游原生继承券商插件
-                ├── db\                       # 数据库目录（在 KEEP 中，重释放保留）
+                ├── db\                       # 数据库目录（守卫保护目录，重释放保留）
                 │   ├── openalgo.db           # 主数据库：账户、加密后的券商密钥、API Key、设置
                 │   ├── sandbox.db            # Analyzer 模拟模式数据库
                 │   └── history_1m\           # 本地 1m 与逐笔归档默认目录（见下）
                 │       ├── crypto_1m.db      # 加密 1m K 线 + OI
                 │       ├── cn_futures_1m.db  # 国内期货 1m K 线 + OI
                 │       └── cn_delta_est.db   # 天勤盘口价差估算 delta（WAL SQLite，在线累积）
-                ├── data\                     # 在 KEEP 中保留！推荐放自写策略权威母本
-                ├── keys\                     # 在 KEEP 中保留
-                ├── storage.json              # 在 KEEP 中保留
-                ├── log\                      # OpenAlgo 应用内业务/策略日志目录
+                ├── data\                     # 守卫保护目录（重释放保留）
+                ├── keys\                     # 守卫保护目录（重释放保留）
+                ├── storage.json              # 守卫保护文件（重释放保留）
+                ├── log\                      # OpenAlgo 应用内业务/策略日志目录（守卫保护目录）
                 │   └── strategies\           # Python 托管策略运行日志（源码 log/strategies）
                 └── strategies\
-                    ├── indicators\           # 自定义 JS 指标（整个目录豁免清理；但内置同名 2 文件强制覆写）
+                    ├── indicators\           # 自定义 JS 指标（守卫保护不清理；但内置同名 2 文件强制覆写）
                     │   ├── sixiang.js
                     │   └── qiankun.js
-                    ├── scripts\              # Python 策略运行位（不在 KEEP！重释放会被 prune_stale 清理）
-                    ├── openscript\           # OpenScript .oscript 源码（不在 KEEP！重释放会被清理）
-                    └── strategy_configs.json # Python 策略配置（注意在 strategies\ 根下，不在 KEEP！会被清理）
+                    ├── scripts\              # Python 策略运行位（守卫保护，重释放不覆盖不清理）
+                    ├── openscript\           # OpenScript .oscript 源码（守卫保护，重释放不覆盖不清理）
+                    └── strategy_configs.json # Python 策略配置（守卫按文件名保护，重释放不覆盖不清理）
 ```
 
 ### 2.1 纠正旧文档最容易写错的五个路径事实
@@ -94,10 +94,10 @@ OpenAlgo MiniApp 的释放落点是所有 OpenBitFun / NSH 2.0 版本共享的�
 3. **`openalgo-runtime.json` 只有 `port`，没有 `proxy_port`**：
    文件字段精确为 `instance_id`、`child_pid`、`supervisor_pid`、`port`、`job_name` 五个。不存在 `proxy_port`，也没有 `18741` 首选端口或本地反向代理进程。
 4. **1m 库在 `app\db\history_1m\`，不在 `data\history_1m\`**：
-   `store.py` 与 `delta_est.py` 都由 `DATABASE_URL` 的 `db/openalgo.db` 推导出 `db/history_1m`（可用环境变量 `OPENALGO_1M_DIR` 覆盖）。因为默认落在 `app/db/` 内，正好享受 `KEEP` 保留。
+   `store.py` 与 `delta_est.py` 都由 `DATABASE_URL` 的 `db/openalgo.db` 推导出 `db/history_1m`（可用环境变量 `OPENALGO_1M_DIR` 覆盖）。因为默认落在 `app/db/` 内，正好受守卫保护保留。
 5. **日志有两处位置，别混淆**：
-   - 进程 stdout/stderr 日志：`<MiniApp根>\logs\server.log` 与 `<MiniApp根>\logs\supervisor.log`；
-   - OpenAlgo 业务与 Python 策略日志：`<MiniApp根>\app\log\` 与 `<MiniApp根>\app\log\strategies\`（注意 `app/log` **不在 `KEEP` 中**，若新版源中没有对应同名目录，重释放清理旧目录时按 `prune_stale` 规则处理；查历史故障请在升级前先导出）。
+   - 进程 stdout/stderr 日志：`<MiniApp根>\logs\server.log` 与 `<MiniApp根>\logs\supervisor.log`（MiniApp 根下，不在 `app/` 同步清理范围）；
+   - OpenAlgo 业务与 Python 策略日志：`<MiniApp根>\app\log\` 与 `<MiniApp根>\app\log\strategies\`（`log` 在 `openalgo_user_path` 守卫保护目录清单内，重释放不覆盖也不清理；诊断日志仍建议按需导出留存）。
 
 ## 3. `.env` 密钥与数据库的绑定关系
 
@@ -135,35 +135,34 @@ OpenAlgo 用由 `API_KEY_PEPPER` + `FERNET_SALT` 派生出的 Fernet key 加密 
 
 计入 `builtin_content_hash` 的内容除原生 `meta.json`/html/css/`ui.js`/`worker.js` 外，种子补丁还额外计入 `openalgo_start.py`、`openalgo_stop.py`、`locales.json`、`sixiang.js`、`qiankun.js`。改种子前端 `entry.tsx` 会改变 `ui.js`，改词表会改变 `locales.json`，都会使 hash 改变。
 
-### 4.2 精确 `KEEP` 与清理规则
+### 4.2 `openalgo_user_path` 守卫与清理规则
 
-`seed_openalgo_runtime` 源码中针对 `app/` 的保留常量精确为：
+`seed_openalgo_runtime` 对 `app/` 与 `python/` 的同步（`openalgo_sync_tree`）和清理（`openalgo_prune_stale`）共用同一个 `openalgo_user_path` 守卫：凡命中守卫的相对路径在两个函数中**同时直接跳过**，既不写入覆盖也不删除。相对 `app/` 的守卫规则精确为：
 
-```rust
-const KEEP: &[&str] = &[".env", "data", "db", "keys", "storage.json"];
-```
+1. **保护目录前缀（按路径组件匹配，含其下全部内容）**：`db`、`data`、`log`、`logs`、`keys`、`strategies/scripts`、`strategies/openscript`、`strategies/indicators`。
+2. **精确相对路径**：`saved_keys`、`storage.json`（位于 `app/` 第一层）。
+3. **按文件名保护（转小写后比较，不限层级）**：`strategy_configs.json` 与 `.env`。
+4. **`app/` 根级环境文件**：文件名以 `.env.` 或 `.env-` 开头（如 `.env.local`、`.env-prod`）。
+5. **OpenScript 运行与调度配置**：位于 `app/strategies/` 下、文件名以 `openscript_` 开头且以 `.json` 结尾（含 `openscript_run_configs.json` 与 `openscript_runner_schedules.json`）。
+6. **数据与日志后缀（任意层级，不区分大小写）**：`.db`、`.duckdb`、`.sqlite`、`.sqlite3`、`-wal`、`-shm`、`-journal`、`.log`。
 
-同步与清理规则（`openalgo_sync_tree` 与 `openalgo_prune_stale`）：
-
-1. **顶层 `KEEP` 只在 `app/` 第一层生效**：遍历 `app/` 第一层子项时名字在 `KEEP` 中的跳过同步和清理；递归进入子目录时传入的 `keep` 是空数组 `&[]`（不再按 `KEEP` 名字跳过，而是与新版源目录对比清理多余项）。
-2. **唯一的子目录豁免特判**：`openalgo_prune_stale` 发现正在检查的是 `strategies/indicators`（目录名 `indicators` 且父目录名 `strategies`）时，**直接返回，不清理其中任何文件**。
-3. **Python 脚本 `prune_stale` 的实际删除语义**：对不在 `keep` 中的条目，若旧 `app/` 中存在而新版源 `app/` 中不是同名文件/目录（例如新版源里根本没有你的自写脚本文件，或新版源里该目录为空目录导致递归后旧文件全部被删并移除空目录），**直接删除**。
+未命中守卫的条目在重释放时按新版源正常同步覆盖，旧目录中新版源没有对应同名文件的条目会被 `prune` 删除（目录递归清空后也会被移除）。此外 `.env` 在同步后仍按下表做行级合并，`strategies/indicators/` 下的内置 `sixiang.js` 与 `qiankun.js` 每次强制覆写。
 
 ### 4.3 逐项去留对照表
 
 | 相对 `<MiniApp根>` 的路径 | 重释放时的真实结果 | 你需要做什么 |
 |:--|:--|:--|
-| `app\.env` | **保留并合并**：原有行保留，`API_KEY_PEPPER`/`FERNET_SALT`/`APP_KEY` 和自定义券商配置不变；删除旧 `FLASK_PORT` 行，替换/追加种子 `VALID_BROKERS`（合并进 `CUSTOM_BROKERS` 与上游原名单）。若旧文件不存在则写入新 `.env` | 无需担心升级丢密钥；但仍须外部备份防误删目录 |
-| `app\db\`（含 `openalgo.db`、`sandbox.db`、`history_1m\`） | **整目录保留**（`KEEP` 含 `"db"`） | 1m 库与数据库升级不丢；仍需定期配对 `app\.env` 备份 |
-| `app\data\` | **整目录保留**（`KEEP` 含 `"data"`，内部递归不会因同名新文件缺失而被 prune） | **推荐把自写 Python 策略、OpenScript 母本存到 `app\data\` 下自建子目录**，例如 `app\data\my-strategies\` |
-| `app\keys\` | **整目录保留**（`KEEP` 含 `"keys"`） | 证书/密钥文件安全 |
-| `app\storage.json` 与 MiniApp 根 `storage.json` | **保留**（`app\storage.json` 在 `KEEP`；根 `storage.json` 由 `builtin_io.rs` 保留） | 前端状态不丢 |
-| `app\strategies\indicators\` | **整个目录豁免清理**，自写其它 `.js` 指标不删；**但同名 `sixiang.js` 与 `qiankun.js` 每次强制覆写为种子内置版** | 自写指标留在该目录通常安全，但不要直接改内置同名文件而不留外部母本 |
-| `app\strategies\scripts\`（自写 `.py` 策略） | **重释放会被清理删除**（不在 `KEEP` 也不在 `indicators` 豁免内，新版源里没有这些自写文件名） | **升级前必须把自写脚本备份到 `app\data\` 或外部目录** |
-| `app\strategies\strategy_configs.json`（Python 策略配置） | **重释放会被清理删除**（位于 `app/strategies/` 下，不在 `KEEP` 名单里） | **升级前必须备份**，升级后从备份还原 |
-| `app\strategies\openscript\`（自写 `.oscript`） | **重释放会被清理删除** | **升级前必须备份 `.oscript` 源码**到 `app\data\` 或外部目录 |
-| `app\log\`、其他未保留的 `app\` 自定义目录 | 若新版源 `app/` 中没有同名条目或对应文件，按 `prune_stale` 规则被删除 | 有诊断价值的日志先导出备份 |
-| `python\`（托管 Python） | 与新版源全量同步并清理旧目录多余文件 | 不要往 `python\` 里手装临时包指望永久保留（升级会被清理）；额外需求请自建外部 venv 或放 `app\data` |
+| `app\.env` | **保留并合并**：同步与清理均跳过 `.env`；随后行级合并保留原有行，`API_KEY_PEPPER`/`FERNET_SALT`/`APP_KEY` 和自定义券商配置不变，删除旧 `FLASK_PORT` 行，替换/追加种子 `VALID_BROKERS`。若旧文件不存在则写入新 `.env` | 无需担心升级丢密钥；但仍须外部备份防误删目录 |
+| `app\db\`（含 `openalgo.db`、`sandbox.db`、`history_1m\`） | **整目录保留**（守卫保护 `db`） | 1m 库与数据库升级不丢；仍需定期配对 `app\.env` 备份 |
+| `app\data\` | **整目录保留**（守卫保护 `data`） | 用户数据与策略母本安全保留；也可作长期归档目录 |
+| `app\keys\` | **整目录保留**（守卫保护 `keys`） | 证书/密钥文件安全 |
+| `app\storage.json` 与 MiniApp 根 `storage.json` | **保留**（`app\storage.json` 命中守卫；根 `storage.json` 不在 `app/` 同步清理范围） | 前端状态不丢 |
+| `app\strategies\indicators\` | **整个目录豁免同步与清理**，自写其它 `.js` 指标不删；**但同名 `sixiang.js` 与 `qiankun.js` 每次强制覆写为种子内置版** | 自写指标留在该目录安全，但不要直接改内置同名文件而不留外部母本 |
+| `app\strategies\scripts\`（自写 `.py` 策略） | **保留**（守卫保护 `strategies/scripts`），重释放既不覆盖也不清理自写脚本 | 留在原目录即可，仍建议定期备份到外部目录 |
+| `app\strategies\strategy_configs.json`（Python 策略配置） | **保留**（守卫按文件名保护任意层级 `strategy_configs.json`） | 配置重释放不丢，重要配置建议外部备份 |
+| `app\strategies\openscript\` 与 `app\strategies\openscript_*.json` | **保留**（守卫保护 `strategies/openscript` 目录及 `strategies/` 下 `openscript_*.json`） | 源码与运行/调度配置均保留，重要配置建议备份 |
+| `app\log\`、`app\logs\` 与其他未命中守卫的 `app\` 自定义文件/目录 | `app\log\`、`app\logs\` **受守卫保护保留**；其他未命中守卫的条目若新版源没有同名文件或需更新，会被同步覆盖或 `prune` 删除 | 自定义非保护文件请放 `app\data\` 等保护目录或外部 |
+| `python\`（托管 Python） | 不在守卫保护目录内，与新版源全量同步并清理旧目录多余文件 | 不要往 `python\` 里手装临时包指望永久保留（升级会被清理）；额外需求请自建外部 venv 或放 `app\data` |
 | MiniApp 根 `logs\` | 不在 `app/` 内，不受 `app/` prune 清理 | 后端运行崩溃日志在升级后仍可查 |
 | 旧版残留私有旁路文件（如根下旧 `lvpa_data_server.py`） | 由 `seed_openalgo_runtime` 显式删除清理 | 正常清理，勿恢复私有旁路 |
 
@@ -187,7 +186,7 @@ New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 Copy-Item (Join-Path $MiniRoot 'app\.env') (Join-Path $Dest 'app.env') -Force
 Copy-Item (Join-Path $MiniRoot 'app\db') (Join-Path $Dest 'db') -Recurse -Force
 
-# 2. 防重释放清理：自写策略、OpenScript 与策略配置（目录不存在时 Copy-Item 报错可忽略，但应核对是否本该有）
+# 2. 容灾备份：自写策略、OpenScript 与策略配置（重释放已受守卫保护，此处防误删/重置；目录不存在时可忽略）
 foreach ($rel in @('app\strategies\scripts', 'app\strategies\openscript', 'app\strategies\strategy_configs.json')) {
   $src = Join-Path $MiniRoot $rel
   if (Test-Path $src) {
@@ -227,10 +226,9 @@ Write-Output "备份完成：$Dest"
 1. 按第 5 节完成外部备份。
 2. 关闭正在运行的旧版 OpenLVPA 桌面端（并确认没有遗留本 MiniApp 的 `python.exe` 进程占用文件）。
 3. 下载新版 `OpenLVPA-Desktop-<新版本>-windows-x64.exe` 并用 `SHA256SUMS` 核验哈希后运行 Inno Setup 覆盖安装（或按你自己的本地构建流程重新安装）。**不建议使用未接入 OpenLVPA 自有签名更新源的默认应用内自动更新**。
-4. 启动桌面端，宿主检测到新版内置资产 `version`/`hash` 与 `.builtin-manifest.json` 不同，自动重释放：`.env` 自动合并保留密钥、`app\db` 与 `app\data` 原样保留。
-5. 检查并恢复重释放会清掉的运行位内容：
-   - 把备份的 `strategy_configs.json` 与 `app\strategies\scripts\*.py` 复制回 `<MiniApp根>\app\strategies\...`；
-   - 把备份的 `.oscript` 复制回 `<MiniApp根>\app\strategies\openscript\`（或在 `/python`、Scripts 界面重新导入）；
+4. 启动桌面端，宿主检测到新版内置资产 `version`/`hash` 与 `.builtin-manifest.json` 不同，自动重释放：`.env` 自动合并保留密钥，守卫保护的数据库、自写策略脚本、OpenScript、策略配置与自定义指标均原样保留。
+5. 核对升级后运行状态：
+   - 在 `/python` 与 Scripts 界面确认自写策略、`strategy_configs.json` 与 `.oscript` 仍在且运行正常（正常无需从备份拷回，外部备份仅在异常丢失时兜底）；
    - 若之前配置了 OpenAlgo MCP，预置 `args` 不含端口或明文 Key，无需手改 `args`；后端端口变化会在 MiniApp 后端自启/重启完成后自动重连对齐，也可按 [OpenAlgo MCP](../agent/openalgo-mcp.md) 手动在 NSH MCP 设置重连 `openalgo`。
 
 ### 6.2 回滚边界与风险
@@ -269,6 +267,6 @@ Write-Output "备份完成：$Dest"
 
 ## 常见卡点与下一步
 
-- 升级后发现策略脚本不见了：按第 4.3 节核对是否未备份就被 `prune_stale` 清掉，从外部备份或 `app\data\` 母本恢复；以后把母本固定放在 `<MiniApp根>\app\data\` 下。
+- 升级后发现策略脚本不见了：守卫保护目录内的自写策略不会被重释放清理，请按第 4.3 节核对该文件是否位于保护路径（只有未命中守卫且新版源无同名文件的条目才可能被 `prune` 清理），或是否被手工误删/执行过整目录重置；可从外部备份恢复。
 - 重启后提示券商凭据或 API Key 失效、需要重新登录：若近期替换或重生成过 `app\.env` 中的 `API_KEY_PEPPER`/`FERNET_SALT`，旧密文已无法解密，恢复备份的 `app\.env` 或在 Broker Configuration 重新录入密钥。
 - 下一步：遇到其他启动、端口、释放异常请查 [故障排查与 FAQ](troubleshooting-and-faq.md)。

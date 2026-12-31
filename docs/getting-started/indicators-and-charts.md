@@ -110,7 +110,7 @@ OpenScript 与上面的 JS 自定义指标是**两套不同系统**：
    - **Strategy** 点 **Run on chart**：在当前已加载的历史 K 线上做回测，在 **Backtest** 面板显示 plots/fills 与回测指标，**不向券商发任何真实或模拟订单，也不启动常驻服务**。
    - 只有显式 `deploy` 后再点 **Start live** 或 **Start in sandbox** 才会启动服务端持续执行器（`product` 支持 `CNC`、`NRML`、`MIS`）；`Start in sandbox` 需配合 Analyzer 模拟模式使用。`Pause` 只暂停并结束 runner 进程但保留持仓，`Close and stop` 才会平仓并停止。
 
-OpenScript 源码文件保存在 `<MiniApp根>\app\strategies\openscript\`（**重释放会被清理**，务必备份到持久目录，见 [目录与备份](../remote-i18n-ops/directories-and-backup.md)）。OpenScript 沙箱内无网络、文件系统与 DOM 权限；完整语法与部署边界见 [OpenScript 指南](../strategy/openscript.md)。
+OpenScript 源码文件保存在 `<MiniApp根>\app\strategies\openscript\`（`strategies/openscript` 在 `openalgo_user_path` 守卫保护目录清单内，**重释放不覆盖也不清理**；重要配置仍建议外部备份，见 [目录与备份](../remote-i18n-ops/directories-and-backup.md)）。OpenScript 沙箱内无网络、文件系统与 DOM 权限；完整语法与部署边界见 [OpenScript 指南](../strategy/openscript.md)。
 
 ## 6. 自定义 JS 指标目录与非沙箱风险提示
 
