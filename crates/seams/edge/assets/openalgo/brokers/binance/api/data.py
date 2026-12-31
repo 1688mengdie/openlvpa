@@ -2,7 +2,7 @@ import time
 from datetime import datetime, timezone
 
 import pandas as pd
-from broker._shared.http_feed import cached_history, merge_oi
+from broker._shared.http_feed import align_oi, cached_history, merge_oi, persist_oi
 from broker._shared.http_feed import COLUMNS, depth_from_quote, make_quote, multiquotes
 from broker._shared.binance_um import fetch_oi_history, fapi_get as _um_get
 from broker._shared.contract_store import native_perp_symbol
@@ -18,7 +18,7 @@ def _ms(d, end=False):
 
 
 def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
-    period = "1d" if interval == "D" else interval
+    period = "5m" if interval == "1m" else ("1d" if interval == "D" else interval)
     return {t // 1000: v for t, v in fetch_oi_history(native_perp_symbol(symbol), start_ms, end_ms, period).items()
             if int(start_ms) <= t <= int(end_ms)}
 
@@ -78,7 +78,12 @@ class BrokerData:
                             lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
         if df is None or df.empty:
             raise ValueError(f"No binance history data for {exchange}:{symbol}")
-        return merge_oi(df, fetch_oi_map(symbol, _ms(start_date), _ms(end_date, True), interval))
+        oi_map = fetch_oi_map(symbol, _ms(start_date), _ms(end_date, True), interval)
+        if interval == "1m":
+            oi_map = align_oi(oi_map, df["timestamp"])
+        merged = merge_oi(df, oi_map)
+        persist_oi("binance_um", symbol, exchange, interval, merged)
+        return merged
 
     def get_quotes(self, symbol, exchange):
         return fetch_quote(symbol, exchange)

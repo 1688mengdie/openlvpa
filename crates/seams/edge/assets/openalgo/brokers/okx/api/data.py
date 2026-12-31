@@ -1,6 +1,6 @@
 import pandas as pd
 from datetime import datetime, timezone
-from broker._shared.http_feed import cached_history, merge_oi
+from broker._shared.http_feed import align_oi, cached_history, merge_oi, persist_oi
 from broker._shared.http_feed import COLUMNS, depth_from_quote, http_get, make_quote, multiquotes
 
 TIMEFRAME_MAP = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "2h": "2H", "4h": "4H", "D": "1D", "W": "1W"}
@@ -32,7 +32,7 @@ OI_PERIODS = {"5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "2h": "2H", "4
 
 
 def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
-    period = OI_PERIODS.get(interval)
+    period = OI_PERIODS.get("5m" if interval == "1m" else interval)
     if not period:
         return {}
     iid = inst_id(symbol)
@@ -122,7 +122,12 @@ class BrokerData:
                             lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
         if df is None or df.empty:
             raise ValueError(f"No okx history data for {exchange}:{symbol}")
-        return merge_oi(df, fetch_oi_map(symbol, _ms_date(start_date), _ms_date(end_date, True), interval))
+        oi_map = fetch_oi_map(symbol, _ms_date(start_date), _ms_date(end_date, True), interval)
+        if interval == "1m":
+            oi_map = align_oi(oi_map, df["timestamp"])
+        merged = merge_oi(df, oi_map)
+        persist_oi("okx_swap", symbol, exchange, interval, merged)
+        return merged
 
     def get_quotes(self, symbol, exchange):
         return fetch_quote(symbol, exchange)

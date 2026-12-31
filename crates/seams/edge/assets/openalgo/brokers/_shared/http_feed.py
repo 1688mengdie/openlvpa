@@ -1,3 +1,6 @@
+import bisect
+import os
+import shutil
 import sqlite3
 import threading
 import time
@@ -32,8 +35,22 @@ def _ts(value, end=False):
     return int(dt.timestamp())
 
 
+def _db_path(ns):
+    return DB_DIR / f"{ns}_klines.db"
+
+
+def disk_ok(db_path):
+    p = Path(db_path)
+    target = p if p.exists() else p.parent
+    try:
+        free = shutil.disk_usage(target).free
+    except OSError:
+        return False
+    return free >= float(os.environ.get("OPENALGO_MIN_FREE_GB", "20")) * (1 << 30)
+
+
 def _conn(ns):
-    db_path = DB_DIR / f"{ns}_klines.db"
+    db_path = _db_path(ns)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path), timeout=15)
     conn.execute("PRAGMA busy_timeout=15000")
@@ -102,23 +119,29 @@ def _normalize(bars):
 def cached_history(ns, symbol, exchange, interval, start_date, end_date, fetch_fn):
     start_ts, end_ts = _ts(start_date), _ts(end_date, end=True)
     exchange = exchange.upper()
-    with _WRITE_LOCK:
-        conn = _conn(ns)
-        try:
-            covered = _covered(conn, ns, symbol, exchange, interval, start_ts, end_ts)
-            local = _local(conn, ns, symbol, exchange, interval, start_ts, end_ts)
-        finally:
-            conn.close()
+    local = pd.DataFrame(columns=COLUMNS)
+    covered = False
+    if _db_path(ns).is_file():
+        with _WRITE_LOCK:
+            conn = _conn(ns)
+            try:
+                covered = _covered(conn, ns, symbol, exchange, interval, start_ts, end_ts)
+                local = _local(conn, ns, symbol, exchange, interval, start_ts, end_ts)
+            finally:
+                conn.close()
     if covered:
         return local
     bars = _normalize(fetch_fn(start_date, end_date))
-    if not bars.empty:
+    if not bars.empty and disk_ok(_db_path(ns)):
         with _WRITE_LOCK:
             conn = _conn(ns)
             try:
                 conn.executemany(
-                    "INSERT OR REPLACE INTO feed_klines (ns,symbol,exchange,interval,ts,open,high,low,close,volume,oi) "
-                    "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO feed_klines (ns,symbol,exchange,interval,ts,open,high,low,close,volume,oi) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?) "
+                    "ON CONFLICT(ns,symbol,exchange,interval,ts) DO UPDATE SET "
+                    "open=excluded.open,high=excluded.high,low=excluded.low,close=excluded.close,volume=excluded.volume,"
+                    "oi=COALESCE(excluded.oi,feed_klines.oi)",
                     [(ns, symbol, exchange, interval, int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), (None if r[6] is None or r[6] != r[6] else float(r[6]))) for r in bars.itertuples(index=False, name=None)],
                 )
                 conn.execute(
@@ -135,12 +158,59 @@ def cached_history(ns, symbol, exchange, interval, start_date, end_date, fetch_f
     return merged[(merged["timestamp"] >= start_ts) & (merged["timestamp"] <= end_ts)].reset_index(drop=True) if not merged.empty else merged
 
 
+def align_oi(oi_map, timestamps):
+    keys = sorted(oi_map)
+    vals = [oi_map[k] for k in keys]
+    out = {}
+    for t in timestamps:
+        t = int(t)
+        idx = bisect.bisect_right(keys, t) - 1
+        if idx >= 0 and t - keys[idx] <= 1800:
+            out[t] = vals[idx]
+    return out
+
+
 def merge_oi(df, oi_map):
     if df is None or df.empty:
         return df
     out = df.copy()
-    out["oi"] = pd.Series([oi_map.get(int(t)) for t in out["timestamp"]], index=out.index, dtype=object)
+    cur_col = out["oi"] if "oi" in out.columns else pd.Series([None] * len(out), index=out.index)
+    vals = []
+    for t, cur in zip(out["timestamp"], cur_col):
+        v = (oi_map or {}).get(int(t))
+        if v is None or v != v:
+            v = cur if cur is not None and cur == cur else None
+        vals.append(None if v is None else float(v))
+    out["oi"] = pd.Series(vals, index=out.index, dtype=object)
     return out
+
+
+def persist_oi(ns, symbol, exchange, interval, df):
+    if df is None or df.empty or "oi" not in df.columns:
+        return
+    db_path = _db_path(ns)
+    if not db_path.is_file() or not disk_ok(db_path):
+        return
+    rows = [
+        (float(r[1]), ns, symbol, exchange.upper(), interval, int(r[0]))
+        for r in df[["timestamp", "oi"]].itertuples(index=False, name=None)
+        if r[1] is not None and r[1] == r[1]
+    ]
+    if not rows:
+        return
+    with _WRITE_LOCK:
+        conn = _conn(ns)
+        try:
+            conn.executemany(
+                "UPDATE feed_klines SET oi=? WHERE ns=? AND symbol=? AND exchange=? AND interval=? AND ts=?",
+                rows,
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
 
 def make_quote(ltp, open_=0, high=0, low=0, prev_close=0, volume=0, oi=0, bid=0, ask=0):

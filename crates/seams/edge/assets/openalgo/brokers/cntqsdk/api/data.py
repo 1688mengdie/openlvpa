@@ -1,5 +1,6 @@
 import math
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 
 SH_TZ = timezone(timedelta(hours=8))
@@ -65,29 +66,88 @@ class BrokerData:
         secs = INTERVAL_SECONDS[interval]
         start_ts = int(datetime.fromisoformat(str(start_date)[:10]).replace(tzinfo=SH_TZ).timestamp())
         end_ts = int(datetime.fromisoformat(str(end_date)[:10]).replace(tzinfo=SH_TZ).timestamp()) + 86400 - 1
-        span = max(1, (end_ts - start_ts) // secs + 5)
         session = require_session(self.auth_token)
         tq_symbol = to_tq_symbol(symbol, exchange)
+        start_ns = start_ts * 10**9
+        end_ns = end_ts * 10**9
 
         def _fetch():
-            # get_kline_serial always pages back from the latest bar (max 10000 per call).
-            # Grow data_length so older windows are reached; bounded by tqsdk free-window caps.
             api = session.api
-            target = min(50_000, max(200, span))
-            df = api.get_kline_serial(tq_symbol, secs, data_length=target)
-            api.wait_update(deadline=time.time() + 2)
-            for size in (10_000, 20_000, 50_000):
-                if df is None or df.empty or "datetime" not in df.columns:
-                    break
-                oldest = int(df["datetime"].astype("int64").iloc[0] // 10**9)
-                if oldest <= start_ts or size >= target:
-                    break
-                next_len = min(50_000, max(size, target))
-                df = api.get_kline_serial(tq_symbol, secs, data_length=next_len)
-                api.wait_update(deadline=time.time() + 2)
-                if next_len == size:
-                    break
-            return df.copy() if df is not None else None
+            api.get_quote(tq_symbol)
+            api._auth._has_md_grants(tq_symbol)
+            dur_ns = secs * 10**9
+            chart_id = uuid.uuid4().hex
+            cursor_ns = min(end_ns, int(time.time() * 10**9))
+            collected = {}
+            last_view = 200
+            try:
+                for _ in range(10_000):
+                    if cursor_ns <= start_ns:
+                        break
+                    remaining = (cursor_ns - start_ns) // 10**9
+                    view_width = min(10_000, max(200, remaining // secs + 10))
+                    last_view = view_width
+                    pack = {
+                        "aid": "set_chart",
+                        "chart_id": chart_id,
+                        "ins_list": tq_symbol,
+                        "duration": dur_ns,
+                        "view_width": view_width,
+                        "focus_datetime": int(cursor_ns),
+                        "focus_position": view_width,
+                    }
+                    api._send_pack(pack)
+                    deadline = time.time() + 10
+                    ready = False
+                    while time.time() < deadline:
+                        chart = api._data.get("charts", {}).get(chart_id, {})
+                        state = chart.get("state") or {}
+                        if chart.get("ready", False) and all(state.get(k) == v for k, v in pack.items()):
+                            ready = True
+                            break
+                        if not api.wait_update(deadline=deadline):
+                            break
+                    if not ready:
+                        break
+                    chart = api._data.get("charts", {}).get(chart_id, {})
+                    left_id, right_id = int(chart.get("left_id", -1)), int(chart.get("right_id", -1))
+                    data = api._data.get("klines", {}).get(tq_symbol, {}).get(str(dur_ns), {}).get("data", {})
+                    dts = []
+                    for kid in range(max(0, left_id), right_id + 1):
+                        item = data.get(str(kid))
+                        if not item:
+                            continue
+                        dt = int(item.get("datetime") or 0)
+                        if dt <= 0 or dt > cursor_ns:
+                            continue
+                        dts.append(dt)
+                        if start_ns <= dt <= end_ns:
+                            collected[dt] = {
+                                "datetime": dt,
+                                "open": clean_float(item.get("open")),
+                                "high": clean_float(item.get("high")),
+                                "low": clean_float(item.get("low")),
+                                "close": clean_float(item.get("close")),
+                                "volume": clean_float(item.get("volume")),
+                                "close_oi": _oi_float(item.get("close_oi")),
+                            }
+                    if not dts:
+                        break
+                    min_dt = min(dts)
+                    if min_dt >= cursor_ns or min_dt <= start_ns:
+                        break
+                    cursor_ns = min_dt
+            finally:
+                api._send_pack({
+                    "aid": "set_chart",
+                    "chart_id": chart_id,
+                    "ins_list": "",
+                    "duration": dur_ns,
+                    "view_width": last_view,
+                })
+                api.wait_update(deadline=time.time() + 0.5)
+            rows = [collected[k] for k in sorted(collected)]
+            return pd.DataFrame(rows, columns=["datetime", "open", "high", "low", "close", "volume", "close_oi"])
 
         df = session.call(_fetch)
         if df is None or df.empty or "datetime" not in df.columns:
