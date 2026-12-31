@@ -33,13 +33,13 @@ OpenScript 是 OpenAlgo 原生内置脚本语言，源码后缀 `.oscript`，编
 
 | 文件 | 内容 |
 |:--|:--|
-| `references/library.md` | 内建名称按命名空间分组的清单、预热期规则、95 个未实现（planned）名称清单与 19 种颜色 |
-| `references/pitfalls.md` | 常见静默错误与编译诊断码（`OS2020`、`OS3006`、`OS7016` 等）及正确写法 |
-| `references/strategies.md` | Study/Strategy 形态、7 种典型策略结构、服务端 runner 拒启清单与上实盘前四步 |
-| `references/porting-from-javascript.md` | 把其它图表脚本或 `openalgo-charts` JS 指标移植为 OpenScript 的对照与陷阱 |
-| `references/examples.md` | 7 个上游已验证可编译示例的精简合辑（中文注释说明） |
+| `references/library.zh-CN.md` | 内建名称按命名空间分组的清单、预热期规则、95 个未实现（planned）名称清单与 19 种颜色 |
+| `references/pitfalls.zh-CN.md` | 常见静默错误与编译诊断码（`OS2020`、`OS3006`、`OS7016` 等）及正确写法 |
+| `references/strategies.zh-CN.md` | Study/Strategy 形态、7 种典型策略结构、服务端 runner 拒启清单与上实盘前四步 |
+| `references/porting-from-javascript.zh-CN.md` | 把其它图表脚本或 `openalgo-charts` JS 指标移植为 OpenScript 的对照与陷阱 |
+| `references/examples.zh-CN.md` | 7 个上游已验证可编译示例的精简合辑（中文注释说明） |
 
-**查名而不是凭记忆造名**：95 个库名在文档里存在但当前编译器未实现，调用即报 `OS2020`（如 `order.qtyForRisk`、全部 `leg.*`、全部 `book.*`）。写每个函数前先查 `references/library.md` 未标 planned 的名称，或看 `/charts` 编辑器自动补全。
+**查名而不是凭记忆造名**：95 个库名在文档里存在但当前编译器未实现，调用即报 `OS2020`（如 `order.qtyForRisk`、全部 `leg.*`、全部 `book.*`）。写每个函数前先查 `references/library.zh-CN.md` 未标 planned 的名称，或看 `/charts` 编辑器自动补全。
 
 ## 最小语法骨架
 
@@ -68,11 +68,11 @@ if crossDown(fast, slow) and pos.isLong
 
 ## 三条最容易亏钱的语言规则
 
-1. **`buy` 与 `sell` 是按数量增减仓位，不是把仓位设成某个方向**：持多 1 手时执行 `sell(qty = 1)` 结果是空仓（flat），不会变空仓（short），而且编译运行全不报错。反手到目标 `lots` 应写 `buy(qty = lots + abs(pos.size), tag = "Up")` 或 `order.reverse()`（注意两者语义差异见 `references/strategies.md`）。
+1. **`buy` 与 `sell` 是按数量增减仓位，不是把仓位设成某个方向**：持多 1 手时执行 `sell(qty = 1)` 结果是空仓（flat），不会变空仓（short），而且编译运行全不报错。反手到目标 `lots` 应写 `buy(qty = lots + abs(pos.size), tag = "Up")` 或 `order.reverse()`（注意两者语义差异见 `references/strategies.zh-CN.md`）。
 2. **缺失值（`none`）不是 `0`**：有状态的函数有预热期（如 `sma(close, 20)` 在前 19 根缺失），对缺失值做算术或比较得到的是缺失，所以预热期内信号自然不触发。用 `orElse(sma(close, 200), close)` 之类写法把缺失填成数字，会让 200 日策略在第 1 根就交易，属于隐性逻辑错误。OI、成交量与 `delta` 数据同理：宿主没给就按缺失处理，不补零。
 3. **编译通过 ≠ 逻辑正确 ≠ 能部署**：
    - 编译通过只说明名称、类型、调用与语法被编译器接受，**一根 K 线都没跑过**。
-   - 服务端部署运行器（server runner）会在 Start 时拒绝一批在 `/charts` 能编译、能回测的语法：`exit`、`order.bracket`、`session.isLastBar`（除 `session.isFirstBar` 外的 session 状态）、`req.symbol`、策略里的 `draw.*` 与 `table`、按金额/净值百分比 sizing、`product = "overnight"` 未选产品、以及非部署周期整数倍的盘中周期读取（`OS6015`/`OS6002`）。完整清单见 `references/strategies.md`。
+   - 服务端部署运行器（server runner）会在 Start 时拒绝一批在 `/charts` 能编译、能回测的语法：`exit`、`order.bracket`、`session.isLastBar`（除 `session.isFirstBar` 外的 session 状态）、`req.symbol`、策略里的 `draw.*` 与 `table`、按金额/净值百分比 sizing、`product = "overnight"` 未选产品、以及非部署周期整数倍的盘中周期读取（`OS6015`/`OS6002`）。完整清单见 `references/strategies.zh-CN.md`。
    - 其它运行时错误编译期也查不出：如网格越界写单元格在发生的那根 bar 报 `OS4008`；平台数据某根 bar 无时间报 `OS6025`（这是数据问题，应报告合约与周期，不要靠乱改脚本掩盖）。
 
 ## 编译到上资金的四步（不可省略）
@@ -91,3 +91,25 @@ if crossDown(fast, slow) and pos.isLong
 
 ---
 来源：翻译整理自 OpenAlgo `.claude/skills/openscript`（`SKILL.md`、`reference/` 4 篇与 `examples/` 7 例），许可证 AGPL-3.0-only；已剔除 Claude Code 私有 `allowed-tools`、硬编码脚本路径与 `--install` 私有安装链，改按 OpenLVPA MiniApp `/charts` 编辑器原生编译保存机制说明。
+
+## 参考资料与示例索引（完整上游原文与中文导读）
+
+- `SKILL.md` 正文为中文操作指南；`references/` 下同时收录完整上游 `reference/` 原文与全部示例/模板代码（文件首行保留来源与 `AGPL-3.0-only` 声明），以及带 `.zh-CN.md` 后缀的中文导读整理。用原生 `Read` 按需读取下列相对路径。
+
+- [`references/examples.zh-CN.md`](references/examples.zh-CN.md)
+- [`references/library.md`](references/library.md)
+- [`references/library.zh-CN.md`](references/library.zh-CN.md)
+- [`references/pitfalls.md`](references/pitfalls.md)
+- [`references/pitfalls.zh-CN.md`](references/pitfalls.zh-CN.md)
+- [`references/porting-from-javascript.md`](references/porting-from-javascript.md)
+- [`references/porting-from-javascript.zh-CN.md`](references/porting-from-javascript.zh-CN.md)
+- [`references/strategies.md`](references/strategies.md)
+- [`references/strategies.zh-CN.md`](references/strategies.zh-CN.md)
+- `examples/` 目录（7 个文件）：
+  - [`references/examples/intraday-session.oscript`](references/examples/intraday-session.oscript)
+  - [`references/examples/long-only.oscript`](references/examples/long-only.oscript)
+  - [`references/examples/mtf-ema-crossover.oscript`](references/examples/mtf-ema-crossover.oscript)
+  - [`references/examples/short-only.oscript`](references/examples/short-only.oscript)
+  - [`references/examples/stop-and-reverse.oscript`](references/examples/stop-and-reverse.oscript)
+  - [`references/examples/stop-and-target.oscript`](references/examples/stop-and-target.oscript)
+  - [`references/examples/study-bands.oscript`](references/examples/study-bands.oscript)

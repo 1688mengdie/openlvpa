@@ -18,7 +18,7 @@ description: 用 OpenAlgo openalgo.backtest 策略类编写与回测历史交易
 
 1. **确定回测设置**：标的 `symbol`、交易所 `exchange`（先用 `mcp__openalgo__search_instruments` / `get_symbol_info` 核实，国内期货如 `SHFE`，不要盲用印度默认 `NSE`）、周期 `interval`（`"D"` 或 `"1m"`/`"5m"`/`"15m"`/`"30m"`/`"1h"`）、起止日期（`YYYY-MM-DD`）、初始资金 `capital`、仓位比例或数量、只做多还是多空双向、指标参数与交易成本/滑点假设。未给定的合理默认值要明说（如 EMA 20/50、RSI 14、Supertrend 10/3、95% 净值仓位）。只有缺了就无法测试时才追问用户。
 2. **核对数据与指标口径**：用 `mcp__openalgo__get_historical_data` 检查区间内是否确有 K 线、成交量与 `oi`/`delta` 字段；用 `mcp__openalgo__calculate_indicator` 核对指标在真实序列上的数值。缺数据或数据被截断（`truncated`）如实说明，不补零、不外推。
-3. **编写策略代码**：单文件、单个 `bt.Strategy` 子类，代码结构见下文与 `references/sdk.md`。先在草稿路径用 `Write` 保存便于审阅；若在本地 Python 环境实际运行完整脚本（带 `openalgo.api` 客户端与 `bt.backtest(...)`），API Key 从环境变量或本地私有配置读取，不写死进代码，端口以运行环境实际端口为准。
+3. **编写策略代码**：单文件、单个 `bt.Strategy` 子类，代码结构见下文与 `references/sdk.zh-CN.md`。先在草稿路径用 `Write` 保存便于审阅；若在本地 Python 环境实际运行完整脚本（带 `openalgo.api` 客户端与 `bt.backtest(...)`），API Key 从环境变量或本地私有配置读取，不写死进代码，端口以运行环境实际端口为准。
 4. **执行与修正**：若运行环境可执行回测，遇到拒绝（`status: "refused"`，沙箱禁用语法）或运行异常（`status: "error"`），按报错定位自身代码行修正后重跑，最多修正 3 次；仍失败则如实报告失败原因，不伪造「回测通过」。若当前会话无执行环境，做静态契约自检（导入、禁用语法、列长度、预热期）后交付代码与在 OpenAlgo `/python` 或本地运行该脚本的具体步骤。
 5. **写摘要**：只引用真实运行结果或工具返回里的数字。没跑成就不写绩效数字，只给规则说明、代码与缺口原因。
 
@@ -84,13 +84,13 @@ class EmaCrossoverStop(bt.Strategy):
             self.exit()
 ```
 
-更多示例见 `references/examples.md`（EMA 止损、RSI 均值回归、开盘区间突破、Donchian 突破、Supertrend 多头）。
+更多示例见 `references/examples.zh-CN.md`（EMA 止损、RSI 均值回归、开盘区间突破、Donchian 突破、Supertrend 多头）。
 
 ## 附属参考文件（用原生 Read 读取）
 
-- `references/sdk.md`：策略类契约、订单与风控、成本/滑点/保证金、数据来源与指标结果字段解读。
-- `references/indicators.md`：`openalgo.ta` 指标家族、常用调用签名与多返回值说明。
-- `references/examples.md`：5 个可通过沙箱检查的策略示例（含中文注释）。
+- `references/sdk.zh-CN.md`：策略类契约、订单与风控、成本/滑点/保证金、数据来源与指标结果字段解读。
+- `references/indicators.zh-CN.md`：`openalgo.ta` 指标家族、常用调用签名与多返回值说明。
+- `references/examples.zh-CN.md`：5 个可通过沙箱检查的策略示例（含中文注释）。
 
 ## 结果解读清单（只写真实跑出的数字）
 
@@ -103,3 +103,37 @@ class EmaCrossoverStop(bt.Strategy):
 
 ---
 来源：翻译整理自 OpenAlgo `.claude/skills/backtesting`（`SKILL.md`、`reference/` 与 `examples/`），许可证 AGPL-3.0-only；运行边界与工具名已按 OpenLVPA / OpenBitFun 成品机制改写。
+
+## 参考资料与示例索引（完整上游原文与中文导读）
+
+- `SKILL.md` 正文为中文操作指南；`references/` 下同时收录完整上游 `reference/` 原文与全部示例/模板代码（文件首行保留来源与 `AGPL-3.0-only` 声明），以及带 `.zh-CN.md` 后缀的中文导读整理。用原生 `Read` 按需读取下列相对路径。
+
+- [`references/examples.zh-CN.md`](references/examples.zh-CN.md)
+- [`references/indicators.zh-CN.md`](references/indicators.zh-CN.md)
+- [`references/sdk.zh-CN.md`](references/sdk.zh-CN.md)
+- `examples/` 目录（5 个文件）：
+  - [`references/examples/donchian_percent_size.py`](references/examples/donchian_percent_size.py)
+  - [`references/examples/ema_crossover_stop.py`](references/examples/ema_crossover_stop.py)
+  - [`references/examples/opening_range_breakout.py`](references/examples/opening_range_breakout.py)
+  - [`references/examples/rsi_mean_reversion.py`](references/examples/rsi_mean_reversion.py)
+  - [`references/examples/supertrend_long.py`](references/examples/supertrend_long.py)
+- `indicators/` 目录（8 个文件）：
+  - [`references/indicators/hybrid.md`](references/indicators/hybrid.md)
+  - [`references/indicators/introduction.md`](references/indicators/introduction.md)
+  - [`references/indicators/momentum.md`](references/indicators/momentum.md)
+  - [`references/indicators/statistical.md`](references/indicators/statistical.md)
+  - [`references/indicators/trend.md`](references/indicators/trend.md)
+  - [`references/indicators/utility.md`](references/indicators/utility.md)
+  - [`references/indicators/volatility.md`](references/indicators/volatility.md)
+  - [`references/indicators/volume.md`](references/indicators/volume.md)
+- `sdk/` 目录（10 个文件）：
+  - [`references/sdk/costs-slippage-and-margin.md`](references/sdk/costs-slippage-and-margin.md)
+  - [`references/sdk/data.md`](references/sdk/data.md)
+  - [`references/sdk/examples/ema-crossover.md`](references/sdk/examples/ema-crossover.md)
+  - [`references/sdk/examples/opening-range-breakout.md`](references/sdk/examples/opening-range-breakout.md)
+  - [`references/sdk/examples/position-sizing.md`](references/sdk/examples/position-sizing.md)
+  - [`references/sdk/examples/rsi-pullback.md`](references/sdk/examples/rsi-pullback.md)
+  - [`references/sdk/examples/supertrend.md`](references/sdk/examples/supertrend.md)
+  - [`references/sdk/metrics-explained.md`](references/sdk/metrics-explained.md)
+  - [`references/sdk/orders-and-risk.md`](references/sdk/orders-and-risk.md)
+  - [`references/sdk/writing-strategies.md`](references/sdk/writing-strategies.md)

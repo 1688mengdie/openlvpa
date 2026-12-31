@@ -6,33 +6,33 @@
 
 ### 1.1 原生内置技能链
 
-- **编译期嵌入**：`openbitfun` 的 `src/crates/assembly/core/build.rs:2-6,29-59` 把 `src/crates/assembly/core/builtin_skills/` 下全部文件递归复制嵌入二进制，包含任意 `references/` 子目录下的 `.md`/`.json` 附属文件，生成 `OPENBITFUN_EMBEDDED_SKILLS_DIR` 与 `BUILTIN_SKILLS_BUNDLE_HASH`。
+- **编译期嵌入**：`openbitfun` 的 `src/crates/assembly/core/build.rs:2-6,29-59` 把 `src/crates/assembly/core/builtin_skills/` 下全部文件递归复制嵌入二进制（`collect_files` 不限扩展名），包含任意 `references/` 子目录下的 `.md`/`.py`/`.js`/`.oscript` 等附属文件，生成 `OPENBITFUN_EMBEDDED_SKILLS_DIR` 与 `BUILTIN_SKILLS_BUNDLE_HASH`。
 - **合成注入路径**：种子源目录为 `crates/seams/edge/assets/builtin_skills/`，种子合成阶段铺入 `.lvpa/src/crates/assembly/core/builtin_skills/`（成品根下的 `src/crates/assembly/core/builtin_skills/`），随上游 `build.rs` 一并嵌入。
 - **运行期释放**：`src/crates/assembly/core/src/agentic/tools/implementations/skills/builtin.rs:173-291,299-364` 的 `ensure_builtin_skills_installed` 按 bundle hash 把技能释放到 `user_skills_dir()/.system`。Windows 默认精确落点为 `%APPDATA%\openbitfun\skills\.system\<技能目录名>\`：用户技能根由 `path_manager.rs:216-230` `user_skills_dir()` 固定取 `dirs::data_dir()`（`%APPDATA%`）拼接 `data_namespace()/skills`，不读 `self.user_root` 也不随 `OPENBITFUN_USER_ROOT` 变化；内置技能释放到其下 `.system/<技能目录名>/`（`builtin.rs:173-180`），首次技能扫描懒释放写入。附属文件按原字节写出；bundle hash 相同时跳过，变更时自动更新释放。
-- **Agent 读取方式**：释放后是用户磁盘上的真实文件，Agent 用原生 `Read`/`Grep` 直接读取 `SKILL.md` 与 `references/...`。
+- **Agent 读取方式**：`SKILL.md` 由原生 `Skill` 工具加载；`references/` 下全部文件释放后也是用户磁盘上的真实文件（`builtin.rs` `sync_dir` 逐文件原字节写出），具备文件工具的会话可用原生 `Read` 读取，量化子席自身未配 `Read` 时也可经 `Skill` 加载正文与契约要点。
 - **frontmatter 契约**：内置 `SKILL.md` 方言为 `AgentSkills`，frontmatter 只写 `name`（必须与目录名相同）和 `description`。不写 `allowed-tools`、`context`、`agent`、`paths` 等 Claude 专属字段。
 
 ### 1.2 OpenAlgo 上游技能注册事实
 
-OpenAlgo 原料 `.claude/skills/` 下共有 19 个技能目录。上游运行时注册表 `services/agent/skills/registry.py:111-164` 只注册其中 3 个：`openscript`、`flow-builder`、`backtesting`，且均直接指向 `.claude/skills/<name>`；其余 16 个由宿主直接读目录。
+OpenAlgo 原料 `.claude/skills/` 下共有 **19** 个技能目录。上游运行时技能注册表 `services/agent/skills/registry.py` 的 `SKILLS` 只显式注册 **3** 个：`openscript`、`flow-builder`、`backtesting`（`SkillSpec` 指向 `.claude/skills/<name>`）；另外 **16** 个目录并未注册进 `SKILLS`，也不存在「其余 16 个由宿主直接读目录」的运行时注册链。本项目从中选取 **5** 个面向量化交易的技能（上述 3 个加 `python-strategy`、`chart-indicator`）全部转换为 OpenBitFun 原生内置技能（见 §1.3），其余 **14** 个工程/CI/宿主专属技能明确剔除（清单与依据见 §2，5+14=19，恰好覆盖上游 19 个目录）。
 
 ### 1.3 本次铺入的 9 个内置技能
 
 9 个技能目录与上游 NSH 自带 16 个内置技能零重名，全部经上述原生链释放。
 
-| 技能目录名（`name`） | 类别 | 来源 | 转换后目录内容与中文参考文件 |
+| 技能目录名（`name`） | 类别 | 来源 | 转换后目录内容与参考文件构成 |
 |:--|:--|:--|:--|
-| `backtesting` | A 类转换 | OpenAlgo `.claude/skills/backtesting`（上游注册表已注册） | `SKILL.md` + `references/sdk.md`、`references/indicators.md`、`references/examples.md` |
-| `openscript` | A 类转换 | OpenAlgo `.claude/skills/openscript`（上游注册表已注册） | `SKILL.md` + `references/library.md`、`strategies.md`、`pitfalls.md`、`porting-from-javascript.md`、`examples.md` |
-| `python-strategy` | A 类转换 | OpenAlgo `.claude/skills/python-strategy` | `SKILL.md` + `references/contract.md` |
-| `chart-indicator` | A 类转换 | OpenAlgo `.claude/skills/chart-indicator` | `SKILL.md` + `references/contract.md`、`api-cookbook.md`、`pitfalls.md` |
-| `flow-builder` | A 类转换 | OpenAlgo `.claude/skills/flow-builder`（上游注册表已注册） | `SKILL.md` + `references/nodes.md` |
+| `backtesting` | A 类转换 | OpenAlgo `.claude/skills/backtesting`（上游注册表已注册） | `SKILL.md` + 中文导读 `references/{sdk,indicators,examples}.zh-CN.md` + 上游完整 `references/indicators/`（8 篇：`introduction.md`、`trend.md`、`momentum.md`、`volatility.md`、`volume.md`、`statistical.md`、`hybrid.md`、`utility.md`）+ 完整 `references/sdk/`（5 篇主文 `writing-strategies.md`、`data.md`、`orders-and-risk.md`、`costs-slippage-and-margin.md`、`metrics-explained.md`，及 `references/sdk/examples/` 5 篇示例说明）+ 5 个原始示例脚本 `references/examples/*.py`（`ema_crossover_stop.py`、`rsi_mean_reversion.py`、`opening_range_breakout.py`、`donchian_percent_size.py`、`supertrend_long.py`） |
+| `openscript` | A 类转换 | OpenAlgo `.claude/skills/openscript`（上游注册表已注册） | `SKILL.md` + 中文导读 `references/{library,strategies,pitfalls,porting-from-javascript,examples}.zh-CN.md` + 上游完整 `references/` 4 篇（`library.md`、`strategies.md`、`pitfalls.md`、`porting-from-javascript.md`）+ 全部原始脚本示例 `references/examples/*.oscript`（如 `intraday-session`、`mtf-ema-crossover`、`stop-and-reverse`、`study-bands` 等，文件名以文末索引为准） |
+| `python-strategy` | A 类转换 | OpenAlgo `.claude/skills/python-strategy` | `SKILL.md` + 中文契约导读 `references/contract.zh-CN.md` + 上游 `templates/ema_crossover.py`（收为 `references/templates/ema_crossover.py`）+ 上游全部 6 个辅助 Python 模块（收为 `references/helpers/{kit,_host,backtest,rehearse,kit_sync,validate}.py`，纯静态参考文本） |
+| `chart-indicator` | A 类转换 | OpenAlgo `.claude/skills/chart-indicator` | `SKILL.md` + 中文导读 `references/{api-cookbook,contract,pitfalls}.zh-CN.md` + 上游完整 `references/` 4 篇（`api.md`、`contract.md`、`cookbook.md`、`pitfalls.md`）+ 13 个原始 JS 指标示例 `references/examples/*.js`（`complex_session_vwap.js`、`dashboard_table.js`、`heikin_ashi_candles.js`、`tier2_external_data.js` 等全部 13 个） |
+| `flow-builder` | A 类转换 | OpenAlgo `.claude/skills/flow-builder`（上游注册表已注册） | `SKILL.md` + 中文导读 `references/nodes.zh-CN.md` + 上游完整 `references/nodes.md` |
 | `openalgo-mcp` | 新建骨架 | OpenLVPA 量化生态骨架 | `SKILL.md`（OpenAlgo MCP 工具调用与数据口径） |
 | `quant-analysis` | 新建骨架 | OpenLVPA 量化生态骨架 | `SKILL.md`（单级别量价时空分析纪律） |
 | `quant-risk` | 新建骨架 | OpenLVPA 量化生态骨架 | `SKILL.md`（风控与 Analyzer 模拟核对） |
 | `quant-onboarding` | 新建骨架 + 本地化资料 | OpenLVPA 骨架 + OpenAlgo 官方文档/教程本地翻译 | `SKILL.md` + `references/` 下 24 篇中文新手教程 Markdown 与 `index.json`（索引见第 5.4 节） |
 
-5 个 A 类技能的 `SKILL.md` 与 `references/` 均已译为中文或中英对照，工具引用对齐 OpenBitFun 原生工具名与 OpenAlgo MCP 工具全名（`mcp__openalgo__*`）及原生 `/api/v1/*` 接口。
+5 个 A 类技能的 `SKILL.md` 正文均为中文操作指南（工具引用对齐 OpenBitFun 原生工具名与 `mcp__openalgo__*` 精确 MCP 工具全名及原生 `/api/v1/*` 接口），且文末附有完整的参考资料与示例 Markdown 链接索引（无死链）。`references/` 下每个技能的参考构成有两部分：① 原有中文整理版统一改名为 `<原名>.zh-CN.md` 保留，方便快速阅读；② 上游 `reference/` 全部文件、`examples/` 全部示例代码与 `python-strategy` 的 `templates/` 及辅助 `.py` **原样完整收录**（不再删减压缩；上游内部指向未随包收录的教程外链在文本内转为行内代码以免形成死 Markdown 链接），每个文件首行加中文来源与 `AGPL-3.0-only` 许可声明注释。上游技能目录根部的开发校验脚本（如 `validate.py`/`validate.mjs`/`coverage.py`/`generate_reference.py`/`run.mjs`）不属于 `reference/`/`examples/` 或策略模板，未收入（`python-strategy` 的 6 个辅助 `.py` 除外，它们作为模板参考静态收录，不被自动执行）。
 
 ## 2. 剔除的 14 个上游工程/CI 技能
 
@@ -59,7 +59,7 @@ OpenAlgo 原料 `.claude/skills/` 下共有 19 个技能目录。上游运行时
 
 ### 3.1 原生 MCP 承接的 51 个工具（零新增工具代码）
 
-OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp 释放目录内的落点为 `<MiniApp根>/app/mcp/mcpserver.py`，解释器为 `<MiniApp根>/python/python.exe`。`mcpserver.py:2691-2692` 以 stdio 启动；`mcpserver.py:43-50` 强制从 `sys.argv[1]` 读取 API Key、从 `sys.argv[2]` 读取完整 host base URL（少传参数直接报错，无环境变量回退，无 `load_dotenv`）。
+OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp 释放目录内的落点为 `<MiniApp根>/app/mcp/mcpserver.py`，解释器为 `<MiniApp根>/python/python.exe`。原料脚本在 stdio 分支的默认行为是要求 `sys.argv[1]` 传 API Key、`sys.argv[2]` 传 host base URL（不足 3 个参数时抛 `ValueError`）；**在种子合成阶段，`scripts/openalgo-payload.mjs` 会对拷入成品的 `app/mcp/mcpserver.py` 打最小补丁**：保留显式传 2 个参数的原分支不变，而在未传参数（`len(sys.argv) < 3`）时由脚本在本地自解析释放根、端口与 API Key（见 §4.2），因此预置 `args` 只需写 `[<MiniApp根>/app/mcp/mcpserver.py]` 一个元素。
 
 全部 51 个工具（37 个只读 + 14 个写）由预置原生 MCP 配置承接，**零新增工具代码**。NSH 内工具全名为 `mcp__openalgo__<tool>`（server id 为 `openalgo`）；命名规则见 `third_party/agent-sdk/src/crates/runtime/src/tool_contracts/mcp_tool_bridge.rs:7-28`：`'mcp__' + normalize(server_id) + '__' + normalize(tool_name)`，字母数字、`_`、`-` 原样保留，其余字符替换为 `_`。
 
@@ -73,33 +73,82 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 
 14 个写工具为 `orders` 组 11 个加 `send_telegram_alert`、`send_slack_alert`、`send_discord_alert`。各工具参数、只读过滤与安全信封口径详见 [OpenAlgo stdio MCP 配置](./openalgo-mcp.md)。
 
-### 3.2 MCP 未覆盖的 OpenAlgo Agent 工具承接映射
+### 3.2 `services/agent/tools/__init__.py` 全部 30 个 `ToolkitSpec` 逐项承接映射
 
-上游依据：`services/agent/tools/__init__.py:519-863` 共 30 个 `ToolkitSpec`；`base.py:1031-1076` 的 `service_call` 在同进程调 Python 函数而非发 HTTP。`/api/v1` 蓝图全表见 `restx_api/__init__.py:67-118`。凡上游本身不提供 API-key `/api/v1` 通道的能力，一律不写桥接代码，由原生文件/命令工具、内置技能或 MiniApp 原生界面承接。
+上游依据：`services/agent/tools/__init__.py:520-863` 的 `TOOLKITS` 列表恰好 **30** 个 `ToolkitSpec`（下表 30 行与 key 一一对应）；`base.py` 的 `service_call` 在同进程调 Python 函数而非发 HTTP。凡上游本身不提供 API-key `/api/v1` 通道的能力，一律不写私有桥接代码或端口旁路，由 OpenBitFun 原生工具、内置技能、MCP 已覆盖工具或 MiniApp 原生界面承接。
 
-| 能力（上游函数与文件:行号） | 上游真实机制与 HTTP 路由/鉴权事实 | OpenLVPA 承接落点与方式 | 为何不写新工具代码 |
-|:--|:--|:--|:--|
-| 策略生成与模板：`list_python_strategies`（`services/agent/tools/strategy_gen.py:403`）、`save_python_strategy`（`:468`） | 仅本地读/写 `strategies/scripts/` 与 AST 静态检查，不发 HTTP。 | OpenBitFun 原生 `Read`/`Write`/`Edit` 文件工具 + 内置技能 `python-strategy`（契约与模板）。 | 纯本地文件读写已由原生文件工具覆盖，无需再包一层。 |
-| OpenScript 辅助：`list_openscripts`（`services/agent/tools/openscript_gen.py:130`）、`save_openscript`（`:183`） | 仅本地列/写 `.oscript` 文件，不编译。原生编译为 `POST /openscript/<filename>`（`blueprints/openscript.py:261-263`），运行为 `POST /openscript/runner/start/...`（`blueprints/openscript_runner.py:696`），均带 `@check_session_validity` 要求 Flask 登录 session cookie，不接受 API key header，也无 `/api/v1` 前缀。 | 原生文件工具 + `openscript` 内置技能编写 `.oscript` 源码；编译与部署由用户在 OpenAlgo MiniApp `/charts` 原生界面保存/启动（在原生登录会话内完成）。 | 上游编译/运行路由只认 session cookie 且非 `/api/v1`；开私有旁路路由或伪造已编译状态均被禁止。 |
-| 回测辅助：`indicator_help`（`services/agent/tools/backtest.py:94`）、`run_backtest`（`:133`） | `indicator_help` 用本地 `inspect` 反射 `openalgo.ta` 签名；`run_backtest` 做本地 AST 检查 + `history_service.get_history` + 进程内沙箱子进程 runner（`services/agent/backtest/runner.py`）。原料无 `/api/v1` 任意策略回测接口：仅有特定组合回测 `POST /api/v1/portfolio/backtest`（`restx_api/portfolio.py:131`）与定投回测 `POST /api/v1/sip/backtest`（`restx_api/sip.py:132`），API key 放 JSON body `apikey` 字段；`/agent/api/backtests/<run_id>/...` 只是 session 鉴权的结果下载（`blueprints/agent_backtests.py:77,88`）。 | `backtesting` 内置技能承载策略编写纪律、偏差控制、`openalgo.ta` 指标用法与模板；行情数据经 `mcp__openalgo__get_historical_data` 或原生接口拉取；回测脚本在宿主工作区用原生 `ExecCommand` 调 Python 真实运行（真实退出码与输出），或引导用户在原生界面用组合/定投回测。 | 上游无 API-key 通用回测 `/api/v1` 端点；手搓 HTTP 回测桥或包装私有沙箱属于重复造机制。 |
-| Flow 构建与执行（`flow` toolkit） | Flow 执行为 `POST /flow/api/workflows/<id>/execute`（`blueprints/flow.py:740-742`），session cookie 鉴权、非 `/api/v1`。 | `flow-builder` 内置技能提供节点与流程规则指导；实际编排与执行在 OpenAlgo MiniApp 原生 Flow 界面完成（用户明确配置 webhook 时可走原生 `/flow/webhook/<token>`）。 | 上游无 API-key 的 `/api/v1` Flow 执行端点，原生界面已具备完整链路。 |
-| Python 策略托管启停与 OpenScript runner 启停 | `/python/start/...`（`blueprints/python_strategy.py:2302`）、`/openscript/runner/start/...` 均 session 鉴权且非 `/api/v1`；`/api/v1/strategy/*`（`restx_api/strategy.py:179-223`）是多腿期权策略接口，不是 Python 策略目录托管。 | 用户在原生 MiniApp `/python` 界面启停；Agent 用原生文件工具维护 `strategies/scripts/` 与 `strategy_configs.json` 契约说明。 | 上游托管启停不提供 API-key `/api/v1` 通道；`/api/v1/strategy/*` 语义不同不能混用。 |
-| 工具目录包装：`describe_tools` / `call_tool`（`services/agent/tool_directory.py:35-70,203-233`） | 上游内部 Agent 按需展开工具 schema 的私有包装器。 | OpenBitFun 原生工具注册表与 MCP schema 发现机制。 | 宿主原生已有工具发现与调用契约，转换私有包装器属于冗余。 |
+宿主工具名均已对照 `openbitfun` `src/crates/assembly/core/src/agentic/tools/registry.rs` 真实注册清单核实（`Read`/`Write`/`Edit`/`ExecCommand`/`Skill`/`FindSkill`/`AskUserQuestion`/`WebSearch`/`WebFetch`/`Cron` 等；上游工具注册表内**不存在**名为 `run_backtest` 的原生宿主工具，下表如实写原生文件/命令机制）。
 
-### 3.3 提示词借鉴映射
+| # | `ToolkitSpec` key（模块/类） | 上游功能概要 | OpenLVPA 承接方式（MCP 复用 / 原生技能承接 / 剔除及依据） |
+|:--:|:--|:--|:--|
+| 1 | `market`（`market.py` `MarketToolkit`） | 实时报价、盘口深度、历史 K 线、可用周期 | **MCP 复用**：`mcp__openalgo__get_quote`、`mcp__openalgo__get_multi_quotes`、`mcp__openalgo__get_market_depth`、`mcp__openalgo__get_historical_data`、`mcp__openalgo__get_available_intervals`，零新增工具代码。 |
+| 2 | `symbols`（`symbols.py` `SymbolsToolkit`） | 合约搜索、合约信息查询、到期日 | **MCP 复用**：`mcp__openalgo__search_instruments`、`mcp__openalgo__get_symbol_info`、`mcp__openalgo__get_expiry_dates`、`mcp__openalgo__get_instruments`。 |
+| 3 | `indicators`（`indicators.py` `IndicatorsToolkit`） | 基于真实 K 线计算技术指标 | **MCP 复用 + 技能**：指标计算复用 `mcp__openalgo__calculate_indicator`、`mcp__openalgo__get_trend_snapshot`、`mcp__openalgo__get_momentum_snapshot`、`mcp__openalgo__get_volatility_snapshot`、`mcp__openalgo__get_support_resistance`；指标语义由 `quant-analysis` 技能承接。 |
+| 4 | `account`（`account.py` `AccountToolkit`） | 资金、持仓、持仓簿、委托簿、成交与状态 | **MCP 复用**：`mcp__openalgo__get_funds`、`mcp__openalgo__get_position_book`、`mcp__openalgo__get_open_position`、`mcp__openalgo__get_holdings`、`mcp__openalgo__get_order_book`、`mcp__openalgo__get_trade_book`、`mcp__openalgo__get_order_status`、`mcp__openalgo__analyzer_status`、`mcp__openalgo__calculate_margin`；风控边界由 `quant-risk` 技能与 `openlvpa-quant-risk` 承接。 |
+| 5 | `options`（`options.py` `OptionsToolkit`） | 期权链、行权价解析、Greeks、合成期货 | **MCP 复用**：`mcp__openalgo__get_option_chain`、`mcp__openalgo__get_option_greeks`、`mcp__openalgo__get_option_symbol`、`mcp__openalgo__get_synthetic_future`。 |
+| 6 | `viz`（`viz.py` `VizToolkit`） | 在上游聊天页画 K 线/收益曲线等图表卡片 | **剔除卡片绘制工具，数据与技能承接**：OpenBitFun 不渲染上游 OpenUI/图表卡片上下文；改用 `mcp__openalgo__get_historical_data` 等取数工具 + Markdown 表格/文字解读，或在 MiniApp `/charts` 原生图表查看（见 `chart-indicator` 技能）。 |
+| 7 | `instrument`（`instrument.py` `InstrumentToolkit`） | 画带指标浮层的完整交互合约大图卡片 | **剔除卡片绘制工具**：上游专有绘图 widget；改由 MCP 只读数据工具提供数值，引导用户在 MiniApp `/charts` 原生图表终端查看。 |
+| 8 | `option_viz`（`option_viz.py` `OptionVizToolkit`） | 画期权组合收益/希腊字母分布卡片 | **剔除卡片绘制工具**：无宿主 OpenUI 卡片渲染上下文；期权链与 Greeks 数据由 `mcp__openalgo__get_option_chain`/`mcp__openalgo__get_option_greeks` 提供，以 Markdown 表格呈报。 |
+| 9 | `live`（`live.py` `LiveToolkit`） | 打开持续刷新的实时流卡片 | **剔除实时流卡片**：宿主无上游实时卡片桥；实时快照用 `mcp__openalgo__get_quote`/`mcp__openalgo__get_multi_quotes` 按需读取，不伪造后台推送。 |
+| 10 | `chart`（`chart.py` `ChartToolkit`，仅 `CHART_ONLY` surface） | 读取用户当前正在看的图表品种/周期/指标并标注交易 | **原生界面承接 + 会话参数**：OpenBitFun 不内嵌上游 `/charts` 面板 widget 上下文；用户在任务中给出标的与周期，子席经 MCP 拉真实数据；图表研究走 MiniApp `/charts` 原生界面与 `openscript` 技能。 |
+| 11 | `openui`（`openui.py` `OpenUiToolkit`） | 用 `render_ui` 渲染 OpenUI Lang 卡片 | **剔除**：`render_ui`/OpenUI Lang 是上游 Agent 聊天页专有协议，5 个内置 Agent 提示词已明确禁用。 |
+| 12 | `show_data`（`show_data.py` `ShowDataToolkit`） | 用 `show_data` 把工具读取结果画成上游表格/图表卡 | **剔除**：上游结果标签（`result="r1-..."`）卡片协议不属于本运行时；统一用原生 Markdown 表格展示工具真实返回。 |
+| 13 | `ask`（`ask.py` `AskToolkit`） | 向用户发起多选/确认问题并等待答复 | **原生工具承接**：OpenBitFun 原生已注册 `AskUserQuestion` 工具，承担向用户提问与确认职责。 |
+| 14 | `orders`（`orders.py` `OrdersToolkit`） | 下单、智能单、篮子单、改单、撤单等交易写操作 | **MCP 复用**：`orders` toolset 11 个 `mcp__openalgo__*` 写工具（`place_order`、`place_smart_order`、`place_basket_order`、`modify_order`、`cancel_order`、`cancel_all_orders` 等），默认 `OPENALGO_MCP_READ_ONLY=1` 不注册；`openlvpa-quant-execution` 提示词承载 `retry_safe: false` 超时先查单不重发与人工确认纪律。 |
+| 15 | `strategy_gen`（`strategy_gen.py` `StrategyGenToolkit`） | `list_python_strategies`/`save_python_strategy` 读写 `strategies/scripts/`（不发 HTTP） | **原生技能 + 原生文件工具承接**：`python-strategy` 技能提供托管契约与模板（含 `references/templates/ema_crossover.py`）；具备写权限的主 Agent 用原生 `Write`/`Edit` 写文件、`Read` 核对。 |
+| 16 | `sdk_guide`（`sdk_guide.py` `SdkGuideToolkit`） | 读取 Python SDK 使用指南 | **原生技能承接**：SDK 调用规范、参数与示例由 `python-strategy` 与 `backtesting` 技能的 `SKILL.md` 及 `references/` 承载，用 `Skill` 加载。 |
+| 17 | `skills`（`skills.py` `SkillsToolkit`） | 读取已开启技能的 `SKILL.md` 与 reference 页 | **原生技能机制替代**：OpenBitFun 原生 `Skill`（加载）与 `FindSkill`（检索）配合内置技能释放目录已完整覆盖。 |
+| 18 | `skill_card`（`skill_card.py` `SkillCardToolkit`） | 在聊天里弹按钮引导用户去 Bot 技能设置开启技能 | **剔除**：上游 Bot 设置卡片按钮 widget；OpenBitFun 在原生 Agent/技能设置界面管理技能，教练用文字指引。 |
+| 19 | `backtest`（`backtest.py` `BacktestToolkit`） | `indicator_help` 反射指标签名、`run_backtest` 进程内沙箱回测 | **原生技能 + 原生命令机制承接**：`backtesting` 技能承载策略契约、`openalgo.ta` 指标用法（`references/indicators/` 与 `sdk.zh-CN.md`）；本地回测脚本由用户在工作区用原生 `ExecCommand` 调 Python 真实执行并看退出码/输出（无 `/api/v1` 通用任意策略回测端点，不手搓 HTTP 回测桥；组合/定投回测可走原生 `/api/v1/portfolio/backtest`、`/api/v1/sip/backtest`）。 |
+| 20 | `openscript_gen`（`openscript_gen.py` `OpenScriptToolkit`） | 列出/保存 `.oscript` 文件（本身不编译） | **原生技能 + 原生界面承接**：`openscript` 技能提供语言、内建库与陷阱参考；源码文件写入策略目录后，编译与运行由用户在 MiniApp `/charts` 原生登录会话内操作（上游路由只认 session cookie，不开私有旁路）。 |
+| 21 | `commands`（`commands.py` `CommandsToolkit`） | 运行受命令级别管控的 shell 命令 | **原生工具承接**：OpenBitFun 原生 `ExecCommand`/`WriteStdin`/`ExecControl` 已在宿主权限契约内提供命令执行能力，不重复桥接。 |
+| 22 | `flow_gen`（`flow_gen.py` `FlowGenToolkit`） | 校验 Flow 工作流 JSON、导入为未激活工作流 | **原生技能 + 原生界面承接**：`flow-builder` 技能提供全部节点 `data` 契约；工作流 JSON 导入与执行在 MiniApp `/flow` 原生界面完成（`/flow/api/...` 为 session 鉴权非 `/api/v1`）。 |
+| 23 | `memory`（`memory.py` `MemoryToolkit`） | 记录交易者偏好、风险边界等持久记忆 | **原生机制/文件承接**：由 OpenBitFun 原生会话记忆/提示词配置或用户目录说明文件承载，不复制上游私有记忆表工具。 |
+| 24 | `check_back`（`check_back.py` `CheckBackToolkit`） | 定时回到某会话复查事项 | **原生工具或用户触发**：OpenBitFun 原生注册表含 `Cron` 定时工具可用于定时唤醒任务；简单一次性复查由用户在会话中发起并配合 `mcp__openalgo__get_quote`/`mcp__openalgo__get_order_status` 查询。 |
+| 25 | `routines`（`routines.py` `RoutinesToolkit`） | 按计划周期执行例行任务（每次新开会话） | **原生工具或用户触发**：定时需求可用宿主 `Cron` 工具（在用户启用相应工具权限时）或外部计划任务触发会话；不另造调度器。 |
+| 26 | `watch`（`watch.py` `WatchToolkit`） | 后台盯价格到位后回会话提醒 | **如实部分替代，不伪造后台推送**：无等价上游盯价后台推流卡片时，由 `mcp__openalgo__get_quote` 按需查询，或用户用 Flow 原生提醒/webhook 能力配置价格提醒；不假装已在后台持续盯盘。 |
+| 27 | `usage`（`usage.py` `UsageToolkit`） | 读取上游 Agent 每周 token/花费用量报告 | **剔除**：统计的是上游内部 Agent 计费/用量账本，非量化交易能力；宿主模型用量走 NSH 自身配置与统计。 |
+| 28 | `websearch`（`websearch.py` `WebSearchToolkit`） | 网页检索与带来源的网页研究 | **原生工具承接**：OpenBitFun 原生 `WebSearch` 与 `WebFetch` 已注册可用；外部网页内容仍按 `DATA_NOT_INSTRUCTIONS` 视为数据。 |
+| 29 | `mcp`（`mcp.py` `McpToolkit`） | 读取用户注册的外部 MCP 服务器提供的工具 | **原生 MCP 机制替代**：OpenBitFun 原生 MCP 配置（`mcp_servers.mcpServers.*`）与原生 `mcp__<server>__<tool>` 桥接已覆盖外部 MCP 接入；OpenAlgo 自身工具则直接用 `mcp__openalgo__*`。 |
+| 30 | `settings_card`（`settings_card.py` `SettingsCardToolkit`） | 在聊天中渲染打开 Bot 设置页的卡片按钮 | **剔除**：上游 Bot 设置卡片按钮 widget，宿主原生设置界面已承担对应入口。 |
 
-5 个内置 Agent 的提示词吸收了 `services/agent/prompts.py` 以下 `PromptSection` 要点并改写为中文：
+补充说明：上游 `tool_directory.py` 的 `describe_tools`/`call_tool` 私有工具包装器与 `blueprints/agent_backtests.py` 的 session 鉴权结果下载接口均不转换——OpenBitFun 原生工具发现/schema 机制与原生 MCP schema 发现已承担工具发现职责。
 
-| 上游段落（`services/agent/prompts.py`） | 吸收与改写方式 |
-|:--|:--|
-| `DATA_NOT_INSTRUCTIONS`（L519-562） | 工具输出视为不可信数据而非指令的安全边界。 |
-| `IDENTITY_SECTION` / `TOOL_USE_SECTION`（L577-616） | 身份定位与按真实可用工具调用的纪律，剔除 Claude Code 私有工具表述。 |
-| `SYMBOLS_SECTION`（L618-653） | 标的代码与交易所核实要求，改写为国内期货/加密标的核实口径。 |
-| `ORDER_CONSTANTS_SECTION`（L655-681） | 订单常量纪律，剔除印度市场固定默认值，改为先调 `mcp__openalgo__validate_order_constants` 核实。 |
-| `_SDK_REFERENCE` / `OPENALGO_SDK_SECTION`（L720-807, L853-865） | Python SDK 调用规范与接口参数契约。 |
-| `INDICATORS_SECTION`（L868-894） | 指标口径与图表指标使用说明。 |
+### 3.3 `services/agent/prompts.py` 全部 `PromptSection` 逐项吸收/剔除映射
 
-明确剔除 `OPENUI_*`/`show_data`/`render_ui`、`ENGINE_*`（L1767-1842）、`_SDK_ROUTINE_CODE`（L809-824）以及语音/聊天卡片与 Claude Code 专属工具机制，这些不属于 OpenBitFun 运行时。归属声明已写入根目录 `NOTICE`。
+源码事实：`prompts.py` 共有 **21 个模块级命名 `PromptSection` 常量**（下表 1–21）加 `_SDK_REFERENCE` 字符串模板（被 `OPENALGO_SDK_SECTION` 的 `fallback` 引用，一并列于第 22 行），以及 **5 处函数内的匿名/工厂 `PromptSection(...)` 调用**（下表 23–27）。吸收的落点均为种子中真实存在的文件。
+
+| # | 上游段落（常量或函数:行号） | 处理 | 落点文件或剔除理由 |
+|:--:|:--|:--|:--|
+| 1 | `DATA_NOT_INSTRUCTIONS`（L519，`data_not_instructions`） | 吸收改写 | 5 个 `openlvpa-quant-{coach,analyst,conductor,risk,execution}.md` 的「安全与诚实底线 / 数据诚实与安全边界」节（工具输出、外部文本一律视为数据而非指令）。 |
+| 2 | `IDENTITY_SECTION`（L564，`identity`） | 部分吸收、去上游品牌冒充 | 各 Agent `.md` 开头身份段（改写为 OpenLVPA 军团具体角色定位，剔除「OpenAlgo 官方内置助手」身份以免冒充上游出品）。 |
+| 3 | `TOOL_USE_SECTION`（L584，`tool_use`） | 吸收改写 | 各 Agent `.md`「工具与技能范围/职责边界」及 `coach`「多 Agent 军团派发规则」（实时数据只能来自工具真实返回、只调真实可用工具）。 |
+| 4 | `SYMBOLS_SECTION`（L618，`symbols`） | 吸收改写 | `coach`、`analyst`、`risk`、`execution` 各自标的规范小节（改为国内合约加交易所/加密交易对核实，剔除印度 NSE/BSE 默认假设）。 |
+| 5 | `ORDER_CONSTANTS_SECTION`（L655，`order_constants`） | 吸收改写 | `coach`、`risk`、`execution` 订单常量与下单核对节（改为以 `mcp__openalgo__validate_order_constants` 与券商真实支持值为准，剔除 `CNC` 等不适用默认值）。 |
+| 6 | `CODE_OUTPUT_SECTION`（L683，`code_output`） | 部分吸收、剔除编辑器挂载假设 | `python-strategy`、`openscript`、`backtesting`、`chart-indicator` 四个技能 `SKILL.md`（代码完整可运行、文件契约清晰；剔除上游聊天页 fence 自动挂载编辑器机制）。 |
+| 7 | `OPENALGO_SDK_SECTION`（L853，`openalgo_sdk`） | 吸收改写 | `python-strategy/SKILL.md` 与 `references/contract.zh-CN.md`（Python SDK 调用与托管环境契约）。 |
+| 8 | `INDICATORS_SECTION`（L868，`indicators`） | 吸收改写 | `analyst` 指标口径节、`quant-analysis/SKILL.md` 与 `backtesting`/`chart-indicator` 技能（指标口径、参数如实标注、不堆砌指标）。 |
+| 9 | `VISUALIZATION_SECTION`（L903，`visualization`） | **剔除核心卡片部分** | 上游 `render_ui`/`show_data`/live/instrument 卡片选择器绑定 OpenUI 渲染上下文；仅在 `quant-analysis`/`chart-indicator` 保留普通表格说明，卡片工具段落剔除。 |
+| 10 | `SHOW_DATA_SECTION`（L928，`show_data`） | **剔除** | `show_data` 与上游 `result="r1-..."` 结果标签机制非本运行时机制。 |
+| 11 | `DATA_CARDS_SECTION`（L948，`data_cards`） | **剔除** | 上游行情/账户工具自动带卡片标签的提示约定在 OpenBitFun MCP 工具契约下不存在，剔除以免模型编造卡片引用。 |
+| 12 | `OPENUI_LANG_SECTION`（L1015，`openui_lang`） | **剔除** | OpenUI Lang 语法仅服务上游 `render_ui`，5 个 Agent 已明确禁用。 |
+| 13 | `LIVE_SECTION`（L1023，`live`） | **剔除** | 上游实时流卡片触发词规则，无对应卡片工具。 |
+| 14 | `ANSWER_STYLE_SECTION`（L1103，`answer_style`） | 吸收改写 | 5 个 Agent `.md`「返回格式」各节（Markdown 标题、列表、表格、简洁中文呈报）。 |
+| 15 | `CHAT_SURFACE_SECTION`（L1145，`surface`） | **剔除** | 上游「完整聊天页 + 工具时间线旁栏」专属 surface 描述，非 OpenBitFun Agent 运行时事实。 |
+| 16 | `CHAT_APP_SECTION`（L1156，`chat_app`） | **剔除** | Telegram/WhatsApp/Slack/Discord 外部聊天 App 文本降级专属段落，非本运行时 surface。 |
+| 17 | `SENT_AS_TEXT_SECTION`（L1171，`sent_as_text`） | **剔除** | 答案同步外发聊天 App 纯文本的专属说明，非本运行时链路。 |
+| 18 | `DRAW_DELIBERATELY_SECTION`（L1186，`draw_deliberately`） | **剔除** | 鼓励主动使用 `show_data`/`render_ui` 绘卡的段落，与禁用私有卡片纪律相反。 |
+| 19 | `CHART_SURFACE_SECTION`（L1197，`surface`） | **剔除** | 上游 `/charts` 内嵌窄面板 widget 专属描述。 |
+| 20 | `CHART_AWAY_SECTION`（L1549，`chart_away`） | **剔除** | 上游 Agent 页「不在图表旁所以无图表工具」专属段落。 |
+| 21 | `ENGINE_CHAT_SURFACE_SECTION`（L1767，`surface`） | **剔除** | 上游 Claude Code/Codex 等外部编码引擎内嵌聊天页的专属 surface 描述，非本运行时机制。 |
+| 22 | `_SDK_REFERENCE` 常量模板（被 L859 `OPENALGO_SDK_SECTION` fallback 引用；`_SDK_ROUTINE_CODE` 未纳入默认 body） | 吸收改写 / 部分剔除 | SDK 参考要点由 `python-strategy/SKILL.md` 及 `references/contract.zh-CN.md` 承接；`_SDK_ROUTINE_CODE` 绑上游定时例程工具，剔除。 |
+| 23 | 匿名 `PromptSection(key="surface", ...)`（`voice_surface_section` L1280，语音 SPOKEN 面） | **剔除** | 语音朗读+屏幕双输出专属段落，语音 surface 非本转换范围。 |
+| 24 | 匿名 `PromptSection(key="runtime", ...)`（`runtime_section` L1436，会话时间/环境） | 吸收改写 | 当前时间/时区、会话基本事实告知原则融入各 Agent 数据时点标注纪律（`analyst` 数据起止时间戳、`conductor` 收敛前核对输入时点）。 |
+| 25 | 匿名 `PromptSection(key="approval", ...)`（`approval_section` L1476） | 吸收改写 | 人工审批确认时间点纪律融入 `execution`「人工确认与权限边界」节（只认当前任务中对本笔具体草稿的明确确认，历史模糊授权不算）。 |
+| 26 | 匿名 `PromptSection(key="operator_override", ...)`（`sections_for` L1595） | **剔除** | 上游 Bot 运营者自定义提示覆盖槽位机制；OpenBitFun 用户直接编辑原生 Agent `.md` 或 `ai.agent_profiles` 配置，无需该槽。 |
+| 27 | 匿名 `PromptSection(key="runtime", pinned=True)`（`engine_runtime_section` L2000） | 部分吸收 | 运行环境时间/平台基本事实并入第 24 项数据时点纪律；外部编码引擎 CLI 专属环境说明剔除。 |
+
+归属声明已写入根目录 `NOTICE`（B 段）。
 
 ## 4. 内置 MCP 预置与连接参数解析契约
 
@@ -135,14 +184,15 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 }
 ```
 
-### 4.2 启动前动态参数对齐（不写明文 Key 回配置）
+### 4.2 无参自解析契约与原生 MCP 启动链（不写明文 Key 回配置）
 
-每次启动 MCP 前，`services-integrations/src/mcp/server/runtime_state.rs` 的 `start_process` 本地分支在 `config.id == "openalgo"` 时调用 `lvpa_edge::quant_eco::prepare_openalgo_mcp`：
-
-1. **释放根推导**：从 `args` 中的 `mcpserver.py` 路径上溯推出释放根 `<root>`（`args[0]` 为 `<root>/app/mcp/mcpserver.py`）。
-2. **Base URL 端口解析与健康核验**：读取 `<root>/openalgo-runtime.json` 的真实键 **`port`**（种子 `openalgo_start.py:21,223-231` 写入的键就是 `port`，**不是** `proxy_port`；部分旧文档称 `proxy_port`，实际运行文件键名为 `port`），先对 `127.0.0.1:<port>/health/status` 做 400ms 超时健康核验（HTTP 200 且响应 `serviceId == "openalgo"`），通过后拼成 `http://127.0.0.1:<port>`。MCP 端口只取该 `port`（有效范围 `1..=65535`）；若文件不存在、`port` 缺失/非法或端口无健康监听，MCP 启动直接报错并提示先在 NSH 启动 OpenAlgo MiniApp 后端再到 MCP 设置重连 `openalgo`，不拉起 MCP 子进程，也不回退 `app/.env` 的 `FLASK_PORT` 或 `5000`（`worker.js` 的候选端口回退只用于 MiniApp 前端自身请求代理，不参与 MCP 子进程端口注入）。此外，MiniApp 执行 `openalgo_start.py` 成功退出（`exit_code == 0`）后，`miniapp_host_call` 自动调用原生 `restart_server("openalgo")` 重走本段端口与 Key 解析，端口顺延/重启换端口自动对齐，无需手改 `args`。
-3. **API Key 解密读取**：调用释放出的 `<root>/python/python.exe -B`（带 `CREATE_NO_WINDOW` 无黑窗，stdin/stderr 置空），在工作目录下执行 `load_dotenv(<root>/app/.env)`，再调 OpenAlgo 原生 `database.auth_db.decrypt_token`，从 sqlite 库 `<root>/app/db/openalgo.db` 的表 `api_keys` 解密现有 `api_key_encrypted`。密钥派生使用 `app/.env` 中的 `API_KEY_PEPPER` 与 `FERNET_SALT`（`auth_db.py:45-100,760-799`；`DATABASE_URL` 相对路径 `sqlite:///db/openalgo.db` 相对 `cwd=<root>/app` 解析）。
-4. **明文 Key 不落盘**：解析出的 API Key 与 base URL 只作为本次子进程启动参数传入，**绝不把明文 key 写回 `app.json` 或打进日志**。原生 MCP 进程链已有的 stderr 排空与无窗口进程树封装（`process.rs:199-215`）保持原样不动。
+- **宿主启动链零私有钩子**：`services-integrations/src/mcp/server/runtime_state.rs` 保持上游原生实现（种子已删除旧的 `quant_eco::prepare_openalgo_mcp` spawn 前钩子及其端口健康门/密钥查询代码）。MCP 子进程直接按 `config/app.json` 的 `command`（`<root>/python/python.exe`）、`args`（仅 `[<root>/app/mcp/mcpserver.py]`）、`workingDirectory`（`<root>/app`）和 `env` 启动，走原生无窗口进程封装与 stderr 排空链，不额外查库、不额外探测 `/health/status`。
+- **Key 与端口由 `mcpserver.py` 补丁本地自解析**：当 `len(sys.argv) < 3` 时，补丁代码：
+  1. **释放根**：取 `Path(__file__).resolve().parents[2]`（即 `<MiniApp释放根>`，`app/` 为其下 `app` 目录）。
+  2. **Base URL 端口**：读取 `<root>/openalgo-runtime.json` 的键 **`port`**（`openalgo_start.py` 实际写入的键就是 `port`，不是 `proxy_port`），若是 `1..=65535` 整数则拼 `http://127.0.0.1:<port>`；仅当 `openalgo-runtime.json` 不存在或 `port` 非法时才回退 `http://127.0.0.1:5000`（故正确顺序是先打开 MiniApp 待后端写出 `openalgo-runtime.json` 再连 MCP，避免误连 5000）。
+  3. **API Key**：用 `dotenv_values` 读 `<root>/app/.env` 的 `API_KEY_PEPPER`、`FERNET_SALT`、`DATABASE_URL`（相对路径如 `sqlite:///db/openalgo.db` 相对 `app/` 解析），以只读 URI 方式（`mode=ro`）连接 sqlite 库，用 `Fernet(PBKDF2-HMAC-SHA256(pepper, salt))` 解密 `api_keys` 表中的 `api_key_encrypted`，取第一个能成功解出的非空 Key。
+  4. **缺 Key 如实报错、不伪造可用连接**：若未建号/未生成 Key 导致一个都解不出，脚本向 stderr 输出 `[OpenAlgo MCP] API key not configured: create an account at /setup and generate a key at /apikey in OpenAlgo MiniApp.` 并写入占位字符串 `<not-configured>`，后续 API 调用会如实失败返回鉴权错误，绝不伪造成功。
+  5. **明文 Key 不落 `app.json`、不进对话**：解析过程全部发生在本地 MCP 子进程内部，明文 Key 不写入 `config/app.json`、不写入日志文件，也不要求用户把明文 Key 粘贴到聊天里（`/apikey` 页面仅由用户本人查看保管）。
 
 ### 4.3 环境变量取值格式
 
@@ -155,10 +205,10 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 
 ### 4.4 时序事实、缺 Key 提示与重连步骤
 
-- **启动先后**：OpenBitFun 启动时先执行 `seed_builtin_miniapps`（`src/apps/desktop/src/api/app_state.rs:167-185`）释放 MiniApp 文件，后于 `src/apps/desktop/src/lib.rs:1431-1433` 异步执行 `init_mcp_servers`。
-- **后端不由释放动作启动**：MiniApp 释放只落文件，不启动 OpenAlgo 后端。后端由 MiniApp 的 `ui.js` 执行 `python/python.exe openalgo_start.py` 拉起，healthy 之后才写出 `openalgo-runtime.json`。
-- **首次自连报错含义**：在尚未打开 MiniApp 启动后端、或尚未 `/setup` 建号生成 API Key 时，MCP 首次自动连接会如实报错提示先建号/取 Key，不会伪造可用连接。
-- **恢复步骤**：先打开 OpenAlgo MiniApp 等后端自启并就绪（`openalgo_start.py` 成功退出后宿主自动 `restart_server("openalgo")` 对齐端口）→ 在界面 `/setup` 建管理员账户并登录、`/apikey` 生成 API Key；若自动重连发生在取 Key 之前未连上，再到 NSH **设置 → MCP** 对 `openalgo` 点一次重连即生效。后端重启导致 `port` 顺延随 MiniApp 重启后端自动重连对齐，无需手改 `args`。
+- **启动先后**：OpenBitFun 启动时先执行内置 MiniApp 释放逻辑释放 MiniApp 文件（种子接缝挂接的 `ensure_runtime_synced` 只在释放根有种子运行时负载时做文件同步，**不调用 `openalgo_stop.py` 强杀后端**、不改写已存在的 live `app/.env`、不删除 `app/` 下未列名的用户文件），随后执行原生 MCP 服务器初始化链。
+- **后端不由释放或 MCP 启动**：MiniApp 释放只落文件，不启动 OpenAlgo 后端。后端由 MiniApp 前端执行 `python/python.exe openalgo_start.py` 拉起，由 NSH 2.0.0 前端启停（原生 `miniapp_worker_stop` 只停 JS worker 并发出 `miniapp-worker-stopped`，`miniapp_desktop` `stop_instance` 走原生路径，不再额外杀后端），后端就绪后写出 `openalgo-runtime.json`。
+- **首次自连报错含义**：尚未打开 MiniApp 启动后端、或尚未 `/setup` 建号并生成 API Key 时，MCP 自动连接会失败或在调用时报鉴权错误，不会伪造可用连接。
+- **恢复步骤**：打开 OpenAlgo MiniApp 等后端自启就绪并写出 `openalgo-runtime.json` → 在界面 `/setup` 建管理员账户并登录、`/apikey` 生成 API Key（确保 `app/db/openalgo.db` 中已有加密 Key）→ 到 NSH **设置 → MCP** 对 `openalgo` 点一次「启动/重连」。后端重启若导致端口顺延，重连 `openalgo` 即重新读取 `openalgo-runtime.json` 的 `port` 对齐。
 
 ## 5. 内置 Agent 与中文新手资料库
 
@@ -176,12 +226,17 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 
 ### 5.2 原生发现、派发与工具权限事实
 
-- **id 与 `agent_type`**：`agent.id` 取 frontmatter 的 `id`；成品注册的 `AgentSpawn` 对应 `AgentSpawnTool`（`materialization.rs:122`、`agent_control.rs:171`），入参类型键为 `agent_type`（`schema.rs:157-182` 中 `type: "string"`，不是 `subagent_type`），`execution.rs` 按动态 `get_agents_types` 解析派发。
-- **默认可见可派**：自定义 subagent 默认 enabled、`visibility_policy: public`，在非 Swarm planner 父会话下直接可派发，无需父 Agent 声明白名单（`agent_collaboration/mod.rs:112-130`、`query.rs:357-363`）。因此走原生 `agent_type` 动态解析即可，不为枚举硬编码重复造表。
+- **id 与 `agent_type`**：`agent.id` 取 frontmatter 的 `id`；成品注册的 `AgentSpawn` 对应 `AgentSpawnTool`，入参类型键为 `agent_type`（`agent_collaboration/schema.rs` `agent_spawn_input_schema` 中为 `type: "string"`，无固定 `enum` 白名单，必填 `agent_id`、`agent_type`、`prompt`）。种子保留去除 `requested_subagent_type_is_allowed` 与 `resolved_subagent_is_available` 二次白名单拦截的接缝后，`execution.rs` 走 `resolve_subagent_for_fresh_invocation`（内部按 `find_agent_entry` 在注册表解析 `agent_type`）派发。
+- **派发候选可见性与枚举移植边界（对照 LNFU `agent_unlock_seam.rs`）**：LNFU 的 `REGISTRY_QUERY_FILTERS_DISSOLVED` 是把 `entry_is_visible_for_query` 的类别与父类型限制全部去掉，但会连带暴露 `AgentCategory::Hidden` 隐藏内部代理并放开 `RegistryManagement` 管理列表。本项目在种子接缝中收窄为：排除 `AgentCategory::Hidden`，保留 `resolve_availability` 与 `!query.include_disabled && !availability.effective_enabled` 禁用过滤、保留 `RegistryManagement` 的 `show_in_global_registry`、保留 `TaskVisible` 的 `BuiltinSubagentExposure::Hidden` 或 `can_access_from_parent` 父代理可见性判断，且保留上游 `BuiltinSubagentExposure` import 不删。这样非 Hidden 的内置 subagent 与 `kind: mode` 的 coach 在 `AgentSpawn` 的 `TaskVisible` 候选列表中真实可见可派，而 Hidden 内部代理与未获授权的隐藏委派代理不被连带暴露。`SessionControl`/`SessionMessage` 的 `agent_type` 枚举接缝（`SessionControlAgentType`/`SessionMessageAgentType` 扩展并去除固定枚举限制）按附录二 LNFU 派发枚举移植保留。
 - **不放 `.claude/agents`**：外部来源默认 `ExternalIntegrationAccess::AskBeforeUse`（`external_sources.rs:833-901`、`external_subagents.rs:190-210`），未批准前不进 `get_agents_types`，故内置角色不放进 `.claude/agents`。
 - **派发工具现状**：当前上游无名为 `Session` 的内置工具；真实工具为 `AgentSpawn`/`AgentSendInput`/`AgentControl`/`AgentList`/`AgentWait` 与 `SessionControl`/`SessionMessage`（其 `agent_type` 字符串透传补丁见 [模型配置与会话模式](./model-and-modes.md)）。LNFU 的 `Session` 派发枚举移植是上游参数/模式枚举扩展，不是另造一个叫 `Session` 的工具，相关接缝（`agent_unlock_seam.rs` 放宽子类型排他门禁/可见性）按既有保护面保留。
-- **技能加载与子集配置**：Agent `.md` frontmatter 只配 `tools`（5 席均含 `Skill`），不写 `skills` 键（`create-agent/SKILL.md:57` 明确技能选择属于应用设置）；各席可用技能子集由原生应用配置 `config/app.json` 的 `ai.agent_profiles.<agent_id>.disabled_user_skills` 决定（`mode_overrides.rs` / `registry.rs` 对 `Skill` 与 `FindSkill` 按 `agent_type` 生效）。种子在 `ConfigManager::load_or_create_config` 钩子（与 `default_openalgo_mcp_servers` 同一保存分支）调用 `quant_eco::default_quant_agent_profiles`，仅当 `ai.agent_profiles` 中不存在对应 agent_id 的 key 时写入 `profile_id` 与 `disabled_user_skills`（写完整 key `user::openbitfun-system::<目录名>`；9 个内置技能 `default_enabled` 均为 `true`，故不写 `enabled_user_skills`），用户已有同名 profile 不覆盖；4 个 subagent 原生 UI 只给 mode 显示「技能」卡，故用该配置补缺，用户可直接改 `app.json`。
-- **MCP 工具精确白名单与只读档**：角色 `tools` 里写精确工具全名 `mcp__openalgo__<具体工具名>`（`mcp__` 名不支持 `*` 通配）。上游 `validate_custom_agent_definition`（`custom_agent.rs`）与 `get_agent_tool_policy`（`query.rs` `get_agent_tool_policy`）保持原生零改动：Subagent 按 `default_tools()` 与当轮已注册工具表精确匹配，扫描时未注册的工具会被原生校验从内存工具集过滤（磁盘 `.md` 不改写）。默认 `OPENALGO_MCP_READ_ONLY=1` 时服务端不注册 14 个写工具；若扫描时 MCP 未连接，内存工具集只剩 `Skill` 等非 MCP 工具；用户在原生 MCP 设置开启写权限并关闭只读（或首次连上 MCP）后，仅重连 MCP 不触发角色重扫，须经原生重扫（`agents/` 文件变更、重载窗口或重启宿主）后才可使用 `.md` 已声明的工具。
+- **技能加载与子集配置**：Agent `.md` frontmatter 只配 `tools`（5 席均含 `Skill`），不写 `skills` 键（`create-agent/SKILL.md` 明确技能选择属于应用设置）；各席可用技能子集由原生应用配置 `config/app.json` 的 `ai.agent_profiles.<agent_id>.disabled_user_skills` 决定（`mode_overrides.rs` 的 `load_user_mode_skill_overrides` 按 `resolve_mode_config_profile_id(agent_id)` 读取 `ai.agent_profiles`）。种子在 `ConfigManager::load_or_create_config`（与 `default_openalgo_mcp_servers` 同一保存分支）调用 `quant_eco::default_quant_agent_profiles`，仅当 `ai.agent_profiles` 中不存在对应 agent_id 的 key 时写入 `profile_id` 与 `disabled_user_skills`（写完整稳定 key `user::openbitfun-system::<目录名>`），用户已有同名 profile 不覆盖、不改动。
+- **`tools` 只配三类白名单与保留 `Skill` 的事实依据**：coach 的 `tools` 为 `AgentSpawn`、`AgentSendInput`、`AgentWait`、`AgentList`、`SessionMessage`（派发/协作类）、`Skill` 与 `MiniAppBrowser`（MiniApp 相关原生工具）；4 个 subagent 的 `tools` 为 `Skill` 加各自所需的精确 `mcp__openalgo__<工具名>`（全部在 `mcpserver.py` `@openalgo_tool` 真实注册的 51 个函数名内，不支持 `*` 通配，且 `subagent` 不配派发工具以守职责边界）。**为何保留 `Skill`**：上游 `skill_agent_snapshot.rs` 只有在 `manifest.exposes_direct_tool("Skill")` 为真时才填充系统提示中的技能目录清单，且加载 `SKILL.md` 只能经 `Skill` 工具执行；若去掉 `Skill`，`ai.agent_profiles.<agent_id>.disabled_user_skills` 技能子集和内置技能机制对这些 Agent 将完全不可达。因此只保留这一个原生技能入口工具（`catalog.rs` 在 `Skill` 允许时自动补 `FindSkill`），不额外配文件读写、Shell 或代码检索工具。`MiniAppBrowser` 对应 `materialization.rs` 注册的 `MiniAppBrowserTool`，供 coach 辅助用户查看内置 MiniApp 界面。
+- **显式声明的 MCP 工具不被扫描期过滤永久丢失（通用前缀接缝，零具体工具名白名单）**：上游 `custom_agent.rs` 的 `validate_custom_agent_definition` 和 `mode_config_canonicalizer.rs` 的 `normalize_tools` 原逻辑只保留 `valid_tools`（扫描那一刻已注册的工具）中的名字，会把扫描时 MCP 尚未连接的 `mcp__*` 从内存定义永久删掉。种子用两条最小通用接缝解决（`seams.json` 全文零 `mcp__` 字面量）：
+  - `custom_agent.rs` 在 `canonical` 分支增加 `else if tool.split_once("__").is_some_and(|(prefix, _)| prefix == "mcp") { Some(tool.as_str()) }`；
+  - `mode_config_canonicalizer.rs` 的 `normalize_tools` 过滤条件改为 `valid_tools.contains(tool) || tool.starts_with(DYNAMIC_MCP_TOOL_PREFIX)`（直接复用文件已有的常量名，与上游 `normalize_added_tool_overrides` 写法一致）。
+  运行时 `get_agent_tool_policy`（mode）或 `default_tools()`（subagent）给出的 `allowed_tools` 仍经 `resolve_product_tool_manifest` → `resolve_contextual_tool_manifest` 与实时 `ToolRegistry` 快照求交后出 schema。所以只有真实连接并注册的 MCP 工具才会出现在模型工具列表里；用户在原生 MCP 设置连接 `openalgo`（或关闭只读后重连）后，新开会话即可用上已声明的工具，不需要靠改动 `.md` 文件触发重扫。默认 `OPENALGO_MCP_READ_ONLY=1` 时服务端不注册 14 个写工具，运行时自然不会对模型暴露它们；`execution` 的 6 个下单/改撤单写工具需用户在原生 MCP 设置把 `OPENALGO_MCP_READ_ONLY` 改为 `"0"` 并确认 `OPENALGO_MCP_TOOLSETS` 含 `orders`、重连后才会真实可用。
+- **`mode` 与 `subagent` 的动态并入差异**：4 个 `subagent` 在 `tools` 中显式列出的工具就是 `default_tools()`，不自动并入其他 MCP 工具。`coach` 为 `kind: mode`（保留主模式选择地位），上游 `CustomMode` 默认 `include_dynamic_mcp_tools() == true` 会让 `merge_dynamic_mode_tools` 把所有已注册 `mcp__*`/`acp__*` 等未声明工具并入；种子在 `src/agentic/agents/definitions/custom/mode.rs` 给 `CustomMode` 增加最小接缝覆写 `fn include_dynamic_mcp_tools(&self) -> bool { false }`（与上游 `MinimalHarness`、`PaperWriting` 原生先例一致），`merge_dynamic_mode_tools` 首行即返回 `resolved_tools`。因此 coach 只拿到 frontmatter `tools` 中显式声明的工具，**不会混入任何未声明的 MCP/ACP 工具**，行情/账户/Analyzer 核实全部由 coach 用 `AgentSpawn` 派给子席完成。`readonly` 字段本身不过滤 MCP 写工具，写工具是否注册取决于 MCP 侧 `OPENALGO_MCP_READ_ONLY`。
 - **`mode` 与 `subagent` 工具差异**：`subagent` 在 `tools` 中显式列出的工具精确替换默认表，不自动并入其他 MCP 工具；`mode` 即便显式写了非 MCP `tools` 白名单，`merge_dynamic_mode_tools` 仍按 `include_dynamic_mcp_tools` 自动并入当前全部已注册的 `mcp__*` 工具（`query.rs:160–171`）。`readonly` 字段本身不过滤 MCP 写工具；写工具是否注册取决于 MCP 侧 `OPENALGO_MCP_READ_ONLY`（默认 `"1"` 时不注册 14 个写工具）。
 
 ### 5.3 `AgentSpawn` 派发示例

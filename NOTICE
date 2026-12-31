@@ -82,10 +82,16 @@ OpenAlgo-derived skills, prompts and localized onboarding materials
 A. Built-in skill conversions (内置技能转换):
    Five OpenBitFun built-in skills under crates/seams/edge/assets/builtin_skills/
    named backtesting, openscript, python-strategy, chart-indicator and
-   flow-builder (including their Chinese SKILL.md and references/ files) are
+   flow-builder: their SKILL.md files and *.zh-CN.md reference guides are
    translated, organized and adapted from OpenAlgo .claude/skills/ directories
-   of the same names, adapted to OpenBitFun native tool names and
-   mcp__openalgo__* MCP tool naming.
+   of the same names (adapted to OpenBitFun native tool names and
+   mcp__openalgo__* MCP tool naming); in addition, their references/ trees
+   reproduce verbatim the upstream reference/ Markdown pages, examples/
+   code examples (.py/.js/.oscript), and python-strategy templates/ and helper
+   Python files (kit.py, _host.py, backtest.py, rehearse.py, kit_sync.py,
+   validate.py) from .claude/skills/<name>/, each carrying a source and
+   AGPL-3.0-only notice header and accompanied by LICENSE-AGPL-3.0 and
+   source-transparency links below.
    Source: https://github.com/marketcalls/openalgo
    License: AGPL-3.0-only
    Translated and adapted by OpenLVPA contributors.
