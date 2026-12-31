@@ -63,7 +63,7 @@
 - 默认用户配置根：`%APPDATA%\openbitfun`（本机若做了目录联接，如 `G:\C_Link\...`，仍是同一个物理落点）
 - OpenAlgo MiniApp 落点：`%APPDATA%\openbitfun\data\miniapps\openalgo\`
 
-释放完成后该目录内有独立的 `python\`、`app\`、`locales.json`、`openalgo_start.py` 等，之后运行不依赖安装包源码目录，也不依赖系统 Python。
+释放完成后该目录内有独立的 `python\`、`app\`、`openalgo_start.py`、`openalgo_stop.py`、`seed-stamp.json` 等，之后运行不依赖安装包源码目录，也不依赖系统 Python。词表已在构建期内联进 `ui.js`，用户释放目录根没有 `locales.json`（旧版残留的根级 `locales.json` 会在运行时同步时被清理）。
 
 ## 6. NSH 首启界面导览（真实界面名称）
 

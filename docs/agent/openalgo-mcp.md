@@ -1,6 +1,6 @@
 # OpenAlgo stdio MCP 配置全解
 
-OpenAlgo MiniApp 随 NSH 内置 MiniApp 机制释放到用户配置目录后，自带托管 Python 解释器与 stdio MCP 服务脚本。成品已在原生 MCP 配置链默认预置 `openalgo` 服务（只补缺省、不覆盖用户改动），启动前自动解析真实端口与 API Key。配置就绪后，NSH 主会话（非极简模式）与子 Agent 即可通过原生 MCP 机制调用 OpenAlgo 的行情、持仓与交易工具。
+OpenAlgo MiniApp 随 NSH 内置 MiniApp 机制释放到用户配置目录后，自带托管 Python 解释器与 stdio MCP 服务脚本。成品已在原生 MCP 配置链默认预置 `openalgo` 服务（只补缺省、不覆盖用户改动），无参启动时由 `mcpserver.py` 补丁在子进程内自解析真实端口与 API Key。配置就绪后，NSH 主会话（非极简模式）与子 Agent 即可通过原生 MCP 机制调用 OpenAlgo 的行情、持仓与交易工具。
 
 前置步骤：先打开 OpenAlgo MiniApp 让后端自启并就绪，在 `/setup` 创建管理员账户、在 `/apikey` 页面生成 API Key，见 [首次启动与 API Key](../getting-started/first-run-and-apikey.md)。
 
@@ -18,19 +18,19 @@ MiniApp 根目录（下称 `<MiniApp根>`）：
 |:--|:--|
 | Python 解释器 `command` | `<MiniApp根>/python/python.exe` |
 | MCP 脚本（`args[0]`） | `<MiniApp根>/app/mcp/mcpserver.py` |
-| 工作目录 `workingDirectory` | `<MiniApp根>/app`（MCP 子进程工作目录；宿主侧密钥与端口读取由 `prepare_openalgo_mcp` 按释放根定位） |
-| API Key（最终传给子进程的 `sys.argv[1]`） | 启动前由宿主从 `app/.env` 与 `app/db/openalgo.db` 自动解密注入，无需手填进 `args` |
-| 后端 Base URL（最终传给子进程的 `sys.argv[2]`） | `http://127.0.0.1:<port>`，**完整带协议的 URL，不是裸端口**，端口自动读 `openalgo-runtime.json` 的 `port` 并通过 `/health/status` 健康核验 |
+| 工作目录 `workingDirectory` | `<MiniApp根>/app`（MCP 子进程工作目录） |
+| API Key（无参启动时自动取得） | 预置 `args` 不传 Key；由 `mcpserver.py` 补丁用 `app/.env` 密钥派生 Fernet 从本地 sqlite 库解密真实 Key |
+| 后端 Base URL（无参启动时自动取得） | `http://127.0.0.1:<port>`，端口直接读 `openalgo-runtime.json` 的 `port`（合法范围 `1..65535`） |
 
-上游 `mcpserver.py:43–50` 本身读取 `sys.argv[1]` 作为 API Key、`sys.argv[2]` 作为 host（base URL）构造 `openalgo` 客户端，并以 `mcp.run(transport="stdio")` 运行（`mcpserver.py:2691–2692`），少传参数直接报错，无环境变量回退，也不做 `load_dotenv`。种子定制的 `lvpa_edge::quant_eco::prepare_openalgo_mcp` 在每次启动 MCP 子进程前自动补齐 `args[1]` 与 `args[2]`，因此配置里只需写 `command` 与指向 `mcpserver.py` 的 `args[0]`。
+上游 `mcpserver.py` 原生从 `sys.argv[1]`（API Key）与 `sys.argv[2]`（host base URL）读取参数并以 `mcp.run(transport="stdio")` 运行。种子在合成阶段给 `mcpserver.py` 打了无参启动补丁：当 `len(sys.argv) < 3` 时脚本自行读取 `<MiniApp根>/openalgo-runtime.json` 的 `port` 并解密本地 sqlite 中的 API Key，因此预置配置里只需写 `command` 与指向 `mcpserver.py` 的单个 `args[0]`；显式传满 Key 与 URL 两个位置参数的旧式调用仍然兼容。宿主侧 `runtime_state.rs` 保持原生实现，无启动前钩子。
 
 ### 端口读取与端口顺延
 
 - 后端 Flask-SocketIO 直接监听向操作系统申请的 `127.0.0.1` 动态空闲端口。
 - 运行状态文件在 **`<MiniApp根>/openalgo-runtime.json`**，其端口字段真实键名是 **`port`**（种子 `openalgo_start.py:21,223-231` 写入的就是 `port`，**不是** `proxy_port`；部分旧文档称 `proxy_port`，实际文件键名为 `port`）。
-- 端口读取规则：MCP 启动连接时由 `prepare_openalgo_mcp` 读取 `<MiniApp根>/openalgo-runtime.json` 的 `port` 字段（后端启动时动态选空闲端口并写入，后端正常退出会移除该文件），并对 `127.0.0.1:<port>` 的 `/health/status` 发起短超时（400ms）HTTP 健康核验，要求 HTTP 200 且响应体同时含子串 `"serviceId"` 与 `"openalgo"`（两段独立 `contains` 判断、不解析 JSON，口径略宽于 `worker.js` 的 `isOpenAlgo` 经 `JSON.parse` 后 `serviceId === 'openalgo'` 精确比较，对真实 `/health/status` 结果一致）；若文件不存在、`port` 缺失、不在 `1..=65535` 范围内或端口无健康监听，MCP 启动直接报错「OpenAlgo 后端端口未就绪：请先在 NSH 启动 OpenAlgo MiniApp 后端，再到 MCP 设置重连 openalgo」，不启动 MCP 子进程，也不回退固定端口（不回退 `app/.env` 的 `FLASK_PORT` 或 `5000`）。因此宿主冷启动 `autoStart` 不会拿上一轮残留的端口文件连到陈旧死端口上。`worker.js` 的回退地址只用于 MiniApp 前端自身请求代理，不参与 MCP 子进程端口参数注入。
+- 端口读取规则：无参启动时由 `mcpserver.py` 补丁直接读取 `<MiniApp根>/openalgo-runtime.json` 的 `port` 字段（后端启动时动态选空闲端口并写入）。若文件不存在或 `port` 不是 `1..65535` 的整数，补丁向 stderr 输出「请先打开 OpenAlgo MiniApp 启动后端再重连 MCP」提示并 `sys.exit(1)`，**不做 `/health/status` 预检，也不回退固定端口（不回退 `app/.env` 的 `FLASK_PORT` 或 `5000`）**。已连接状态下，每次工具调用前会再同步一次该文件里的最新合法 `port` 并更新 `host` 与 `client.base_url`（瞬间读不到文件时沿用上次合法 host）。
 - 本成品**不存在本地反向代理层**：`openalgo-runtime.json` 没有本地代理端口字段，旧 `18741` 本地代理与旧 orderflow 旁路均已拆除，文档和配置中不要再引用它们。
-- 后端每次重启可能申请到不同端口。MiniApp（桌面或远控打开）经 `shell.exec` 执行 `openalgo_start.py` 成功退出（`exit_code == 0`，此时 `openalgo-runtime.json` 已写入且后端已通过健康检查）后，宿主在 `miniapp_host_call` 中自动调用原生 `mcp_service.server_manager().restart_server("openalgo")`，重走上述端口健康核验与 API Key 解密并重连 MCP。因此**端口顺延、重启换端口由 MiniApp 自启/重启后端自动对齐，无需手改 `args`**；手动在 **设置 → MCP** 对 `openalgo` 点重连始终可用作兜底。
+- 后端每次重启可能申请到不同端口。MCP stdio 会话在**已连接状态**下每次调用工具前会自动同步 `openalgo-runtime.json` 最新 `port`，因此已建立会话遇到后端重启换端口无需手改 `args`；但若 MCP 进程尚未连上（处于 `Failed`），需按下面步骤在 **设置 → MCP** 手动点重连。
 
 ## 2. 默认预置与自定义配置（外层键不同，切勿混写）
 
@@ -92,31 +92,32 @@ MiniApp 根目录（下称 `<MiniApp根>`）：
 }
 ```
 
-**生效条件**：写入文件本身不会自动重启已运行的 stdio 进程。用户在 MCP 设置修改 `openalgo` 配置或轮换 API Key 后，需在 **设置 → MCP** 列表中对 `openalgo` 点启动/重连（界面 JSON 视图保存会触发 reconcile，但仍应确认状态为已连接/Running）。MiniApp 后端自启或重启导致端口顺延则由 `miniapp_host_call` 在后端启动成功后自动 `restart_server` 对齐，手动点重连仍始终可用作兜底。
+**生效条件**：写入文件本身不会自动重启已运行的 stdio 进程。用户在 MCP 设置修改 `openalgo` 配置或轮换 API Key 后，需在 **设置 → MCP** 列表中对 `openalgo` 点启动/重连（界面 JSON 视图保存会触发 reconcile，但仍应确认状态为已连接/Running）。已连接 MCP 会话遇到后端端口顺延由 `mcpserver.py` 每次调用前同步 `port` 自动对齐，无需改 `args`。
 
-### 启动前参数解析细节（`prepare_openalgo_mcp`）
+### 无参启动参数自解析细节（`mcpserver.py` 补丁）
 
-每次启动 `openalgo` MCP 前，`services-integrations/src/mcp/server/runtime_state.rs` `start_process` 本地分支（`config.id == "openalgo"`）执行：
+预置配置 `args` 只有脚本路径，宿主直接拉起 MCP 子进程，`mcpserver.py` 在自身进程内执行：
 
-1. **推释放根**：从 `args` 中 `mcpserver.py` 所在路径上溯推出 `<MiniApp根>`（`args[0]` 为 `<MiniApp根>/app/mcp/mcpserver.py`）。
-2. **读端口并做健康核验**：读 `<MiniApp根>/openalgo-runtime.json` 的 **`port`**（有效范围 `1..=65535`），对 `127.0.0.1:<port>/health/status` 发起 400ms 超时的 TCP/HTTP GET，要求 HTTP 200 且响应体同时含子串 `"serviceId"` 与 `"openalgo"`（不解析 JSON，略宽于 `worker.js` 的 JSON 精确比较，对真实 `/health/status` 结果一致），通过后才拼成 `http://127.0.0.1:<port>`；文件不存在、`port` 非法或健康核验失败时直接报错「OpenAlgo 后端端口未就绪：请先在 NSH 启动 OpenAlgo MiniApp 后端，再到 MCP 设置重连 openalgo」且不启动 MCP 子进程，不回退 `app/.env` 的 `FLASK_PORT` 或 `5000`。
-3. **解密 API Key**：运行 `<MiniApp根>/python/python.exe -B`（`CREATE_NO_WINDOW` 无黑窗、stdin/stderr 置空），`load_dotenv(<MiniApp根>/app/.env)` 后调 OpenAlgo 原生 `database.auth_db.decrypt_token`，从 sqlite `<MiniApp根>/app/db/openalgo.db` 表 `api_keys` 解密现有 `api_key_encrypted`（密钥派生用 `app/.env` 的 `API_KEY_PEPPER` 与 `FERNET_SALT`，`auth_db.py:45-100,760-799`；库连接串 `sqlite:///db/openalgo.db` 相对 `app/` 目录解析，由种子脚本对齐工作目录处理，用户无需手动设置）。
-4. **不写明文 Key**：解密出的 Key 只传给当次子进程 `args`，绝不写回 `app.json`、绝不写日志。原生 MCP 进程链的 stderr 排空与无窗口封装保持原样不动。
+1. **定位释放根**：脚本文件位于 `<MiniApp根>/app/mcp/mcpserver.py`，`Path(__file__).resolve().parents[2]` 即 `<MiniApp根>`，`app_dir` 为其下 `app`。
+2. **读端口（不预检、不回退 5000）**：读 `<MiniApp根>/openalgo-runtime.json` 的 `port`，必须是 `1..65535` 的整数才拼 `http://127.0.0.1:<port>`。读不到合法端口时向 stderr 写出提示并 `sys.exit(1)`。
+3. **解密 API Key（失败非零退出）**：用 `dotenv_values` 读取 `<MiniApp根>/app/.env`（缺省回退环境变量）的 `API_KEY_PEPPER`、`FERNET_SALT`、`DATABASE_URL`（默认 `sqlite:///db/openalgo.db`，相对路径相对 `app/` 解析），派生 PBKDF2-HMAC-SHA256 Fernet 密钥，以 `mode=ro` 只读连接 sqlite 库查询 `api_keys` 表 `api_key_encrypted`，取第一个能解出的非空 Key。解密失败或为空时向 stderr 写出「去 `/setup` 建号、`/apikey` 取 Key」提示并 `sys.exit(1)`。**不使用占位字符串冒充 API Key**。
+4. **原生 MCP 状态与 stderr 链**：`mcpserver.py` 退出码为 1 导致原生 `initialize` 握手失败，宿主原生 `MCPServerStatus` 变为 `Failed`（不伪造 Connected）。宿主侧 stderr 是原生 `Stdio::piped()` + `spawn_stderr_drain` 持续排空（字节排空丢弃，前 32 块写 `debug!` 日志）。原生状态界面/`mcp_status` 路由只显示 `Failed` 与通用失败文案（`get_server_status_message` 无调用方），**stderr 具体提示在宿主 debug 日志里，不在 MCP 状态弹窗直接显示**。
+5. **不写明文 Key**：解密出的 Key 只留在 MCP 子进程内存中构造 `openalgo` 客户端，绝不写回 `app.json`、绝不写日志。
 
 ### 时序、缺 Key 报错与重连步骤
 
-- OpenBitFun 启动先执行 `seed_builtin_miniapps`（`src/apps/desktop/src/api/app_state.rs:167-185`）释放 MiniApp 文件，后于 `src/apps/desktop/src/lib.rs:1431-1433` 异步 `init_mcp_servers`。
-- MiniApp 释放本身**不启动 OpenAlgo 后端**；后端由 MiniApp `ui.js` 执行 `python/python.exe openalgo_start.py` 拉起，healthy 后才写 `openalgo-runtime.json`。`openalgo_start.py` 退出码为 0 时，`miniapp_host_call` 自动调原生 `restart_server("openalgo")`，后端端口顺延或重启换端口会随这次自动重连对齐，无需手动改 `args`。
-- **未启动后端或后端未就绪时**，`prepare_openalgo_mcp` 在健康核验阶段直接返回未就绪错误、不拉起 MCP 子进程，宿主冷启动 `autoStart` 不会连上残留端口。**已启动后端但尚未建号取 Key 时**，Key 解密查询失败并如实提示先建号/取 Key，不会伪造连接成功。处理步骤：
-  1. 打开 OpenAlgo MiniApp 等后端自启完成（`openalgo-runtime.json` 已生成且通过 `/health/status` 核验，宿主会自动触发一次 MCP 重连）；
+- OpenBitFun 启动先执行 `seed_builtin_miniapps` 释放 MiniApp 文件，后异步 `init_mcp_servers`。
+- MiniApp 释放本身**不启动 OpenAlgo 后端**；后端由 MiniApp `ui.js` 执行 `python/python.exe openalgo_start.py` 拉起，healthy 后写 `openalgo-runtime.json`。
+- **后端未启动（无合法 `port`）或尚未建号取 Key（解密不出 Key）时**，`mcpserver.py` 在 `initialize` 前 `sys.exit(1)`，原生状态为 `Failed`，不会伪造连接成功；原生 `Failed` 默认最多自动重试 8 次。处理步骤：
+  1. 打开 OpenAlgo MiniApp 等后端自启完成（`openalgo-runtime.json` 已写入合法 `port`）；
   2. 在界面 `/setup` 建管理员账户并登录，进入 `/apikey` 生成 API Key；
-  3. 若首次自动重连发生在建号取 Key 之前而尚未连上，回到 NSH **设置 → MCP** 对 `openalgo` 点**重连**，即自动读最新 `port` 与 Key 建立连接。
+  3. 回到 NSH **设置 → MCP** 对 `openalgo` 点**重连**（`start_server` 会清除已耗尽的重连计数与状态）或重启宿主，即可读到最新 `port` 与 Key 建立连接。
 
 ### API Key 与 .env 密钥位置
 
 - API Key：MiniApp 界面 `/setup` 建管理员 → 登录后访问 `/apikey` 生成。
 - `.env` 真实位置：**`<MiniApp根>/app/.env`**（`openalgo_start.py:94` 用 `load_dotenv` 从 `app_dir/.env` 加载），其中含 `API_KEY_PEPPER`、`FERNET_SALT`、`APP_KEY` 与 `DATABASE_URL`（默认 `'sqlite:///db/openalgo.db'`，相对于 `app/` 工作目录解析为 `<MiniApp根>/app/db/openalgo.db`）。
-- `API_KEY_PEPPER` 与 `FERNET_SALT` 一旦改变，`openalgo.db` 中已加密的凭据将无法解密。这两个值与 `app/db/openalgo.db` 必须配套保留、不可拆改，也绝不要外泄或贴入会话/工单。重释放时 `.env` 与 `db/` 在 `KEEP` 白名单中保留（`builtin/mod.rs:196, 226–256`）。目录备份细节见 [目录与备份](../remote-i18n-ops/directories-and-backup.md)。
+- `API_KEY_PEPPER` 与 `FERNET_SALT` 一旦改变，`openalgo.db` 中已加密的凭据将无法解密。这两个值与 `app/db/openalgo.db` 必须配套保留、不可拆改，也绝不要外泄或贴入会话/工单。重释放时 `.env` 与 `db/` 均命中 `openalgo_user_path` 守卫而跳过同步覆盖（`.env` 仅在不存在时写入初始文件）。目录备份细节见 [目录与备份](../remote-i18n-ops/directories-and-backup.md)。
 
 ## 3. 工具全集 51 个（5 个 toolset）
 

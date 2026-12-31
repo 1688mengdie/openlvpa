@@ -32,8 +32,8 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于
   - 加密数据（`binance`/`okx`/`bybit` 等）：1m 历史与最新 K 线、OI 历史与快照、按需逐笔 `aggTrades`（原生 `POST /api/v1/history` 路由支持 `interval="aggTrades"`）落库；OI 同源连续不跨所差分，外网不可达时切可达官方公开源。
 - **四象与乾坤原生自定义指标**：`sixiang.js`（副图 `pane`，固定常量 `SZ=0, DL=1`）与 `qiankun.js`（主图 `onchart` 八色 K 线替换，固定周期常量 `T=1`）随释放落入 `app/strategies/indicators/`（同名文件强制更新）；走原生 `POST /api/v1/history` 取数，缺 `oi`/`delta` 置 `null` 不补零。
 - **远控与外链原生桥**：OpenAlgo MiniApp 在桌面 WebView `srcdoc` 与 NSH 远控（手机 App/远端浏览器）中均经 `window.app.call('http', ...)` → 宿主 Node worker（`worker.js`）访问回环后端，远端浏览器不直连 `127.0.0.1`；官方论坛、GitHub、「完整源码 (AGPL-3.0)」等外链统一经 `system.openExternal` 打开。
-- **原生多语切换**：OpenAlgo 内置 React 界面显示文本编译为 `__openalgoT` 并读取随释放的 `locales.json`（含 `zh-CN`、`zh-TW`、`en-US` 词表），经 `onLocaleChange` 跟随 NSH 原生三语设置切换。
-- **进程与黑窗防护**：后端子进程 `CREATE_NO_WINDOW` 与 Windows Job Object（`KILL_ON_JOB_CLOSE`）随宿主退出回收；`openalgo_stop.py` 严格校验托管 `python/python.exe` 路径只清理本 MiniApp 进程树，不误杀 MCP；宿主 MCP 子进程 stderr 改为 `Stdio::null()` 防断管，运行期与构建链无无框黑控制台残留。
+- **原生多语切换**：OpenAlgo 内置 React 界面显示文本在构建期经 Babel 插件编译为 `window.app.t` 调用并把三语词条内联进单文件 `ui.js`（种子词表 `locales.json` 不写入用户释放目录根），经 `onLocaleChange` 与 `useSyncExternalStore` 订阅跟随 NSH 原生三语设置实时切换，无需卸载重建根组件、保留组件状态原地刷新。
+- **进程与黑窗防护**：后端子进程 `CREATE_NO_WINDOW` 与 Windows Job Object（`KILL_ON_JOB_CLOSE`）随宿主退出回收；`openalgo_stop.py` 严格校验托管 `python/python.exe` 路径只清理本 MiniApp 进程树，不误杀 MCP；宿主 MCP stdio 保持原生 `Stdio::piped()` 持续排空 stderr（前 32 块写 debug 日志）防管道缓冲写满死锁，运行期与构建链无无框黑控制台残留。
 
 ### Docs · 文档与开源治理
 

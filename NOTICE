@@ -71,10 +71,20 @@ AGPL-3.0 source transparency (Corresponding Source for OpenAlgo-derived parts):
     https://github.com/1688mengdie/openlvpa (release tag v0.0.1 or release commit)
   Upstream OpenAlgo source:
     https://github.com/marketcalls/openalgo
-  The OpenAlgo MiniApp keeps a visible "完整源码 (AGPL-3.0)" link pointing to
-  the OpenLVPA repository, plus visible Documentation and Disclaimer entries
-  and app/docs copies of LICENSE, LICENSE-MIT, LICENSE-AGPL-3.0, NOTICE and
-  DISCLAIMER.md.
+  Both the OpenAlgo MiniApp bottom-right corner and the backend web page
+  bottom-right corner keep a visible "完整源码 (AGPL-3.0)" link pointing to
+  https://github.com/1688mengdie/openlvpa and a license entry ("许可 (License)")
+  pointing to
+  https://github.com/1688mengdie/openlvpa/blob/main/LICENSE-AGPL-3.0
+  (opened via native system.openExternal or page anchor). The MiniApp also
+  provides Documentation and Disclaimer entries (embedded viewer opening
+  app/docs documents). In the released payload, <MiniApp>/app/ contains the
+  verbatim upstream License.md (AGPL-3.0) plus layered copies LICENSE-MIT,
+  LICENSE-AGPL-3.0, NOTICE and OPENALGO_LICENSE.txt (no bare MIT app/LICENSE).
+  DISCLAIMER.md and the other bundled Markdown docs live under
+  <MiniApp>/app/docs/ (DISCLAIMER.md at <MiniApp>/app/docs/DISCLAIMER.md).
+  The integration root licenses (pure-MIT LICENSE, LICENSE-MIT,
+  LICENSE-AGPL-3.0, NOTICE, etc.) land at the .lvpa/ bundle root.
 
 OpenAlgo-derived skills, prompts and localized onboarding materials
 (OpenLVPA is NOT an official OpenAlgo distribution):
@@ -98,25 +108,50 @@ A. Built-in skill conversions (内置技能转换):
    Corresponding source: https://github.com/1688mengdie/openlvpa
 
 B. Built-in quantitative Agent prompts (内置量化 Agent 提示词):
-   Safety-boundary, data-honesty, symbol-verification, order-constant and
-   Python SDK usage rules in the five built-in OpenLVPA quantitative Agent
-   prompts (openlvpa-quant-coach, openlvpa-quant-analyst,
-   openlvpa-quant-conductor, openlvpa-quant-risk, openlvpa-quant-execution)
-   are adapted in Chinese from OpenAlgo services/agent/prompts.py.
+   Safety-boundary, data-honesty, symbol-verification and order-constant
+   rules in the five built-in OpenLVPA quantitative Agent prompts
+   (openlvpa-quant-coach, openlvpa-quant-analyst, openlvpa-quant-conductor,
+   openlvpa-quant-risk, openlvpa-quant-execution) are adapted in Chinese
+   from OpenAlgo services/agent/prompts.py (DATA_NOT_INSTRUCTIONS,
+   IDENTITY_SECTION, TOOL_USE_SECTION, SYMBOLS_SECTION and
+   ORDER_CONSTANTS_SECTION).
    Source: https://github.com/marketcalls/openalgo
    License: AGPL-3.0-only
    Corresponding source: https://github.com/1688mengdie/openlvpa
 
 C. Chinese onboarding reference library (中文新手入门资料库):
    The references/ library shipped in the quant-onboarding built-in skill
-   (24 Chinese Markdown tutorials plus index.json) is a local Chinese
-   translation and compilation of OpenAlgo repository docs/ and
-   docs/userguide/ materials and the public tutorials at
-   https://docs.openalgo.in and https://www.openalgo.in/learn (one entry on
-   China/crypto brokers documents OpenLVPA-specific broker plugins).
-   License: AGPL-3.0-only or the license stated on the respective source page.
-   Each entry preserves its source URL, retrieval/compilation date
-   (retrieved_at) and license field in index.json.
+   (24 Chinese Markdown tutorials plus index.json, a 24-element JSON list)
+   comprises Chinese translation and compilation notes from three source
+   categories, recorded per entry in index.json and each article header:
+   (1) 20 repository-document entries adapted from OpenAlgo repository
+       docs/, docs/userguide/ and docs/api/ files: License AGPL-3.0-only;
+       source_url pinned to upstream commit
+       59a10bb488eda1c590c1013a6da795e5a1c4a957 with fields upstream_commit
+       and upstream_commit_date (last commit date of that source file at
+       that commit, YYYY-MM-DD). smart-basket-split-orders.md is a
+       multi-source compilation whose primary source_url matches its
+       source_path (docs/userguide/12-smart-orders/README.md) at that commit.
+   (2) 1 OpenLVPA-specific entry, cn-brokers-and-crypto.md (source_path
+       crates/seams/edge/assets/openalgo/brokers/): a compilation of
+       OpenLVPA's own broker/data plugins, License AGPL-3.0-only (following
+       the plugins), with source_url pointing to that directory on GitHub
+       and no upstream_commit/upstream_commit_date fields.
+   (3) 3 web-page excerpts, openvarsity-openscript-syllabus.md,
+       user-responsibilities.md and openvarsity-intro.md, translated from
+       https://www.openalgo.in/learn and https://docs.openalgo.in pages:
+       License field is "Copyright OpenAlgo/OpenVarsity authors; web excerpt
+       translated with attribution (original site terms apply)". Copyright
+       in the web originals remains with the OpenAlgo/OpenVarsity authors;
+       they are reproduced in Chinese translation with source URLs and
+       attribution under original site terms, and OpenLVPA does NOT claim
+       the repository's AGPL-3.0-only license over those web texts (and
+       omits upstream_commit/upstream_commit_date as no repo commit applies).
+   For all entries, retrieved_at ("2026-12-31") is the library compilation /
+   intake date (整理入库日期), NOT per-item web-fetch timestamp evidence.
+   The OpenAlgo-derived repository materials and OpenLVPA broker plugin
+   compilation retain their OpenAlgo / OpenLVPA AGPL-3.0-only provenance,
+   author attribution and corresponding source below.
    Corresponding source: https://github.com/1688mengdie/openlvpa
    Upstream OpenAlgo source: https://github.com/marketcalls/openalgo
    OpenLVPA is an unofficial community integration distribution and is not

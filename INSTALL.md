@@ -65,7 +65,7 @@ if ($actual -eq $expected) { "SHA256 OK" } else { throw "SHA256 mismatch" }
    - 登录后打开 **`/apikey`** 创建/复制 API Key。此 Key 会用于 OpenAlgo 原生接口鉴权与 MCP 配置，**只保存在本地、勿泄露给他人**。
    - 数据库文件：`<MiniApp根>\app\db\openalgo.db`（由 `app\.env` 的 `DATABASE_URL = 'sqlite:///db/openalgo.db'` 与后端 cwd `app/` 决定）。
    - 密钥文件：`<MiniApp根>\app\.env`（首次启动自动生成 `APP_KEY`、`API_KEY_PEPPER`、`FERNET_SALT` 等）。**`app/.env` 与 `app/db/openalgo.db` 必须配对备份**，手工修改 `API_KEY_PEPPER` 或 `FERNET_SALT` 会导致库内加密的券商凭据与 API Key 无法解密。代码中不存在 `data/.env` 镜像或自动迁移到 `data/openalgo.db` 的机制。
-5. **切换三语**：在 NSH 原生「设置 → 语言」中切换 **简体中文（zh-CN）/ 繁体中文（zh-TW）/ English（en-US）**。宿主通过 `onLocaleChange` 把新语言实时推给 MiniApp 重挂载，词表来自随 MiniApp 释放的 `locales.json`（键为英文原文，含三语翻译）。界面使用原生窗口最小化/最大化按钮，无悬浮控制窗。
+5. **切换三语**：在 NSH 原生「设置 → 语言」中切换 **简体中文（zh-CN）/ 繁体中文（zh-TW）/ English（en-US）**。宿主通过 `onLocaleChange` 实时通知 MiniApp，界面显示文本在构建期已按种子 `locales.json` 词表编译为 `window.app.t` 调用并把三语词条内联进 `ui.js`，经 `useSyncExternalStore` 订阅实时换词（原地重渲染、不重启后端；用户释放目录根无 `locales.json`）。界面使用原生窗口最小化/最大化按钮，无悬浮控制窗。
 
 ## 四、选择券商与数据源接入
 

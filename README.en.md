@@ -45,8 +45,8 @@ OpenLVPA's own contribution and modifications are: localization i18n (`zh-CN`, `
 | Data foundation | Real `oi` from CNGM history; Tianqin `delta` estimated from live bid/ask tick rules into a separate WAL SQLite store (labelled as estimate, volume-conserving, no fabricated back-history); crypto 1m bars, OI and on-demand `aggTrades` persisted under `app/db/history_1m/` with disk guard and single-source OI continuity |
 | Sixiang & Qiankun | Native custom indicators `sixiang.js` (sub-pane) and `qiankun.js` (`onchart` 8-colour candle replacement), fixed constants, native `POST /api/v1/history` only, missing `oi`/`delta` becomes `null` (never zero-filled) |
 | OpenAlgo built-in MiniApp | Released to `%APPDATA%\openbitfun\data\miniapps\openalgo` with bundled managed Python (`python/python.exe`) and self-starting Flask-SocketIO backend on an OS-assigned free port |
-| i18n and hot update | `__openalgoT` + `locales.json` follow host `zh-CN`/`zh-TW`/`en-US` changes; released runtime lives in user config and updates without touching source repos |
-| Process hygiene | `CREATE_NO_WINDOW` and Windows Job Object cleanup tied to host PID; `openalgo_stop.py` only terminates the bundled interpreter; MCP child stderr set to null to prevent pipe stalls |
+| i18n and hot update | Seed `locales.json` entries are compiled into inline rows in `ui.js` and looked up via `window.app.t`; host `zh-CN`/`zh-TW`/`en-US` changes apply live through `onLocaleChange` without root remounting (no `locales.json` in the user release root) |
+| Process hygiene | `CREATE_NO_WINDOW` and Windows Job Object cleanup tied to host PID; `openalgo_stop.py` only terminates the bundled interpreter; native MCP stdio `Stdio::piped()` with continuous stderr drain prevents pipe deadlocks |
 
 ## Quick start (installer users)
 

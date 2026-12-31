@@ -57,11 +57,11 @@
 API Key 的两个主要用途：
 
 - **REST `/api/v1/*` 调用**：多数公开接口在 JSON 请求体中携带 `"apikey": "<64位密钥>"` 字段（不是统一靠 `Authorization` 头）。在 MiniApp 页面内调用时，`worker.js` 会自动补会话 `api_key`。
-- **MCP stdio 连接参数**：上游 `mcpserver.py` 从命令行位置参数读取 `sys.argv[1]`（API Key）与 `sys.argv[2]`（`http://127.0.0.1:<port>`），这两项由宿主 `prepare_openalgo_mcp` 在启动时自动注入，预置配置的 `args` 里只写脚本路径。完整 MCP 模板与排错见 [OpenAlgo MCP 配置](../agent/openalgo-mcp.md)。
+- **MCP stdio 连接参数**：预置配置的 `args` 只写 `mcpserver.py` 脚本路径（不传 Key 与 URL）。`mcpserver.py` 的无参启动补丁从 `<MiniApp根>/openalgo-runtime.json` 读取合法 `port` 拼出 `http://127.0.0.1:<port>`，并用 `app/.env` 密钥派生 Fernet 解密本地 sqlite 库中的真实 API Key；若显式传入完整 `sys.argv[1]`（Key）与 `sys.argv[2]`（`http://127.0.0.1:<port>`）两个位置参数则直接使用。完整 MCP 模板与排错见 [OpenAlgo MCP 配置](../agent/openalgo-mcp.md)。
 
 ### 安全与覆盖规则
 
-- **重新生成即作废旧 Key**：每个用户只有一条当前有效记录，重新生成后旧 Key 立即无法通过鉴权。预置 MCP 不写明文 Key，`prepare_openalgo_mcp` 在启动时自动解密读取；轮换 Key 后在 MCP 设置重连 `openalgo`（或下次 MiniApp 后端自启完成自动重连）即生效，无需手改 `args`。
+- **重新生成即作废旧 Key**：每个用户只有一条当前有效记录，重新生成后旧 Key 立即无法通过鉴权。预置 MCP 不写明文 Key，由 `mcpserver.py` 无参启动补丁在每次进程启动时自动从本地数据库解密读取；轮换 Key 或完成建号取 Key 后，在原生 MCP 设置界面重连 `openalgo`（或重启宿主）即生效，无需手改 `args`。
 - **订单模式（Order Mode）**：API Key 页面还可设置 `auto` 或 `semi_auto`：
   - `auto`：符合条件的请求立即进入当前生效的模拟（Analyzer）或实盘链路执行。
   - `semi_auto`：符合条件的实盘下单请求进入 **Action Center（操作中心）** 等待人工审批后才发单；`semi_auto` 下 API 也不能切换 Analyzer 开关，必须在已登录 UI 顶部手动切换。
@@ -76,7 +76,7 @@ OpenAlgo MiniApp 复用 OpenBitFun 内置 MiniApp 的**原生多语机制**，�
    - `简体中文`（`zh-CN`）
    - `繁體中文`（`zh-TW`）
    - `English`（`en-US`）
-3. 宿主会把新的 locale 通过 `localeChange` 事件实时推入 MiniApp 窗口：MiniApp 的 `Host` 组件监听 `w.app.onLocaleChange` 更新 `w.app.locale`，并按 locale 重挂载 React 根组件。界面中在构建期经 Babel 提取的 JSX 显示文本会调用 `globalThis.__openalgoT("<英文原文>")` 从 `locales.json` 词表取词，无需重启后端；若个别已缓存视图未立即重绘，刷新 MiniApp 界面或重开窗口即可。
+3. 宿主会把新的 locale 通过 `localeChange` 事件实时推入 MiniApp 窗口：MiniApp 侧通过 `window.app.onLocaleChange` 通知订阅者，`Host` 等组件以 `useSyncExternalStore` 订阅语言变化并触发重渲染（原地重渲染，**不重建根组件**，也不重启后端）。界面 JSX 显示文本在构建期经 Babel 插件 `miniappI18nPlugin` 编译为 `window.app.t(词条行对象, "<英文原文>")`，三语词条已内联在 `ui.js` 中，无需在运行时读取 `locales.json`。
 
 词表位置与扩充方法见 [多语与词表扩展](../remote-i18n-ops/i18n.md)。
 

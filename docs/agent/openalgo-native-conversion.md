@@ -186,12 +186,14 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 
 ### 4.2 无参自解析契约与原生 MCP 启动链（不写明文 Key 回配置）
 
-- **宿主启动链零私有钩子**：`services-integrations/src/mcp/server/runtime_state.rs` 保持上游原生实现（种子已删除旧的 `quant_eco::prepare_openalgo_mcp` spawn 前钩子及其端口健康门/密钥查询代码）。MCP 子进程直接按 `config/app.json` 的 `command`（`<root>/python/python.exe`）、`args`（仅 `[<root>/app/mcp/mcpserver.py]`）、`workingDirectory`（`<root>/app`）和 `env` 启动，走原生无窗口进程封装与 stderr 排空链，不额外查库、不额外探测 `/health/status`。
+- **宿主启动链零私有钩子**：`services-integrations/src/mcp/server/runtime_state.rs` 保持上游原生实现（无 spawn 前自定义参数注入钩子，无端口健康预检门或宿主侧密钥查询代码）。MCP 子进程直接按 `config/app.json` 的 `command`（`<root>/python/python.exe`）、`args`（仅 `[<root>/app/mcp/mcpserver.py]`）、`workingDirectory`（`<root>/app`）和 `env` 启动，走原生无窗口进程封装与 stderr 排空链，不额外查库、不额外探测 `/health/status`。
 - **Key 与端口由 `mcpserver.py` 补丁本地自解析**：当 `len(sys.argv) < 3` 时，补丁代码：
   1. **释放根**：取 `Path(__file__).resolve().parents[2]`（即 `<MiniApp释放根>`，`app/` 为其下 `app` 目录）。
-  2. **Base URL 端口**：读取 `<root>/openalgo-runtime.json` 的键 **`port`**（`openalgo_start.py` 实际写入的键就是 `port`，不是 `proxy_port`），若是 `1..=65535` 整数则拼 `http://127.0.0.1:<port>`；仅当 `openalgo-runtime.json` 不存在或 `port` 非法时才回退 `http://127.0.0.1:5000`（故正确顺序是先打开 MiniApp 待后端写出 `openalgo-runtime.json` 再连 MCP，避免误连 5000）。
+  2. **Base URL 端口**：读取 `<root>/openalgo-runtime.json` 的键 **`port`**（`openalgo_start.py` 实际写入的键就是 `port`，不是 `proxy_port`），必须是 `1..=65535` 整数才拼 `http://127.0.0.1:<port>`；**读不到合法端口时不回退 `5000`**，而是向 stderr 写出提示（请用户先打开 OpenAlgo MiniApp 启动后端再重连 MCP）并 `sys.exit(1)`。
   3. **API Key**：用 `dotenv_values` 读 `<root>/app/.env` 的 `API_KEY_PEPPER`、`FERNET_SALT`、`DATABASE_URL`（相对路径如 `sqlite:///db/openalgo.db` 相对 `app/` 解析），以只读 URI 方式（`mode=ro`）连接 sqlite 库，用 `Fernet(PBKDF2-HMAC-SHA256(pepper, salt))` 解密 `api_keys` 表中的 `api_key_encrypted`，取第一个能成功解出的非空 Key。
-  4. **缺 Key 如实报错、不伪造可用连接**：若未建号/未生成 Key 导致一个都解不出，脚本向 stderr 输出 `[OpenAlgo MCP] API key not configured: create an account at /setup and generate a key at /apikey in OpenAlgo MiniApp.` 并写入占位字符串 `<not-configured>`，后续 API 调用会如实失败返回鉴权错误，绝不伪造成功。
+  4. **缺 Key 非零退出、不伪造可用连接**：若未建号/未生成 Key 导致一个都解不出，脚本向 stderr 输出提示（请用户到 OpenAlgo MiniApp `/setup` 建号、`/apikey` 取 Key）并 `sys.exit(1)`。**不使用占位字符串冒充 API Key，也不回退 5000 端口**。
+  5. **原生状态与重连行为**：`mcpserver.py` 非零退出使原生 `initialize` 握手失败，原生 `MCPServerStatus` 进入 `Failed`（不伪造 Connected）。原生状态界面/`mcp_status` 路由只显示 `Failed` 状态与通用失败文案（原生 `get_server_status_message` 无调用方），**详细 stderr 提示进宿主 debug 日志，不会在 MCP 状态弹窗里直接展示 stderr 原句**。原生 `Failed` 重连策略默认最多自动重试 8 次；用户完成启动后端、建号与取 Key 后，需在原生 MCP 设置界面点**重连**（`start_server` 会清重连状态）或重启宿主。
+  6. **已连接后的端口顺延自动对齐**：stdio 无参启动模式下，每次 MCP 工具调用前会同步一次 `openalgo-runtime.json` 的最新合法 `port`，并在变化时更新 `host` 与 `client.base_url`（文件瞬间读不到时沿用上次合法 host，绝不回退 5000）。显式传满 `argv`（`len(sys.argv) >= 3`）启动与 HTTP `init_for_http` 路径不受上述同步影响。宿主侧 stderr 为原生 `Stdio::piped()` + `spawn_stderr_drain` 持续排空（字节丢弃，前 32 块写 `debug!` 日志，防管道死锁），进程无窗口由原生 `CREATE_NO_WINDOW` 保证。
   5. **明文 Key 不落 `app.json`、不进对话**：解析过程全部发生在本地 MCP 子进程内部，明文 Key 不写入 `config/app.json`、不写入日志文件，也不要求用户把明文 Key 粘贴到聊天里（`/apikey` 页面仅由用户本人查看保管）。
 
 ### 4.3 环境变量取值格式
@@ -254,7 +256,7 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 ### 5.4 中文新手资料库与「关于」弹窗入口
 
 - **存放位置**：中文新手资料库作为内置技能 `quant-onboarding` 的 `references/` 承载在 OpenBitFun 侧，随原生内置技能释放到 `%APPDATA%\openbitfun\skills\.system\quant-onboarding\references\`。未往 OpenAlgo MiniApp 私有目录重复塞第二份资料，MiniApp 原有文档与免责声明入口保持不变。
-- **许可与来源**：24 篇教程均带来源 URL（或上游路径）、抓取/整理日期 `2026-12-31` 与 `AGPL-3.0-only` 声明，索引文件为同目录 `index.json`。内容来自 OpenAlgo 仓内 `docs/`、`docs/userguide/` 与官方 `https://docs.openalgo.in`、`https://www.openalgo.in/learn` 公开教程的本地中文翻译整理（其中国内数据源一篇为 OpenLVPA 定制说明），属 AGPL-3.0-only 衍生内容。
+- **许可与来源**：24 篇教程均带来源 URL（或上游路径）与整理入库日期 `2026-12-31`（`retrieved_at` 字段）及版权许可说明，索引文件为同目录 `index.json`（保持 24 元素列表）。其中：20 篇衍生自上游仓内文档，属 `AGPL-3.0-only`，`source_url` 固定到上游 commit `59a10bb488eda1c590c1013a6da795e5a1c4a957` 并附该源文件最后提交日期 `upstream_commit_date`；1 篇（`cn-brokers-and-crypto.md`）为 OpenLVPA 自有券商插件整理稿（随插件 `AGPL-3.0-only`）；3 篇网页摘录（`openvarsity-openscript-syllabus.md`、`user-responsibilities.md`、`openvarsity-intro.md`）保留原站作者版权、来源 URL 与原站条款，不主张 OpenAlgo 仓库 AGPL-3.0 授权。
 
 | 序号 | 文件名 | 中文主题 | 主要来源 URL / 路径 |
 |:--:|:--|:--|:--|
@@ -268,7 +270,7 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 | 8 | `symbol-format.md` | 合约代码（Symbol）与交易所（Exchange）格式 | `docs/userguide/symbol-format/README.md` |
 | 9 | `placing-first-order.md` | 下第一笔订单：从安全模拟到接口调用与订单常量 | `docs/userguide/10-placing-first-order/README.md` |
 | 10 | `order-types.md` | 订单类型详解：市价、限价、SL、SL-M、产品与 GTT 触发单 | `docs/userguide/11-order-types/README.md` |
-| 11 | `smart-basket-split-orders.md` | 智能单、篮子单与拆单：批量下单语义与部分失败风控 | `docs/api/order-management/placesmartorder.md`（源路径 `docs/userguide/12-smart-orders/README.md`） |
+| 11 | `smart-basket-split-orders.md` | 智能单、篮子单与拆单：批量下单语义与部分失败风控 | `docs/userguide/12-smart-orders/README.md`（多来源合并整理） |
 | 12 | `positions-and-holdings.md` | 持仓、资金、策略归属标签与平仓安全 | `docs/userguide/14-positions-holdings/README.md` |
 | 13 | `market-data-and-history.md` | 行情与历史数据：history 接口、K 线周期与 OI/delta 口径 | `docs/api/market-data/history.md` |
 | 14 | `option-chain-basics.md` | 期权链基础：optionchain 参数、Greeks 与字段解读 | `docs/api/options-services/optionchain.md` |
@@ -283,7 +285,7 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 | 23 | `user-responsibilities.md` | 使用者责任与平台边界（官方 Responsibilities 导读） | `https://docs.openalgo.in/responsibilities.md` |
 | 24 | `openvarsity-intro.md` | Open Varsity 新手投资与风控入门导读 | `https://www.openalgo.in/learn` |
 
-上表 `docs/...` 源路径前缀均为 `https://github.com/marketcalls/openalgo/blob/main/`；逐篇精确 `source_url`、`source_path` 与 `retrieved_at` 以 `references/index.json` 为唯一数据源。
+上表 `docs/...` 源路径对应链接前缀均为 `https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/`；逐篇精确 `source_url`、`source_path`、`upstream_commit` 与 `retrieved_at` 以 `references/index.json` 为唯一数据源。
 
 - **界面入口**：NSH 原生「关于」弹窗（`src/nsh-ui/src/ui/AboutDialog.tsx`）新增 3 个原生按钮，三语文案走原生 `en-US.ts`/`zh-CN.ts`/`zh-TW.ts`：
   1. **本地量化新手资料（打开目录）**：点击后前端经原生桥调 `get_skill_configs`（传 `{ forceRefresh: true }` 触发原生技能刷新与内置技能懒释放，并返回含真实绝对路径 `path` 的列表），取 `quant-onboarding` 技能目录下 `references` 路径调原生 `reveal_in_explorer` 打开系统资源管理器；找不到技能或调用失败时弹出原生 `shell.about.openFailed` 错误 toast，不写死 `%APPDATA%` 字面量。

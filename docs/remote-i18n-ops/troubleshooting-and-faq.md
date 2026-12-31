@@ -63,13 +63,13 @@
    - 源码 `modes/minimal.rs` 中 `include_dynamic_mcp_tools() -> false`，默认工具只有 `Read, Edit, Write, ExecCommand, WriteStdin, ExecControl`，**极简模式设计上就不挂载动态 MCP 工具，也没有军团派发工具**。
    - **处理**：新建会话时把会话模式切换为 `Standard`（标准）、`Ultimate`（极致）或 `Creative`（创造），再测试 MCP。
 2. **误在 `args` 里手写 Key 或端口（预置配置无需手写）**：
-   - 上游 `mcpserver.py` 源码要求 `len(sys.argv) >= 3`，但最终传给子进程的 `args[1]`（API Key）与 `args[2]`（`http://127.0.0.1:<port>`）由宿主 `prepare_openalgo_mcp` 在每次启动 MCP 前自动解密与解析补齐。
-   - 预置 `args` 只需 **1 个元素**：`<MiniApp根>\app\mcp\mcpserver.py`（完整路径，带 `.py`）。不要把旧文档里的明文 Key 或写死的 `http://127.0.0.1:18741`、`5000` 填进 `args`（`prepare_openalgo_mcp` 会把自己的两个参数插在 `mcpserver.py` 后，多余的手写参数反而会错位到 `sys.argv[3]` 之后或造成混淆）。
+   - 预置配置 `args` 只需 **1 个元素**：`<MiniApp根>\app\mcp\mcpserver.py`（完整路径，带 `.py`）。此时 `len(sys.argv) < 3`，由 `mcpserver.py` 内置补丁在子进程内读取 `openalgo-runtime.json` 的 `port` 并解密本地 sqlite 的真实 API Key。
+   - 不要把旧文档里的明文 Key 或写死的 `http://127.0.0.1:18741`、`5000` 填进 `args`；只填半个位置参数（`len(sys.argv)` 不为 `< 3` 但又不满足原生满参）或传错参数个数，都会触发原生参数校验报错。若你主动写满 Key 和 `http://127.0.0.1:<port>` 两个参数，补丁按显式参数直接使用（同样不做 5000 回退）。
 3. **`command` 路径不对**：`command` 必须指向 MiniApp 自带的托管 Python：`<MiniApp根>\python\python.exe`（即 `python/python.exe`），不要用系统 `python.exe`（系统 Python 没装 `tqsdk`、OpenAlgo SDK 等依赖，会 `ModuleNotFoundError`）。
 4. **配置文件层级嵌套写错**：
    - 若你手改的是文件 `<用户配置根>\config\app.json`，外层键是 `"mcp_servers": { "mcpServers": { "openalgo": { ... } } }`。
    - 若你在 NSH 界面 **设置 → MCP 服务器 → JSON 视图** 里编辑，看到的顶层是 **`{"mcpServers": { ... }}`**（不带外层 `mcp_servers`）。两个地方照抄同一文本会导致嵌套多一层 `mcp_servers` 或缺层，MCP 服务无法识别。
-5. **OpenAlgo 后端没在运行或端口无健康监听**：`prepare_openalgo_mcp` 在拉起 MCP 子进程前会对 `openalgo-runtime.json` 的 `port` 请求 `/health/status` 做健康核验；后端未启动、只有残留端口文件或端口未就绪时会直接报错「OpenAlgo 后端端口未就绪」而不启动 MCP。先在 NSH 打开一次 OpenAlgo MiniApp 让后端自启（启动成功退出后宿主会自动 `restart_server("openalgo")` 重连）；若是在 `/setup` 建号与 `/apikey` 取 Key 之前已触发重连而未连上，再到 NSH **设置 → MCP** 点一次重连。
+5. **MCP 状态显示 `Failed`（后端未启动、端口文件缺失或尚未建号取 Key）**：无参启动时 `mcpserver.py` 若读不到 `1..65535` 的合法 `port`，或无法从 sqlite 解密出真实 API Key，会写 stderr 提示并 `sys.exit(1)`，原生握手失败进入 `MCPServerStatus::Failed`（**不会回退 `5000`，也不会用占位字符串冒充 API Key 伪造 Connected**）。原生状态界面只显示 `Failed` 通用文案，具体 stderr 提示在宿主 debug 日志。处理顺序：先打开 OpenAlgo MiniApp 让后端自启写出 `openalgo-runtime.json` → 在 `/setup` 建号并在 `/apikey` 生成 Key → 到 **设置 → MCP** 对 `openalgo` 手动点**重连**（原生 `Failed` 自动重试最多 8 次后需手动重连或重启宿主清状态）。
 
 **标准 MCP 配置参考模板（预置配置；界面 JSON 视图用，直接手改 `config/app.json` 时外面再包一层 `"mcp_servers": {...}`）**：
 
@@ -273,7 +273,7 @@ Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWrit
 
 **底层原因**：
 
-- **假 `P` 跳变**：把不同交易所或不同合约的 OI 序列拼在一起做差分（例如 A 段用币安 OI、B 段切到 OKX 或本地空档补 0）会算出虚假的巨额增减仓 `P`。OpenLVPA 的 OI 历史与实时快照设计为同源连续序列，本身不跨所差分；如果你自己写外部脚本拼接数据，必须保证 `symbol`、合约月份与交易所来源一致。
+- **假 `P` 跳变**：把不同交易所或不同合约的 OI 序列拼在一起做差分（例如 A 段用币安 OI、B 段切到 OKX 或本地空档补 0）会算出虚假的巨额增减仓 `P`。OpenLVPA 的 OI 历史与实时快照来自同一交易所同一接口体系：三家原生历史 OI 端点最小粒度均为 `5m`（无原生 `1m` OI 端点），查询 `1m` K 线时用**同所 `5m` OI 最近真实观测**在 30 分钟陈旧上界内步进对齐（不插值、不补零、不跨所，超界或早于首个观测处为 `null`），合并后非空 OI 回写本地 `feed_klines`（写库前过磁盘安全闸）。如果你自己写外部脚本拼接数据，必须保证 `symbol`、合约月份与交易所来源一致。
 - **`/api/v1/orderflow` 404**：该私有旁路**已彻底拆除**（OpenAlgo 源码与种子补丁全树 0 命中），旧文档或 `canon-final/策略实现指南.md` 早期行号里提到的 `orderflow` 示例已失效。不要再去请求它，也不要尝试恢复私有旁路路由。
 
 **正确做法**：统一调用原生 **`POST /api/v1/history`**（在 MiniApp 页面内由 `window.app.call('http')` 转发），参数带 `symbol`、`exchange`、`interval`、`start_date`、`end_date`：
@@ -318,7 +318,7 @@ Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWrit
 
 **现行种子已有的防护（源码事实）**：
 
-- **全程无黑窗**：`openalgo_start.py` 定义 `_CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW`，启动后端和 supervisor 子进程均带该标志；宿主 `shell.exec` 的 `create_command` 本身也是原生无窗口创建。MCP stdio 子进程的 stderr 在合成补丁中由 `Stdio::piped()` 改为 `Stdio::null()`，防止 stderr 管道缓冲写满引发断管重连风暴（进程窗口同样由宿主无窗拉起）。
+- **全程无黑窗**：`openalgo_start.py` 定义 `_CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW`，启动后端和 supervisor 子进程均带该标志；宿主 `shell.exec` 的 `create_command` 本身也是原生无窗口创建。MCP stdio 子进程保持原生 `Stdio::piped()`，由原生 `spawn_stderr_drain` 持续排空 stderr（字节丢弃，前 32 块写 `debug!` 日志），防止 stderr 管道缓冲写满造成死锁；子进程窗口由宿主原生 `CREATE_NO_WINDOW` 保证不弹出。
 - **Job Object 进程树绑定**：后端进程放在命名 Job Object（`Local\OpenLVPA.OpenAlgo.<hash>`，设 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）内。supervisor 监听宿主注入的 `OPENLVPA_HOST_PID`（NSH 主进程 PID），宿主进程退出后 Job 内整棵后端进程树随之终止。
 - **停止脚本精准不误杀**：当宿主触发 `miniapp_worker_stop` 停止 MiniApp worker 时，会对 `openalgo` 调 `openalgo_stop.py`：先 `TerminateJobObject` 停本 Job 树，再对 `openalgo-runtime.json` 里的 `supervisor_pid` / `child_pid` 用 `QueryFullProcessImageNameW` 核实可执行文件路径**严格等于 `<MiniApp根>\python\python.exe`** 才结束进程。
 - **MCP 进程独立稳定**：OpenAlgo 启停脚本只处理自己 Job 与上述 PID，**从不无差别强杀 MCP 的 `mcpserver.py` 进程或其它 Python 进程**。MCP 的 stdio 生命周期由 NSH MCP 管理器管理。
@@ -374,12 +374,12 @@ $procs | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine |
 
 ### FAQ-19：升级或重释放后，自写的 Python 策略、OpenScript 或 `strategy_configs.json` 不见了 {#faq-19}
 
-**底层原因（精确规则）**：内置释放函数 `seed_openalgo_runtime` 的同步与清理（`openalgo_sync_tree` / `openalgo_prune_stale`）都会先过 `openalgo_user_path` 守卫，命中守卫的路径**同步与 `prune` 同时跳过**。
+**底层原因（精确规则）**：内置释放函数 `seed_openalgo_runtime` 只调用 `openalgo_sync_tree` 做复制覆盖，同步前检查 `openalgo_user_path` 守卫，命中守卫的路径**跳过同步**；**没有旧版目录清理步骤，同步过程从不删除用户目录里多余的文件**。
 
 所以：
 
-- **会保留、不会被重释放清理**：`app/strategies/scripts/`（自写 Python 脚本）、任意层级 `strategy_configs.json`、`app/strategies/openscript/` 下 `.oscript` 源码及 `strategies/` 下 `openscript_*.json`（含 `openscript_run_configs.json`、`openscript_runner_schedules.json`）、`app/strategies/indicators/` 里的自写 `.js` 指标（但同名 `sixiang.js`、`qiankun.js` 每次重释放强制覆写），以及 `app/data/`、`app/db/`、`app/log/`、`app/logs/`、`app/keys/` 等守卫保护目录。
-- **可能被清理**：未命中 `openalgo_user_path` 守卫、且新版源中没有对应同名文件的 `app/` 下其它自定义文件/目录，或 `python/` 下手工额外安装的内容。
+- **会保留、不会被重释放覆盖**：`app/strategies/` 整个第一层目录子树（含 `scripts/` 自写 Python 脚本、`openscript/` 源码、`openscript_*.json` 调度配置、`indicators/` 里的自写 `.js` 指标——仅同步结束后同名 `sixiang.js`、`qiankun.js` 两个内置指标文件会被显式强制覆写）、任意层级 `strategy_configs.json` 与 `.env`，以及 `app/data/`、`app/db/`、`app/log/`、`app/logs/`、`app/keys/` 等守卫保护目录。
+- **可能被同名文件覆盖（但仍不会被删除）**：未命中 `openalgo_user_path` 守卫且与新版源同名同相对路径的文件。
 
 **处理与长期防护**：
 

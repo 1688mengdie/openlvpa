@@ -25,7 +25,7 @@ OpenLVPA 的券商与行情源统一走 OpenAlgo 原生机制：自建定制插�
 - 交易所代码统一为 `CRYPTO`。三家均为**公共只读行情源**：登录时请求各自公开服务器时间接口（Binance `/fapi/v1/time`、OKX `/api/v5/public/time`、Bybit `/v5/market/time`）确认可达，**不需要交易所 API Key/Secret，也不执行下单**（下单接口返回不支持错误，绝不伪造成功）。
 - 原生数据通路走标准 `/api/v1/history`、`/api/v1/quotes` 等，由当前登录券商直接分发到对应插件 `BrokerData`：
   - **K 线历史与最新报价**：传标准周期（如 `1m`、`5m`、`15m`、`1h`、`4h`、`D`）。Binance 还会经后台 1m 同步把增量 1m 与 OI 持续落入本地 `crypto_1m.db`。
-  - **持仓量 `OI` 历史与实时快照**：历史 OI 按请求 K 线周期请求对应原生 `period`（如 `5m`、`15m`、`1h`），与实时快照来自同一交易所同源官方接口（如 Binance `/futures/data/openInterestHist` 与 `/fapi/v1/openInterest`），**严禁跨所拼接差分**；某根 K 线无对应 OI 桶时返回 `null`，不补 0、不跨周期硬凑。
+  - **持仓量 `OI` 历史与实时快照**：三家原生历史 OI 端点最小粒度均为 `5m`（没有原生 `1m` OI 端点），与实时快照来自同一交易所官方接口体系（如 Binance `/futures/data/openInterestHist` 与 `/fapi/v1/openInterest`），**严禁跨所拼接差分**。查询 `1m` K 线时，插件取**本交易所同源 `5m` OI** 序列，用 `bisect` 取不晚于每根 `1m` K 线时间的最近一条真实 OI 观测做步进对齐，并设 **30 分钟（1800 秒）陈旧上界**：早于首个真实观测或距最近观测超过 30 分钟的 K 线返回 `null`（`None`），**不插值、不补零、不跨周期硬凑**。合并后的真实非空 OI 会回写本地 `feed_klines` 供后续读取（冲突更新不把已有非空 OI 覆盖为 NULL）；写库前检查 `disk_ok` 磁盘安全闸（可用空间低于 `OPENALGO_MIN_FREE_GB`，默认 20 GiB，时跳过落盘但仍返回真实查询结果）。
   - **按需逐笔 `aggTrades` 归档**：以 `cnhistory` 券商会话调用 `POST /api/v1/history`，传 `"exchange": "CRYPTO"`、`"interval": "aggTrades"` 与起止日期，插件归档并查询本地 `agg_trades` 表；非 `CRYPTO` 传此周期会明确报错。归档受 `disk_ok` 磁盘安全闸（默认至少保留 20 GiB，可用 `OPENALGO_MIN_FREE_GB` 调整）保护。
   - **外网可达性**：Binance U 本位 REST 依次尝试 `https://fapi.binance.com` → `https://www.binance.com`；若当前所选加密源域名完全不可达，接口如实返回连接错误，由用户切到可达的加密源重新登录，**不会跨源偷换数据，也不生成假行情、假 OI 或假成交**。
 
@@ -59,7 +59,7 @@ OpenLVPA 的券商与行情源统一走 OpenAlgo 原生机制：自建定制插�
    - **三项都非空**：创建 `TqAccount(broker_id, account_id, account_password)`（**实盘账户**）。
    - **未全部填写（留空）**：创建 `TqKq()`，走**快期模拟账户**。
    - 修改 `app/.env` 后需重启 OpenAlgo MiniApp 后端使会话按新模式重建。新手务必先确认处于 `TqKq simulation` 且开启 Analyzer 再测试下单。
-3. **合约主表与真实历史**：合约表来自官方 `tqsdk` 会话的 `query_quotes` 与 `query_symbol_info`（取真实 `volume_multiple`、`price_tick` 写入乘数与最小价位），不猜候选代码、不写死 `lotsize=1`、不清空全表，仅按 `(symbol, exchange)` upsert。历史 K 线时区按 `+08:00` 对齐 epoch，并向前扩窗回溯覆盖请求 `start_date`（上限 50,000 根以防内存膨胀）。
+3. **合约主表与真实历史**：合约表来自官方 `tqsdk` 会话的 `query_quotes` 与 `query_symbol_info`（取真实 `volume_multiple`、`price_tick` 写入乘数与最小价位），不猜候选代码、不写死 `lotsize=1`、不清空全表，仅按 `(symbol, exchange)` upsert。历史 K 线时区按 `+08:00` 对齐 epoch；取数使用 tqsdk 底层 `set_chart`（单页 `view_width <= 10000`，配合 `focus_datetime`/`focus_position` 时间游标）逐页向更早历史翻页，游标严格递减，遇到空页、游标停滞或超时即停，不依赖专业版 `tq_dl` 的 `DataDownloader`/`get_kline_data_series`；免费版权限或服务端不再提供更早区间时如实返回已有真实区间，不补造数据。
 4. **主动买卖 `delta` 的盘口价差估算**：上游 `tqsdk` 原生不提供全市场逐笔 `delta`/`side`，插件在 `_shared/delta_est.py` 按成交价与买一/卖一价差估算主动买卖方向，写入独立 WAL SQLite 库 `cn_delta_est.db`（默认 `<MiniApp根>\app\db\history_1m\cn_delta_est.db`），满足买卖量与成交量守恒（`delta = buy - sell`），并在结果中标注 `delta_source="quote_rule_estimated"`。**只累积在线会话之后的实时数据**，未在线时段 `delta` 为 `null`，绝不伪造更早历史或补 0。
 
 ### 2.3 `cnhistory` 与 `cnquotes` 的分工

@@ -210,11 +210,11 @@ if __name__ == "__main__":
 
 ## 6. 重释放保留规则与母本备份
 
-内置 MiniApp 重释放（`builtin/mod.rs` 的 `seed_openalgo_runtime`）同步与清理 `app/` 时共用 `openalgo_user_path` 守卫，命中守卫的路径同步与 `prune` 同时跳过：
+内置 MiniApp 重释放（`seed_openalgo_runtime` 调用 `openalgo_sync_tree`）同步 `app/` 前检查 `openalgo_user_path` 守卫，命中守卫的路径跳过复制覆盖（且同步本身只复制覆盖、不删除目标多余文件）：
 
-- **守卫保护目录**：`db`、`data`、`log`、`logs`、`keys`、`strategies/scripts`、`strategies/openscript`、`strategies/indicators`（其中同名 `sixiang.js`、`qiankun.js` 每次强制覆写为新版）。
-- **守卫保护文件**：任意层级的 `strategy_configs.json` 与 `.env`、`saved_keys`、`storage.json`、根级 `.env.*`/`.env-*`、`strategies/` 下 `openscript_*.json` 以及数据/日志后缀文件（如 `.db`/`-wal`/`.log`）。
-- **受保护不自删**：`app/strategies/scripts/` 下自写脚本与 `app/strategies/strategy_configs.json`（以及 OpenScript 目录与运行配置，见 [OpenScript 指南](./openscript.md)）**重释放均不覆盖、不清理**；只有未命中守卫且新版源无同名文件的 `app/` 下条目才会被同步覆盖或清理。
+- **守卫保护目录**：`app/` 下第一层目录 `db`、`data`、`log`、`logs`、`keys`、`strategies` 整个子树跳过（因此 `strategies/scripts/`、`strategies/openscript/`、`strategies/indicators/` 全部跳过；但同步结束后 `sixiang.js`、`qiankun.js` 两个内置文件会被显式强制覆写）。
+- **守卫保护文件**：任意层级文件名为 `.env`、`saved_keys`、`storage.json`、`strategy_configs.json`，`app/` 根级以 `.env` 开头的文件，以及后缀为 `.db`/`.duckdb`/`.sqlite`/`.sqlite3`/`-wal`/`-shm`/`-journal`/`.log` 的文件。
+- **受保护不被覆盖**：`app/strategies/scripts/` 下自写脚本与 `app/strategies/strategy_configs.json`（以及 OpenScript 目录与运行配置，见 [OpenScript 指南](./openscript.md)）**重释放均不覆盖**。
 
 **备份建议（容灾可选）**：自写策略与 `strategy_configs.json` 放在 `app/strategies/` 原运行位即受守卫保护，不必为了防重释放而迁走。外部备份是可选容灾措施——建议定期把重要脚本与配置备份到 MiniApp 目录之外的独立 git 仓库或私有目录（`app/data/` 下也可作长期归档位），仅在误删、手动重置整个 MiniApp 目录或磁盘故障时用于恢复。更完整的目录契约见 [目录与备份](../remote-i18n-ops/directories-and-backup.md)。
 

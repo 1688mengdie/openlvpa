@@ -19,7 +19,7 @@ OpenAlgo 的自定义指标机制允许把 JavaScript ES module 文件放进指�
 
 ### 重释放保留规则
 
-- `app/strategies/indicators/` 整个目录在内置 MiniApp 重释放时**豁免 `prune_stale` 清理**（`builtin/mod.rs` 唯一子目录特判豁免），你自己放的其它 `.js` 指标文件会保留。
+- `app/strategies/` 第一层目录整体在 `openalgo_user_path` 守卫内，`seed_openalgo_runtime` 的 `openalgo_sync_tree` 同步跳过它（且同步本身不删除目标多余文件），你自己放在 `app/strategies/indicators/` 的其它 `.js` 指标文件不会被覆盖。
 - **例外**：内置的 `sixiang.js` 与 `qiankun.js` 在每次重释放时会**强制覆写**为种子内置版本（`builtin/mod.rs:260–263`）。不要手改用户目录里这两个文件来定制公式（属保护面，且会被覆写丢失）。若要改自己的指标副本，请换一个新的文件名和 `id`。
 
 ## 2. 非沙箱权限风险（重要安全提示）
