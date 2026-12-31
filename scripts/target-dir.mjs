@@ -333,7 +333,7 @@ function layMsvc(environment) {
   if (vcvars === null) {
     throw new Error('[target-dir] MSVC C++ build tools not found after install');
   }
-  const shell = spawnSync(environment.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"${vcvars}" >nul && set`], {
+  const shell = spawnSync(environment.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `""${vcvars}" >nul && set"`], {
     env: environment,
     encoding: 'utf8',
     windowsHide: true,
