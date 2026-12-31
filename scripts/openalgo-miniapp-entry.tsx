@@ -1,4 +1,4 @@
-import 'openalgo-t-init';
+import { t } from 'openalgo-t';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './src/index.css';
@@ -453,26 +453,12 @@ document.addEventListener('click', (e) => {
   openExternalUrl(parseUrl(raw).href);
 }, true);
 
-let dictLang = '';
-let dictInflight: { lang: string; promise: Promise<void> } | null = null;
 const normLang = (l: string) => {
   const s = String(l || '');
   if (/^zh[-_](tw|hk|mo|hant)/i.test(s)) return 'zh-TW';
   if (s.toLowerCase().startsWith('zh')) return 'zh-CN';
   return 'en-US';
 };
-const loadLocaleDict = (l: string): Promise<void> => {
-  const lang = normLang(l);
-  if (dictLang === lang) return Promise.resolve();
-  if (dictInflight?.lang === lang) return dictInflight.promise;
-  const promise = call('localeDict', { lang })
-    .then((data: any) => { w.__OPENALGO_DICT = data || {}; dictLang = lang; })
-    .catch(() => {})
-    .finally(() => { if (dictInflight?.promise === promise) dictInflight = null; });
-  dictInflight = { lang, promise };
-  return promise;
-};
-const t = (key: string) => w.__openalgoT(key);
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const DOC_KEYS: string[] = [
   'README.md', 'README.zh-CN.md', 'README.en.md', 'INSTALL.md', 'DISCLAIMER.md', 'CHANGELOG.md',
@@ -690,24 +676,18 @@ const DocsLauncher = ({ locale }: { locale: string }) => {
 installGlobalErrorReporter();
 const root = createRoot(document.getElementById('root')!);
 const Host = () => {
-  const [locale, setLocale] = useState<string | null>(null);
+  const [locale, setLocale] = useState<string>(() => w.app?.locale || 'en-US');
   useEffect(() => {
-    let alive = true;
-    let seq = 0;
-    const apply = (next: string) => {
-      const lang = normLang(next || w.app?.locale || 'en-US');
-      const mySeq = ++seq;
-      void loadLocaleDict(lang).then(() => { if (alive && mySeq === seq) setLocale(lang); });
-    };
-    w.app.onLocaleChange(apply);
-    apply(w.app?.locale || 'en-US');
-    return () => { alive = false; };
+    w.app?.onLocaleChange?.((next: any) => {
+      const s = typeof next === 'string' ? next : next?.locale;
+      setLocale(s || w.app?.locale || 'en-US');
+    });
   }, []);
   return (
     <StrictMode>
       <ErrorBoundary>
-        {locale !== null ? <App /> : null}
-        <DocsLauncher locale={locale || 'en-US'} />
+        <App key={locale} />
+        <DocsLauncher locale={normLang(locale)} />
       </ErrorBoundary>
     </StrictMode>
   );

@@ -110,31 +110,18 @@ export function buildOpenAlgoRuntime(project, environment) {
     rmSync(join(frontend, 'node_modules'), { recursive: true, force: true });
   }
   landMiniAppDocs(app);
-  const localesSrc = JSON.parse(readFileSync(fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/locales.json', import.meta.url)), 'utf8'));
-  const localeDir = join(app, 'locales');
-  mkdirSync(localeDir, { recursive: true });
-  for (const lang of ['en-US', 'zh-CN', 'zh-TW']) {
-    const flat = {};
-    for (const [en, row] of Object.entries(localesSrc)) flat[en] = (row && (row[lang] || row['en-US'])) || en;
-    writeFileSync(join(localeDir, lang + '.json'), JSON.stringify(flat), 'utf8');
-  }
   const distDir = join(frontend, 'miniapp-dist');
   const chunksOut = join(app, 'miniapp-chunks');
-  const copyChunks = (dir, rel) => {
-    if (!existsSync(dir)) return;
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const childRel = rel ? rel + '/' + entry.name : entry.name;
-      if (entry.isDirectory()) {
-        copyChunks(join(dir, entry.name), childRel);
-      } else if (entry.name.endsWith('.js') && childRel !== 'entry.js') {
-        const to = join(chunksOut, childRel);
-        mkdirSync(dirname(to), { recursive: true });
-        cpSync(join(dir, entry.name), to);
-        rmSync(join(dir, entry.name));
-      }
-    }
-  };
-  copyChunks(distDir, '');
+  rmSync(chunksOut, { recursive: true, force: true });
+  mkdirSync(chunksOut, { recursive: true });
+  const entryJs = join(distDir, 'entry.js');
+  if (!existsSync(entryJs)) throw new Error('miniapp-dist entry.js missing');
+  cpSync(entryJs, join(chunksOut, 'entry.js'));
+  rmSync(entryJs, { force: true });
+  if (existsSync(join(distDir, 'chunks'))) {
+    cpSync(join(distDir, 'chunks'), join(chunksOut, 'chunks'), { recursive: true });
+    rmSync(join(distDir, 'chunks'), { recursive: true, force: true });
+  }
 }
 
 function collectMiniAppDocs() {
@@ -415,20 +402,18 @@ export function inlineOpenAlgoMiniAppBundle() {
   const dist = join(payloadRoot, 'app', 'frontend', 'miniapp-dist');
   const assetsDir = join(productRoot(), 'src', 'crates', 'contracts', 'product-domains', 'src', 'miniapp', 'builtin', 'assets', 'openalgo');
   const css = readFileSync(join(dist, 'app.css'), 'utf8');
-  const js = readFileSync(join(dist, 'entry.js'), 'utf8').replace(/<\/script/gi, '<\\/script');
   const stylePath = join(assetsDir, 'style.css');
   writeFileSync(stylePath, readFileSync(stylePath, 'utf8') + '\n' + css + '\n', 'utf8');
   const uiPath = join(assetsDir, 'ui.js');
-  const bundle = readFileSync(uiPath, 'utf8') + '\n;(() => {\n' + js + '\n})();\n';
+  const bundle = readFileSync(uiPath, 'utf8');
   const checkDir = mkdtempSync(join(tmpdir(), 'lvpa-check-'));
   try {
-    const checkFile = join(checkDir, 'bundle.mjs');
+    const checkFile = join(checkDir, 'ui.mjs');
     writeFileSync(checkFile, bundle, 'utf8');
     execFileSync(process.execPath, ['--check', checkFile], { stdio: 'pipe' });
   } finally {
     rmSync(checkDir, { recursive: true, force: true });
   }
-  writeFileSync(uiPath, bundle, 'utf8');
   writeSeedStamp([
     { label: 'bundle-assets', dir: assetsDir },
     { label: 'app', dir: join(payloadRoot, 'app') },

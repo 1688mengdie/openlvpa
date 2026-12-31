@@ -1,8 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import vm from 'node:vm';
 import { run } from './target-dir.mjs';
 
 const norm = (s) => s.replace(/\s+/g, ' ').trim();
@@ -58,8 +57,8 @@ function isDisplayText(raw) {
   return true;
 }
 
-const JSX_KEYS = [...new Set(['placeholder', 'title', 'label', 'aria-label', 'ariaLabel', 'alt', 'meta', 'caption', 'subtitle', 'heading', 'confirmLabel', 'okText', 'cancelText', 'description', 'subtext', 'sub', 'content', 'text', 'hint', 'helpText', 'tooltip', 'tooltipText', 'summary', 'detail', 'details', 'emptyText', 'emptyMessage', 'errorMessage', 'successMessage', 'accessibleLabel', 'action', 'allLabel', 'amountLabel', 'clearLabel', 'data-label', 'empty', 'expired', 'footnote', 'idleText', 'lede', 'message', 'note', 'percentLabel', 'sublabel', 'headerName', 'fullLabel', 'cancelWord', 'okWord', 'noun', 'loadingText', 'emptyLabel'])];
-const OBJ_KEYS = [...new Set(['title', 'label', 'headerName', 'placeholder', 'text', 'description', 'message', 'help', 'subtitle', 'caption', 'question', 'answer', 'category', 'content', 'body', 'detail', 'details', 'summary', 'desc', 'heading', 'hint', 'warning', 'kicker', 'lede', 'platform', 'group', 'sub', 'rating', 'badge', 'says', 'stops', 'action', 'thinking', 'undo', 'trader', 'denied', 'settings', 'instructions', 'tools', 'connectors', 'commands', 'skills', 'history', 'offer', 'fullLabel', 'noun', 'problem'])];
+const JSX_KEYS = ['placeholder', 'title', 'label', 'aria-label', 'alt', 'caption', 'description', 'tooltip', 'headerName', 'emptyText', 'loadingText', 'confirmLabel', 'cancelText'];
+const OBJ_KEYS = ['title', 'label', 'headerName', 'placeholder', 'description', 'subtitle', 'caption', 'heading', 'hint', 'helpText', 'tooltip', 'confirmLabel', 'okText', 'cancelText', 'emptyText', 'loadingText'];
 const TRADE_ENUMS = new Set(['BUY', 'SELL', 'HOLD', 'CALL', 'PUT', 'CE', 'PE']);
 const isPromptGuideFile = (p) => /lib\/agent\/(openuiViews|dashboardViews)\.tsx?$/.test(String(p).replace(/\\/g, '/'));
 const INLINE_TEXT_TAGS = new Set(['span', 'strong', 'em', 'b', 'i', 'code', 'small', 'sub', 'sup', 'kbd', 'samp']);
@@ -81,7 +80,6 @@ const isInlineDisplayText = (raw) => {
 const LABEL_ARG_CALLEES = new Set(['withAccount', 'railRow', 'statusChip', 'modeButton', 'sortableHeader', 'settle', 'line', 'fail', 'refused', 'numberProblem', 'heading']);
 const DEFAULT_LABEL_PARAMS = new Set(['label', 'placeholder', 'title', 'description', 'subtitle', 'caption', 'confirmLabel', 'cancelLabel', 'benchmarkLabel', 'ownerLabel', 'terminalLabel', 'hint', 'helpText']);
 const G4_LABEL_CONST_NAMES = new Set(['CONTEXT_TITLE', 'COMPACTING', 'COMPACT_CONTEXT', 'START_FRESH', 'STARTING_FRESH', 'UNDO_FRESH_START', 'FRESH_START_TITLE', 'COMPACTION_TITLE', 'ENGINE_COMPACTION_TITLE', 'ALL_BOTS', 'UNNAMED_BOT', 'UNLISTED_BOT', 'APPROVED', 'REJECTED', 'EXPIRED', 'SEARCH_LABEL', 'DIRECT_FETCH_LABEL', 'BACKUP_MODEL_TITLE', 'FOLLOW_UP_DEFAULT_TITLE', 'MEMORY_NOTICE_TITLE', 'QUICK_MODEL_TITLE', 'SHOW_TOOL_CALLS_TITLE', 'SHOW_USAGE_TITLE', 'SPEND_LIMIT_TITLE', 'MESSAGE']);
-const JSX_GROUP_BREAK_TAGS = new Set(['pre', 'script', 'style', 'textarea']);
 const STR_ARRAY_KEYS = ['items', 'notes', 'requirements', 'installSteps', 'tags'];
 const NON_DISPLAY_KEYS = new Set(['name', 'value', 'id', 'key', 'type', 'path', 'url', 'href', 'src', 'to', 'pattern', 'step', 'mode', 'variant', 'size', 'status', 'method', 'headers', 'class', 'classes', 'className', 'bodyClassName', 'inputClassName', 'd', 'viewBox', 'fill', 'stroke', 'points', 'role', 'htmlFor', 'target', 'rel', 'accept', 'autoComplete', 'inputMode', 'aria-keyshortcuts', 'width', 'height', 'style', 'color', 'background', 'border', 'margin', 'padding', 'display', 'position', 'top', 'left', 'right', 'bottom', 'transform', 'transition', 'opacity', 'flex', 'gridTemplateColumns', 'gridTemplateRows', 'icon', 'cols', 'columns', 'rows', 'span', 'colSpan', 'rowSpan', 'borderTop', 'borderBottom', 'borderLeft', 'borderRight', 'borderRadius', 'borderColor', 'borderWidth', 'borderStyle', 'outline', 'outlineColor', 'boxShadow', 'fontSize', 'fontWeight', 'fontFamily', 'lineHeight', 'letterSpacing', 'textAlign', 'justifyContent', 'alignItems', 'alignSelf', 'flexDirection', 'flexWrap', 'gap', 'rowGap', 'columnGap', 'zIndex', 'overflow', 'overflowX', 'overflowY', 'visibility', 'cursor', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight', 'backgroundColor', 'backgroundImage', 'objectFit', 'aspectRatio', 'whiteSpace', 'textOverflow', 'pointerEvents', 'userSelect', 'filter', 'backdropFilter', 'gridColumn', 'gridRow', 'gridArea', 'inset', 'command', 'cmd', 'symbol', 'exchange', 'segment', 'broker', 'pricetype']);
 const CONST_MAP_SKIP = NON_DISPLAY_KEYS;
@@ -139,7 +137,6 @@ const isSkeletonDisplay = (key, first) => {
   if (badDynamicSkeleton(key, first) || !isDisplayText(key) || !isSafeSkeleton(key, first)) return false;
   return key.includes(' ') || /\{0\}\s*[A-Za-z]{3,}|[A-Za-z]{3,}\s*\{0\}/.test(key);
 };
-const CALL_ARG_SKIP = /^(?:cn|clsx|twMerge|cva|cx|classNames|Set|Map|fetch|axios|request|url|href|import|require|open|push|t|__openalgoT|json|post|put|patch|delete|get|set|emit|on|off|addEventListener|removeEventListener|log|warn|info|debug|error|write|read|exec|spawn|execFile|parse|stringify|match|matches|closest|test|replace|replaceAll|split|join|includes|startsWith|endsWith|indexOf|querySelector|querySelectorAll|getElementById|setAttribute|add|remove|toggle|contains|navigate|redirect|assign|openWindow|toast|alert|confirm|setError|setMessage|setSuccess|setInfo|Error)$/;
 const TOAST_CALLEES = ['toast', 'message', 'notification', 'showToast'];
 const DIRECT_CALLEES = ['alert', 'confirm'];
 const SKIP_KEYS = new Set(['loc', 'start', 'end', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
@@ -193,9 +190,9 @@ const isReadRef = (node, parent, key) => {
   return true;
 };
 
-function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new Map()) {
+function collectEdits(code, ast, usedKeys) {
   const edits = [];
-  const wrap = (s) => norm(s) ? `globalThis.__openalgoT(${JSON.stringify(norm(s))})` : `""`;
+  const wrap = (s) => { const key = norm(s); if (!key) return '""'; usedKeys.add(key); return '__t(' + JSON.stringify(key) + ')'; };
   const src = (n) => code.slice(n.start, n.end);
   const staticTpl = (n) => n?.type === 'TemplateLiteral' && n.expressions.length === 0 && n.quasis.length === 1
     ? (n.quasis[0].value.cooked ?? n.quasis[0].value.raw)
@@ -221,7 +218,8 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
       const key = norm(skeleton);
       if (!skeletonOk(skeleton, first)) return null;
       const exprs = n.expressions;
-      const text = wrap(skeleton) + exprs.map((e, i) => '.split(' + JSON.stringify('{' + i + '}') + ').join(String((' + argSrc(e) + ')))').join('');
+      usedKeys.add(key);
+      const text = '__t(' + JSON.stringify(key) + ', [' + exprs.map((e) => argSrc(e)).join(', ') + '])';
       return { key, text };
     }
     if (n?.type === 'BinaryExpression' && n.operator === '+') {
@@ -251,9 +249,8 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
       const skeleton = chunks.map((c, i) => i < exprs.length ? c + '{' + i + '}' : c).join('');
       const key = norm(skeleton);
       if (!skeletonOk(skeleton, chunks[0] || skeleton)) return null;
-      const text = exprs.length === 0
-        ? wrap(skeleton)
-        : wrap(skeleton) + exprs.map((e, i) => '.split(' + JSON.stringify('{' + i + '}') + ').join(String((' + argSrc(e) + ')))').join('');
+      usedKeys.add(key);
+      const text = '__t(' + JSON.stringify(key) + ', [' + exprs.map((e) => argSrc(e)).join(', ') + '])';
       return { key, text };
     }
     return null;
@@ -264,7 +261,7 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
     const pn = u.property?.name;
     return BACKEND_DISPLAY_PROPS.has(pn) || pn === 'group' || (pn === 'name' && u.object?.type === 'Identifier' && u.object.name === 'group');
   };
-  const wrapMember = (n) => 'globalThis.__openalgoT(' + src(n) + ')';
+  const wrapMember = (n) => '__t(' + src(n) + ')';
   const hasJsxNode = (n) => {
     const u = unwrapTs(n);
     if (!u || typeof u !== 'object') return false;
@@ -442,9 +439,10 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
               ? withKey(src(el.openingElement)) + code.slice(el.openingElement.end, el.closingElement ? el.closingElement.start : el.end) + src(el.closingElement || el.openingElement)
               : src(el);
           });
+          usedKeys.add(skeletonKey);
           const text = elems.length === 0
             ? `{${wrap(combined)}}`
-            : `{globalThis.__openalgoT(${JSON.stringify(skeletonKey)}).split(/(\\{\\d+\\})/).map((p) => /^\\{\\d+\\}$/.test(p) && Number(p.slice(1, -1)) < ${elems.length} ? [${elemSrc.join(',')}][Number(p.slice(1, -1))] : p)}`;
+            : `{__t(${JSON.stringify(skeletonKey)}).split(/(\\{\\d+\\})/).map((p) => /^\\{\\d+\\}$/.test(p) && Number(p.slice(1, -1)) < ${elems.length} ? [${elemSrc.join(',')}][Number(p.slice(1, -1))] : p)}`;
           edits.push({ start: first.start, end: last.end, text });
           skipJsxRanges.push([first.start, last.end]);
         }
@@ -477,9 +475,6 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
       g4DeclStarts.add(d.start);
     }
   }
-  for (const [local, item] of importedG4) {
-    g4Locals.set(local, { ...item, imported: true });
-  }
   if (g4Locals.size > 0) {
     const scopes = [];
     const visitG4 = (v, inFn, shadowed, parent = null, key = null) => {
@@ -488,7 +483,7 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
       if (typeof v.type !== 'string') return;
       if (v.type === 'Identifier' && g4Locals.has(v.name) && !shadowed.has(v.name) && isReadRef(v, parent, key)) {
         const entry = g4Locals.get(v.name);
-        if (entry.imported || inFn) entry.fnRefs.push([v.start, v.end]);
+        if (inFn) entry.fnRefs.push([v.start, v.end]);
         else entry.topCount++;
       }
       let nextShadow = shadowed;
@@ -574,79 +569,6 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
     for (const [s, e, arrSrc] of lazyRefs) edits.push({ start: s, end: e, text: '[' + arrSrc + ']' });
   }
 
-  const setterKeysBySetter = new Map();
-  const stateKeysByVar = new Map();
-  const objTranslatedKeys = new Set();
-  walk(ast, (node) => {
-    if (node.type === 'CallExpression') {
-      const cn = node.callee?.type === 'MemberExpression' ? node.callee.property?.name : node.callee?.name;
-      const arg = node.arguments?.[0];
-      const lv = literalText(arg);
-      if (cn && /^set[A-Z]/.test(cn || '') && lv !== null && isDisplayText(lv)) {
-        if (!setterKeysBySetter.has(cn)) setterKeysBySetter.set(cn, new Set());
-        setterKeysBySetter.get(cn).add(norm(lv));
-      }
-    }
-    if (node.type === 'ObjectProperty' && !node.computed) {
-      const pk = node.key?.type === 'Identifier' || node.key?.type === 'StringLiteral' ? node.key.name ?? node.key.value : null;
-      const pv = literalText(node.value);
-      if (pk && OBJ_KEYS.includes(pk) && pv !== null && isDisplayText(pv)) objTranslatedKeys.add(norm(pv));
-    }
-  });
-  const fnReturnInfo = (fnNode) => {
-    const keys = new Set();
-    let translated = false;
-    const visitRet = (v, nested) => {
-      if (!v || typeof v !== 'object') return;
-      if (Array.isArray(v)) { for (const x of v) visitRet(x, nested); return; }
-      if (typeof v.type !== 'string') return;
-      if (FN_TYPES.has(v.type) && v !== fnNode) return;
-      if (v.type === 'ReturnStatement' && v.argument) {
-        const collectLit = (x) => {
-          x = unwrapTs(x);
-          const l = literalText(x);
-          if (l !== null && (isProse(l) || shortStatus(l) || labelSingle(l))) { keys.add(norm(l)); translated = true; return; }
-          if (x?.type === 'ConditionalExpression') { collectLit(x.consequent); collectLit(x.alternate); }
-        };
-        collectLit(v.argument);
-        return;
-      }
-      for (const [k, c] of Object.entries(v)) if (!SKIP_WALK.has(k)) visitRet(c, false);
-    };
-    visitRet(fnNode.body, false);
-    return translated ? keys : null;
-  };
-  const allFnsInFile = new Map(importedLabelFns);
-  walk(ast, (n) => {
-    if (!FN_TYPES.has(n.type)) return;
-    const name = n.id?.name;
-    if (name && !allFnsInFile.has(name)) { const r = fnReturnInfo(n); if (r) allFnsInFile.set(name, r); }
-  });
-  walk(ast, (n) => {
-    if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && FN_TYPES.has(unwrapTs(n.init)?.type || '')) {
-      const r = fnReturnInfo(unwrapTs(n.init));
-      if (r && !allFnsInFile.has(n.id.name)) allFnsInFile.set(n.id.name, r);
-    }
-  });
-  walk(ast, (n) => {
-    if (n.type === 'VariableDeclarator' && n.id?.type === 'ArrayPattern' && n.init?.type === 'CallExpression' && n.init.callee?.name === 'useState') {
-      const [valPat, setPat] = n.id.elements;
-      const iv = literalText(n.init.arguments?.[0]);
-      if (valPat?.type === 'Identifier' && setPat?.type === 'Identifier' && iv !== null && labelWord(iv)) {
-        if (!setterKeysBySetter.has(setPat.name)) setterKeysBySetter.set(setPat.name, new Set([norm(iv)]));
-        else setterKeysBySetter.get(setPat.name).add(norm(iv));
-      }
-    }
-  });
-  walk(ast, (v) => {
-    if (v.type === 'VariableDeclarator' && v.id?.type === 'ArrayPattern' && v.init?.type === 'CallExpression' && v.init.callee?.name === 'useState') {
-      const [valPat, setPat] = v.id.elements;
-      if (valPat?.type === 'Identifier' && setPat?.type === 'Identifier' && setterKeysBySetter.has(setPat.name)) {
-        stateKeysByVar.set(valPat.name, setterKeysBySetter.get(setPat.name));
-      }
-    }
-  });
-
   walk(ast, (fn) => {
     const fname = fn.id?.name;
     if (!fname || fname !== 'formatConfigLabel') return;
@@ -655,45 +577,6 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
         edits.push({ start: n.argument.start, end: n.argument.end, text: wrapMember(n.argument) });
       }
     });
-  });
-  walkParent(ast, (node) => {
-    if (node.type === 'BinaryExpression' && ['===', '!==', '==', '!='].includes(node.operator)) {
-      const wrapSide = (translatedNode, litNode) => {
-        if (!litNode || literalText(litNode) === null) return;
-        const key = norm(literalText(litNode));
-        if (!isDisplayText(key) || TRADE_ENUMS.has(key) || key === 'OpenAlgo' || /^[A-Z][A-Z0-9_]*$/.test(key)) return;
-        let keySet = null;
-        const tn = unwrapTs(translatedNode);
-        if (tn?.type === 'Identifier') keySet = stateKeysByVar.get(tn.name) || null;
-        // Scope-aware lookup: search enclosing variable declarators for tn
-        if (!keySet) {
-          let found = null;
-          walk(ast, (vd) => {
-            if (found || vd.type !== 'VariableDeclarator' || vd.id?.type !== 'Identifier' || vd.id.name !== tn?.name) return;
-            const init = unwrapTs(vd.init);
-            if (init?.type === 'CallExpression' && init.callee?.type === 'Identifier' && allFnsInFile.has(init.callee.name)) found = allFnsInFile.get(init.callee.name);
-          });
-          keySet = found;
-        }
-        if (keySet && keySet.has(key)) {
-          edits.push({ start: litNode.start, end: litNode.end, text: wrap(key) });
-        }
-      };
-      wrapSide(node.left, node.right);
-      wrapSide(node.right, node.left);
-    }
-    if (node.type === 'SwitchStatement') {
-      const disc = unwrapTs(node.discriminant);
-      if (disc?.type === 'MemberExpression' && !disc.computed && disc.property?.name && OBJ_KEYS.includes(disc.property.name)) {
-        for (const cs of node.cases || []) {
-          if (!cs.test) continue;
-          const lv = literalText(cs.test);
-          if (lv !== null && objTranslatedKeys.has(norm(lv)) && isDisplayText(lv) && !/^[A-Z][A-Z0-9_]*$/.test(norm(lv))) {
-            edits.push({ start: cs.test.start, end: cs.test.end, text: wrap(lv) });
-          }
-        }
-      }
-    }
   });
 
   const lazyJsxVars = new Set();
@@ -938,98 +821,34 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
         return;
       }
       const keyName = propKey;
-      const nameCopy = keyName === 'name' && literalText(node.value) !== null && (isPropCopy(literalText(node.value)) || labelSingle(literalText(node.value)));
-      if (!keyName || (NON_DISPLAY_KEYS.has(keyName) && !nameCopy)) return;
+      if (!keyName || NON_DISPLAY_KEYS.has(keyName)) return;
       const v = node.value;
-      const pv = literalText(v);
-      if (keyName === 'badge') {
-        if (pv !== null && isBadgeText(pv)) edits.push({ start: v.start, end: v.end, text: wrap(pv) });
-        return;
-      }
       if (keyName === 'rating') {
-        if (pv !== null && isRatingText(pv)) {
-          if (inFn) edits.push({ start: v.start, end: v.end, text: wrap(pv) });
-          else edits.push({ start: node.start, end: node.end, text: `get ${src(node.key)}() { return ${wrap(pv)}; }` });
-        }
+        if (literalText(v) !== null && isRatingText(literalText(v))) edits.push({ start: v.start, end: v.end, text: wrap(literalText(v)) });
         return;
       }
-      const inObjKeys = OBJ_KEYS.includes(keyName) || (nameCopy || /(?:label|title|text|message|description|caption|heading)$/i.test(keyName));
+      if (!OBJ_KEYS.includes(keyName)) return;
       const dyn = dynInfo(v);
-      if (dyn && (inObjKeys || isSkeletonDisplay(dyn.key, '')) && (keyName !== 'stops' || pv !== null)) {
-        if (inFn) edits.push({ start: v.start, end: v.end, text: dyn.text });
-        else edits.push({ start: node.start, end: node.end, text: `get ${src(node.key)}() { return ${dyn.text}; }` });
-        return;
-      }
-      if (!inObjKeys && !(pv !== null && isPropCopy(pv))) return;
-      if (keyName === 'stops' ? (pv !== null && isStopText(pv)) : inObjKeys ? hasDisplay(v) : pv !== null && isDisplayText(pv)) {
-        if (inFn) {
-          edits.push({ start: v.start, end: v.end, text: exprCode(v) });
-        } else {
-          edits.push({ start: node.start, end: node.end, text: `get ${src(node.key)}() { return ${exprCode(v)}; }` });
-        }
-      }
+      if (dyn) edits.push({ start: v.start, end: v.end, text: dyn.text });
+      else if (hasDisplay(v)) edits.push({ start: v.start, end: v.end, text: exprCode(v) });
       return;
     }
     if (node.type === 'CallExpression') {
       const callee = node.callee;
-      const isPushNotes = callee?.type === 'MemberExpression' && !callee.computed && callee.property?.name === 'push'
-        && ((callee.object?.type === 'Identifier' && ['problems', 'notes', 'parts'].includes(callee.object.name))
-          || (callee.object?.type === 'MemberExpression' && !callee.object.computed && ['problems', 'notes', 'parts'].includes(callee.object.property?.name)));
-      const matched = isPushNotes || (callee?.type === 'MemberExpression' && !callee.computed
+      const matched = (callee?.type === 'MemberExpression' && !callee.computed
         && ((callee.object?.type === 'Identifier' && TOAST_CALLEES.includes(callee.object.name))
           || (callee.object?.type === 'ThisExpression' && callee.property?.name === 'toast')
           || (callee.property?.name === 'notify' && (callee.object?.name === 'options' || callee.object?.type === 'Identifier' || callee.object?.type === 'ThisExpression'))))
         || (callee?.type === 'Identifier' && (TOAST_CALLEES.includes(callee.name) || DIRECT_CALLEES.includes(callee.name)
           || ['setError', 'setMessage', 'setSuccess', 'setInfo'].includes(callee.name) || /^set[A-Z]\w*(?:Error|Message|Notice|Toast|Alert)$/.test(callee.name)));
       const arg = node.arguments?.[0];
-      const isError = callee?.type === 'Identifier' && callee.name === 'Error';
       if (matched && hasDisplay(arg)) {
         edits.push({ start: arg.start, end: arg.end, text: exprCode(arg) });
-      } else if (isError && literalText(arg) !== null && isDisplayText(literalText(arg))) {
-        edits.push({ start: arg.start, end: arg.end, text: wrap(literalText(arg)) });
-      } else if (isError && arg && dynInfo(arg)) {
-        edits.push({ start: arg.start, end: arg.end, text: dynInfo(arg).text });
-      } else {
-        const calleeSrc = src(callee || node);
-        const baseName = callee?.type === 'MemberExpression' ? callee.property?.name || '' : callee?.name || '';
-        if (!CALL_ARG_SKIP.test(baseName) && !CALL_ARG_SKIP.test(calleeSrc) && !TRADE_ENUMS.has(calleeSrc)) {
-          for (const a of node.arguments || []) {
-            if (!a || a.type === 'SpreadElement' || a.type === 'JSXNamespacedName') continue;
-            const al = literalText(a);
-            if (al !== null && !isProse(al) && !shortStatus(al)) {
-              if (labelWord(al)) edits.push({ start: a.start, end: a.end, text: wrap(al) });
-              continue;
-            }
-            const t = proseExpr(a);
-            if (t) {
-              const branches = a.type === 'ConditionalExpression' ? [a.consequent, a.alternate] : a.type === 'LogicalExpression' ? [a.right] : [a];
-              if (branches.some((b) => {
-                const lt = literalText(b);
-                if (lt === null) return false;
-                const nk = norm(lt);
-                if (!isProse(lt) && !shortStatus(lt)) return true;
-                if (/^(?:[A-Z]{1,4}|[a-z0-9]+)$/.test(lt)) return true;
-                if (/^[a-z]+(?:-[a-z0-9]+)+$/.test(nk) || /^[a-z0-9]+(?:,[a-z0-9]+)+$/.test(nk) || /\)\s*["']?\s*[,)\]]/.test(nk) || /^\{/.test(nk) || /^\d+(?:rem|px|em)$/.test(nk) || /^[a-z]+\+\s*[A-Z]$/.test(nk) || nk.endsWith(':')) return true;
-                return false;
-              })) continue;
-              edits.push({ start: a.start, end: a.end, text: t });
-            }
-          }
-        }
+      } else if (!matched && callee?.type === 'Identifier' && LABEL_ARG_CALLEES.has(callee.name) && arg && arg.type !== 'SpreadElement' && hasDisplay(arg)) {
+        edits.push({ start: arg.start, end: arg.end, text: exprCode(arg) });
       }
       return;
     }
-    if (node.type === 'NewExpression') {
-      const arg = node.arguments?.[0];
-      if (node.callee?.type === 'Identifier' && /Error$/.test(node.callee.name) && arg) {
-        const text = literalText(arg) !== null
-          ? (isDisplayText(literalText(arg)) ? wrap(literalText(arg)) : null)
-          : dynInfo(arg)?.text || proseExpr(arg) || null;
-        if (text) edits.push({ start: arg.start, end: arg.end, text });
-      }
-      return;
-    }
-
   });
   // Render text of a range using given edits without mutating them
   const renderWith = (list, start, end) => {
@@ -1043,48 +862,6 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
     }
     return out;
   };
-
-  // Promote module-top-level properties whose values were wrapped inline into lazy getters
-  const promoted = [];
-  const covered = (node) => promoted.some((p) => node.start >= p.start && node.end <= p.end);
-  const isTopModuleNode = (node) => {
-    let cur = node;
-    // module top-level means no enclosing function; we tracked via walk below
-    return true;
-  };
-  const topProps = [];
-  walk(ast, (node, inFn) => {
-    if (!inFn && node.type === 'ObjectProperty' && !node.computed && !node.method && node.key) topProps.push(node);
-  });
-  // process inner-most properties first so nested objects get their own getters before outer ones render
-  topProps.sort((a, b) => a.start - b.start || b.end - a.end);
-  for (const p of topProps) {
-    if (covered(p)) continue;
-    const keySrc = src(p.key);
-    const uVal = unwrapTs(p.value);
-    const pv = literalText(p.value);
-    const pk = p.key?.type === 'Identifier' || p.key?.type === 'StringLiteral' ? p.key.name ?? p.key.value : null;
-    const alreadyGetter = edits.some((it) => it.start === p.start && it.end === p.end);
-    if (alreadyGetter) continue;
-    let innerEdits = edits.filter((it) => it.start >= p.value.start && it.end <= p.value.end);
-    // identifier ref to G4 string constant in a display-key property
-    if (innerEdits.length === 0 && uVal?.type === 'Identifier' && g4Locals.has(uVal.name) && pk && OBJ_KEYS.includes(pk) && !NON_DISPLAY_KEYS.has(pk)) {
-      innerEdits = [{ start: uVal.start, end: uVal.end, text: wrap(g4Locals.get(uVal.name).key) }];
-    }
-    if (innerEdits.length === 0 && pk && pk === 'label' && uVal?.type === 'ObjectExpression') {
-      // handled by nested properties
-    }
-    if (innerEdits.length === 0) continue;
-    // only promote properties that have inline translated display strings (or G4 identifier)
-    const bodyText = renderWith(innerEdits, p.value.start, p.value.end);
-    // build getter edit and remove inner edits inside p.value (they are replaced by this edit)
-    promoted.push({ start: p.start, end: p.end, text: 'get ' + keySrc + '() { return ' + bodyText + '; }' });
-    for (let i = edits.length - 1; i >= 0; i--) {
-      const it = edits[i];
-      if (it.start >= p.start && it.end <= p.end && !(it.start === p.start && it.end === p.end)) edits.splice(i, 1);
-    }
-    edits.push(promoted[promoted.length - 1]);
-  }
 
   // Top-level JSX constants -> arrow functions called at JSX sites
   for (const item of lazyJsxInits) {
@@ -1107,163 +884,67 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
   return kept;
 }
 
-const T_INIT_ID = 'openalgo-t-init';
-const T_INIT_RESOLVED = '\0openalgo-t-init';
-const T_INIT_CODE = [
-  'const g = globalThis;',
-  'g.__OPENALGO_DICT = {};',
-  "if (!g.__openalgoT) g.__openalgoT = (en) => (g.__OPENALGO_DICT && g.__OPENALGO_DICT[en]) || en;",
+const T_ID = 'openalgo-t';
+const T_RESOLVED = '\0openalgo-t';
+const T_CODE = [
+  'const ZH_CN = globalThis.__OA_ZH_CN_TABLE__;',
+  'const ZH_TW = globalThis.__OA_ZH_TW_TABLE__;',
+  'export function t(en, params) {',
+  "  const w = typeof window !== 'undefined' ? window : undefined;",
+  "  const docLang = typeof document !== 'undefined' && document.documentElement ? document.documentElement.lang : '';",
+  "  const loc = String((w && w.app && w.app.locale) || docLang || 'en-US').toLowerCase();",
+  "  const dict = /^zh[-_]?(tw|hk|mo|hant)/.test(loc) ? ZH_TW : (loc.startsWith('zh') ? ZH_CN : null);",
+  '  let s = dict && Object.prototype.hasOwnProperty.call(dict, en) ? dict[en] : en;',
+  '  if (Array.isArray(params) && params.length) s = String(s).replace(/\\{(\\d+)\\}/g, (m, i) => params[Number(i)] !== undefined ? String(params[Number(i)]) : m);',
+  '  return s;',
+  '}',
 ].join('\n');
 
-function scanG4Exports(rootDir, parser) {
-  const srcRoot = join(rootDir, 'src');
-  const isSrcDir = existsSync(srcRoot);
-  const baseDir = isSrcDir ? srcRoot : rootDir;
-  if (!existsSync(baseDir)) return new Map();
-  const files = [];
-  const listDir = (dir) => {
-    for (const ent of readdirSync(dir, { withFileTypes: true })) {
-      if (['node_modules', 'test', 'tests', 'evals', '__fixtures__', 'dist', 'build', '.git'].includes(ent.name)) continue;
-      const p = join(dir, ent.name);
-      if (ent.isDirectory()) listDir(p);
-      else if (/\.tsx?$/.test(ent.name) && !/\.(test|spec)\.tsx?$/.test(ent.name) && !/\.d\.ts$/.test(ent.name)) files.push(p);
-    }
-  };
-  try { listDir(baseDir); } catch { return new Map(); }
-  const exportedByFile = new Map();
-  const labelFnsByFile = new Map();
-  const allFilesSet = new Set(files);
-  for (const file of files) {
-    if (isPromptGuideFile(file)) continue;
-    let ast;
-    try {
-      ast = parser.parse(readFileSync(file, 'utf8'), {
-        sourceType: 'module',
-        plugins: [...(/\.tsx$/i.test(file) ? ['jsx'] : []), 'typescript'],
-        errorRecovery: true,
-      });
-    } catch { continue; }
-    const map = new Map();
-    const recordDecl = (decl) => {
-      if (decl?.type !== 'VariableDeclaration') return;
-      for (const d of decl.declarations) {
-        if (d.id?.type !== 'Identifier' || d.init?.type !== 'StringLiteral') continue;
-        const key = norm(d.init.value);
-        if (key.includes(' ') && isDisplayText(key) && !G4_LABEL_CONST_NAMES.has(d.id.name)) map.set(d.id.name, key);
-      }
-    };
-    for (const stmt of ast.program.body) {
-      if (stmt.type === 'VariableDeclaration') recordDecl(stmt);
-      else if (stmt.type === 'ExportNamedDeclaration') {
-        if (stmt.declaration) recordDecl(stmt.declaration);
-        for (const sp of stmt.specifiers || []) {
-          if (sp.type === 'ExportSpecifier') {
-            const localName = sp.local.name || sp.local.value;
-            for (const inner of ast.program.body) {
-              const dn = inner.type === 'VariableDeclaration' ? inner : inner.declaration;
-              if (dn?.type === 'VariableDeclaration') {
-                for (const d of dn.declarations) if (d.id?.name === localName && d.init?.type === 'StringLiteral' && map.has(localName)) map.set(sp.exported.name || sp.exported.value, map.get(localName));
-              }
-            }
-          }
-        }
-      }
-    }
-    if (map.size) exportedByFile.set(file, map);
-
-    // Collect functions returning translated display strings (top-level and exported functions)
-    const localFnRet = new Map();
-    const exportedNames = new Set();
-    for (const st of ast.program.body) {
-      if (st.type === 'FunctionDeclaration' && st.id) {
-        exportedNames.add(st.id.name);
-        const ks = fnLabelKeys(st);
-        if (ks) localFnRet.set(st.id.name, ks);
-      } else if (st.type === 'ExportNamedDeclaration') {
-        if (st.declaration?.type === 'FunctionDeclaration' && st.declaration.id) {
-          const ks = fnLabelKeys(st.declaration);
-          if (ks) localFnRet.set(st.declaration.id.name, ks);
-        } else if (st.declaration?.type === 'VariableDeclaration') {
-          for (const d of st.declaration.declarations) {
-            if (d.id?.type === 'Identifier' && FN_TYPES.has(d.init?.type)) {
-              const ks = fnLabelKeys(d.init);
-              if (ks) localFnRet.set(d.id.name, ks);
-            }
-          }
-        }
-      } else if (st.type === 'VariableDeclaration') {
-        for (const d of st.declarations) {
-          if (d.id?.type === 'Identifier' && FN_TYPES.has(d.init?.type)) {
-            const ks = fnLabelKeys(d.init);
-            if (ks) localFnRet.set(d.id.name, ks);
-          }
-        }
-      }
-    }
-    if (localFnRet.size) labelFnsByFile.set(file, localFnRet);
-  }
-  return { exportedByFile, labelFnsByFile, allFilesSet };
-}
-
-function fnLabelKeys(fnNode) {
-  const keys = new Set();
-  let translated = false;
-  const visitRet = (v) => {
-    if (!v || typeof v !== 'object') return;
-    if (Array.isArray(v)) { for (const x of v) visitRet(x); return; }
-    if (typeof v.type !== 'string') return;
-    if (FN_TYPES.has(v.type) && v !== fnNode) return;
-    if (v.type === 'ReturnStatement' && v.argument) {
-      const collectLit = (x) => {
-        while (x && ['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TypeCastExpression'].includes(x.type)) x = x.expression;
-        const l = x?.type === 'StringLiteral' ? x.value : (x?.type === 'TemplateLiteral' && x.expressions.length === 0 ? x.quasis[0].value.cooked : null);
-        if (l !== null && (isProse(l) || labelWord(l) || (norm(l).includes(' ') && isDisplayText(l) && /^[A-Z][A-Za-z]+(?:[ -][A-Za-z0-9'’]+){1,7}[.!?]?$/.test(norm(l))))) {
-          keys.add(norm(l)); translated = true; return;
-        }
-        if (x?.type === 'ConditionalExpression') { collectLit(x.consequent); collectLit(x.alternate); }
-      };
-      collectLit(v.argument);
-      return;
-    }
-    for (const [k, c] of Object.entries(v)) if (!SKIP_KEYS.has(k)) visitRet(c);
-  };
-  visitRet(fnNode.body);
-  return translated ? keys : null;
-}
+export const openalgoI18nStats = {};
 
 export function miniappI18nPlugin(frontendDir) {
   const rootDir = resolve(frontendDir);
   const parser = createRequire(join(rootDir, 'package.json'))('@babel/parser');
-  const { exportedByFile, labelFnsByFile, allFilesSet } = scanG4Exports(rootDir, parser);
-  const resolveAnyImport = (fromFile, source) => {
-    let base;
-    if (source.startsWith('.')) base = resolve(dirname(fromFile), source);
-    else if (source.startsWith('@/')) base = resolve(rootDir, 'src', source.slice(2));
-    else return null;
-    for (const cand of [base, base + '.ts', base + '.tsx', base + '.js', join(base, 'index.ts'), join(base, 'index.tsx')]) {
-      if (allFilesSet.has(cand)) return cand;
+  const localesPath = fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/locales.json', import.meta.url));
+  const locales = JSON.parse(readFileSync(localesPath, 'utf8'));
+  const entrySource = readFileSync(new URL('./openalgo-miniapp-entry.tsx', import.meta.url), 'utf8');
+  const usedKeys = new Set([
+    'Getting started',
+    'Agent and MCP',
+    'Strategy and indicators',
+    'Disclaimer and licenses',
+    'Remote access and operations',
+  ]);
+  for (const m of entrySource.matchAll(/\bt\(\s*(['"])((?:\\.|(?!\1).)*)\1\s*\)/g)) {
+    usedKeys.add(norm(m[2]));
+  }
+  const buildTables = () => {
+    const zhCN = {};
+    const zhTW = {};
+    for (const key of [...usedKeys].sort()) {
+      const row = locales[key];
+      if (!row || typeof row !== 'object') continue;
+      if (row['zh-CN'] && row['zh-CN'] !== key) zhCN[key] = row['zh-CN'];
+      if (row['zh-TW'] && row['zh-TW'] !== key) zhTW[key] = row['zh-TW'];
     }
-    return null;
-  };
-  const resolveImport = (fromFile, source) => {
-    let base;
-    if (source.startsWith('.')) base = resolve(dirname(fromFile), source);
-    else if (source.startsWith('@/')) base = resolve(rootDir, 'src', source.slice(2));
-    else return null;
-    for (const cand of [base, base + '.ts', base + '.tsx', base + '.js', join(base, 'index.ts'), join(base, 'index.tsx')]) {
-      if (exportedByFile.has(cand)) return cand;
-    }
-    return null;
+    Object.assign(openalgoI18nStats, {
+      literalKeys: usedKeys.size,
+      zhCNKeys: Object.keys(zhCN).length,
+      zhTWKeys: Object.keys(zhTW).length,
+      zhCNBytes: Buffer.byteLength(JSON.stringify(zhCN), 'utf8'),
+      zhTWBytes: Buffer.byteLength(JSON.stringify(zhTW), 'utf8'),
+    });
+    return { zhCN, zhTW };
   };
   return {
     name: 'openalgo-miniapp-i18n',
     enforce: 'pre',
     resolveId(source) {
-      if (source === T_INIT_ID) return T_INIT_RESOLVED;
+      if (source === T_ID) return T_RESOLVED;
       return null;
     },
     load(id) {
-      if (id === T_INIT_RESOLVED) return T_INIT_CODE;
+      if (id === T_RESOLVED) return T_CODE;
       return null;
     },
     transform(code, id) {
@@ -1279,106 +960,24 @@ export function miniappI18nPlugin(frontendDir) {
         plugins: [...(isTsx ? ['jsx'] : []), 'typescript'],
         errorRecovery: true,
       });
-      const importedG4 = new Map();
-      for (const stmt of ast.program.body) {
-        if (stmt.type !== 'ImportDeclaration' || stmt.importKind === 'type') continue;
-        const target = resolveImport(file, stmt.source.value);
-        if (!target) continue;
-        for (const sp of stmt.specifiers) {
-          if (sp.type === 'ImportSpecifier' && sp.importKind !== 'type') {
-            const expName = sp.imported.name || sp.imported.value;
-            if (exportedByFile.get(target).has(expName)) importedG4.set(sp.local.name, { key: exportedByFile.get(target).get(expName), fnRefs: [], topCount: 0 });
-          }
-        }
-      }
-      const importedLabelFns = new Map();
-      for (const stmt of ast.program.body) {
-        if (stmt.type !== 'ImportDeclaration' || stmt.importKind === 'type') continue;
-        const target = resolveAnyImport(file, stmt.source.value);
-        const fmap = target ? labelFnsByFile.get(target) : null;
-        if (!fmap) continue;
-        for (const sp of stmt.specifiers) {
-          if (sp.type === 'ImportSpecifier' && sp.importKind !== 'type') {
-            const expName = sp.imported.name || sp.imported.value;
-            if (fmap.has(expName)) importedLabelFns.set(sp.local.name, fmap.get(expName));
-          }
-        }
-      }
-      const kept = collectEdits(code, ast, importedG4, importedLabelFns);
+      const kept = collectEdits(code, ast, usedKeys);
       let out = code;
       for (const item of kept.sort((a, b) => b.start - a.start)) {
         out = out.slice(0, item.start) + item.text + out.slice(item.end);
       }
-      return kept.length > 0 ? { code: out, map: null } : null;
+      return kept.length > 0 ? { code: "import { t as __t } from 'openalgo-t';\n" + out, map: null } : null;
+    },
+    renderChunk(code) {
+      if (!code.includes('__OA_ZH_CN_TABLE__') && !code.includes('__OA_ZH_TW_TABLE__')) return null;
+      const { zhCN, zhTW } = buildTables();
+      return {
+        code: code
+          .replaceAll('globalThis.__OA_ZH_CN_TABLE__', () => JSON.stringify(zhCN).replace(/</g, '\\u003c'))
+          .replaceAll('globalThis.__OA_ZH_TW_TABLE__', () => JSON.stringify(zhTW).replace(/</g, '\\u003c')),
+        map: null,
+      };
     },
   };
-}
-
-function collectJsFiles(dir, root = dir) {
-  const out = [];
-  for (const name of readdirSync(dir)) {
-    const at = join(dir, name);
-    if (statSync(at).isDirectory()) out.push(...collectJsFiles(at, root));
-    else if (name.endsWith('.js')) out.push(posix.normalize(relative(root, at).split('\\').join('/')));
-  }
-  return out;
-}
-
-function packOpenAlgoChunks(distDir) {
-  const files = new Set(collectJsFiles(distDir));
-  if (!files.has('entry.js')) throw new Error('miniapp-dist entry.js missing');
-  const codes = new Map();
-  const depsMap = new Map();
-  const toImport = /\bimport\(\s*(['"])(\.[^'"]*)\1\s*\)/g;
-  const reqRe = /\brequire\(\s*(['"])(\.[^'"]*)\1\s*\)/g;
-  for (const id of files) {
-    const raw = readFileSync(join(distDir, id), 'utf8');
-    if (/^[ \t]*import[\s{*"']/m.test(raw)) throw new Error(`static ESM import in CJS chunk: ${id}`);
-    const text = raw.replace(toImport, '__import($1$2$1)');
-    if (/\bimport\s*\(/.test(text) || /\bimport\.meta\b/.test(text)) {
-      throw new Error(`unsupported dynamic import or import.meta in CJS chunk: ${id}`);
-    }
-    new vm.Script('(function(module,exports,require,__import){\n' + text + '\n})', { filename: id });
-    codes.set(id, text);
-    const deps = [];
-    for (const m of text.matchAll(reqRe)) {
-      let target = posix.normalize(posix.join(posix.dirname(id), m[2]));
-      if (!files.has(target) && files.has(target + '.js')) target += '.js';
-      if (!files.has(target)) throw new Error(`missing static require target ${m[2]} in ${id}`);
-      if (!deps.includes(target)) deps.push(target);
-    }
-    depsMap.set(id, deps);
-  }
-  const entrySet = { 'entry.js': 1 };
-  const queue = ['entry.js'];
-  for (let qi = 0; qi < queue.length; qi++) {
-    for (const dep of depsMap.get(queue[qi]) || []) {
-      if (!entrySet[dep]) { entrySet[dep] = 1; queue.push(dep); }
-    }
-  }
-  const registry = [];
-  for (const id of queue) registry.push(JSON.stringify(id) + ':function(module,exports,require,__import){\n' + codes.get(id) + '\n}');
-  const depsOut = {};
-  for (const [id, deps] of depsMap) {
-    const rest = deps.filter((d) => !entrySet[d]);
-    if (rest.length) depsOut[id] = rest;
-    if (id !== 'entry.js') writeFileSync(join(distDir, id), codes.get(id), 'utf8');
-  }
-  const runtime = [
-    'var __defs=Object.assign(Object.create(null),{' + registry.join(',\n') + '});',
-    'var __deps=' + JSON.stringify(depsOut) + ',__mods=Object.create(null),__loading=Object.create(null),__entrySet=' + JSON.stringify(entrySet) + ';',
-    'window.__oaDefs=__defs;',
-    'function __resolve(base,spec){var i=base.lastIndexOf("/"),dir=i<0?"":base.slice(0,i),parts=(dir?dir.split("/"):[]).concat(String(spec).split("/")),out=[];for(var k=0;k<parts.length;k++){var p=parts[k];if(!p||p===".")continue;if(p===".."){if(out.length)out.pop();}else out.push(p);}return out.join("/");}',
-    'function __exec(id){if(__mods[id])return __mods[id].exports;if(!__defs[id])throw new Error("chunk factory missing: "+id);var m={exports:{}};__mods[id]=m;try{__defs[id].call(m.exports,m,m.exports,function(s){return __exec(__resolve(id,s));},function(s){return __loadAsync(__resolve(id,s));});}catch(e){delete __mods[id];throw e;}return m.exports;}',
-    'function __inject(id,code){var s=document.createElement("script");try{s.textContent="window.__oaDefs["+JSON.stringify(id)+"] = function(module,exports,require,__import){\\n"+code+"\\n};";document.body.appendChild(s);}finally{s.remove();}if(!__defs[id])throw new Error("chunk register failed: "+id);}',
-    'function __ensure(id){if(__defs[id])return Promise.resolve();return window.app.call("chunkText",{name:id}).then(function(r){var code=r&&typeof r==="object"?r.code:String(r);if(typeof code!=="string"||!code)throw new Error("empty chunk: "+id);__inject(id,code);});}',
-    'function __loadAsync(id){if(__mods[id])return Promise.resolve(__mods[id].exports);if(__loading[id])return __loading[id];var p=__ensure(id).then(function(){return Promise.all((__deps[id]||[]).map(function(d){return __entrySet[d]?Promise.resolve(__exec(d)):__loadAsync(d);}));}).then(function(){var ex=__exec(id);delete __loading[id];return ex;},function(e){delete __loading[id];throw e;});__loading[id]=p;return p;}',
-    'try{__exec("entry.js");}catch(e){console.error("OpenAlgo bundle bootstrap failed",e);throw e;}',
-  ];
-  const bundled = ';(function(){\n' + runtime.join('\n') + '\n})();\n';
-  new vm.Script(bundled, { filename: 'entry.bundle.js' });
-  writeFileSync(join(distDir, 'entry.js'), bundled, 'utf8');
-  return { inlineBytes: Buffer.byteLength(bundled, 'utf8'), closureCount: queue.length, totalJsFiles: files.size };
 }
 
 export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
@@ -1387,8 +986,7 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
   const entryPath = join(frontend, '.miniapp-entry.tsx');
   const cfgPath = join(frontend, '.miniapp.vite.config.mjs');
   const selfPath = fileURLToPath(import.meta.url);
-  const ciExpr = "pending = limited(async () => {const r = await fetch(urlOf(mod), { credentials: \"same-origin\" });if (!r.ok) throw new Error(\"indicator http \" + r.status);let src = await r.text();src = src.replace(/(\\n|^)\\s*export\\s+default\\s+/, \"$1globalThis.__oaCiDefault = \");if (!src.includes(\"globalThis.__oaCiDefault =\")) throw new Error(\"indicator export default missing\");globalThis.__oaCiErr = \"\";globalThis.__oaCiDefault = undefined;const s = document.createElement(\"script\");try {s.textContent = \"(function(){try{\\n\" + src + \"\\n}catch(e){globalThis.__oaCiErr=String(e&&e.stack||e);}}).call(globalThis);\";document.body.appendChild(s);} finally { s.remove(); }if (globalThis.__oaCiErr) { const err = globalThis.__oaCiErr; delete globalThis.__oaCiErr; throw new Error(err); }const fn = globalThis.__oaCiDefault;delete globalThis.__oaCiDefault;if (typeof fn !== \"function\") throw new Error(\"indicator did not export default function\");return { default: fn };})";
-  new vm.Script('async function __t(){ const limited=(x)=>x(); let pending; ' + ciExpr + '; }', { filename: 'ci-check.js' });
+  const ciExpr = "pending = limited(async () => { const r = await fetch(urlOf(mod), { credentials: \"same-origin\" }); if (!r.ok) throw new Error(\"indicator http \" + r.status); const src = await r.text(); const u = URL.createObjectURL(new Blob([src], { type: \"text/javascript\" })); try { return await import(/* @vite-ignore */ u); } finally { URL.revokeObjectURL(u); } })";
   const cfgSource = [
     "import path from 'node:path';",
     "import { loadConfigFromFile, mergeConfig } from 'vite';",
@@ -1419,7 +1017,7 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
   "      const clean = id.split('?')[0].replace(/\\\\/g, '/');",
   "      if (!clean.endsWith('/src/lib/trading/customIndicators.ts')) return null;",
   "      const from = \"pending = limited(() => import(/* @vite-ignore */ urlOf(mod)))\";",
-  "      const to = \"pending = limited(async () => {const r = await fetch(urlOf(mod), { credentials: \\\"same-origin\\\" });if (!r.ok) throw new Error(\\\"indicator http \\\" + r.status);let src = await r.text();src = src.replace(/(\\\\n|^)\\\\s*export\\\\s+default\\\\s+/, \\\"$1globalThis.__oaCiDefault = \\\");if (!src.includes(\\\"globalThis.__oaCiDefault =\\\")) throw new Error(\\\"indicator export default missing\\\");globalThis.__oaCiErr = \\\"\\\";globalThis.__oaCiDefault = undefined;const s = document.createElement(\\\"script\\\");try {s.textContent = \\\"(function(){try{\\\\n\\\" + src + \\\"\\\\n}catch(e){globalThis.__oaCiErr=String(e&&e.stack||e);}}).call(globalThis);\\\";document.body.appendChild(s);} finally { s.remove(); }if (globalThis.__oaCiErr) { const err = globalThis.__oaCiErr; delete globalThis.__oaCiErr; throw new Error(err); }const fn = globalThis.__oaCiDefault;delete globalThis.__oaCiDefault;if (typeof fn !== \\\"function\\\") throw new Error(\\\"indicator did not export default function\\\");return { default: fn };})\";",
+  `      const to = ${JSON.stringify(ciExpr)};`,
   "      if (!code.includes(from)) throw new Error('customIndicators import anchor missing');",
   "      return code.replace(from, () => to);",
   "    },",
@@ -1436,17 +1034,17 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
   "      assetsInlineLimit: 4096,",
   "      chunkSizeWarningLimit: 20000,",
   "      modulePreload: false,",
-  "      lib: { entry: path.resolve('.miniapp-entry.tsx'), formats: ['cjs'], fileName: () => 'entry.js', cssFileName: 'app' },",
-  "      rolldownOptions: { output: { format: 'cjs', entryFileNames: 'entry.js', chunkFileNames: 'chunks/[name]-[hash].js', exports: 'named', dynamicImportInCjs: true } },",
+  "      lib: { entry: path.resolve('.miniapp-entry.tsx'), formats: ['es'], fileName: () => 'entry.js', cssFileName: 'app' },",
+  "      rolldownOptions: { output: { format: 'es', entryFileNames: 'entry.js', chunkFileNames: 'chunks/[name]-[hash].js' } },",
   "    },",
   "  });",
-  "  const baseOut = (base.build && base.build.rollupOptions && base.build.rollupOptions.output) || (base.build && base.build.rolldownOptions && base.build.rolldownOptions.output) || {};",
-  "  const groups = baseOut.codeSplitting && typeof baseOut.codeSplitting === 'object' ? baseOut.codeSplitting : null;",
   "  delete cfg.build.rollupOptions;",
   "  delete cfg.build.rolldownOptions.output.inlineDynamicImports;",
   "  delete cfg.build.rolldownOptions.output.manualChunks;",
-  "  Object.assign(cfg.build.rolldownOptions.output, { format: \"cjs\", entryFileNames: \"entry.js\", chunkFileNames: \"chunks/[name]-[hash].js\", exports: \"named\", dynamicImportInCjs: true });",
-  "  if (groups && typeof groups === \"object\") cfg.build.rolldownOptions.output.codeSplitting = groups;",
+  "  delete cfg.build.rolldownOptions.output.exports;",
+  "  delete cfg.build.rolldownOptions.output.dynamicImportInCjs;",
+  "  delete cfg.build.rolldownOptions.output.codeSplitting;",
+  "  Object.assign(cfg.build.rolldownOptions.output, { format: 'es', codeSplitting: true, entryFileNames: 'entry.js', chunkFileNames: 'chunks/[name]-[hash].js' });",
   "  cfg.root = path.resolve('.');",
     '  const stripFontAssetsPlugin = {',
   '    name: "openalgo-strip-font-assets",',
@@ -1465,7 +1063,6 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
   ].join('\n');
   writeFileSync(entryPath, readFileSync(new URL('./openalgo-miniapp-entry.tsx', import.meta.url), 'utf8'), 'utf8');
   writeFileSync(cfgPath, cfgSource, 'utf8');
-  const distDir = join(frontend, 'miniapp-dist');
   try {
     const viteBin = join(dirname(req.resolve('vite/package.json')), 'bin', 'vite.js');
     run(process.execPath, [viteBin, 'build', '--config', cfgPath], frontend, environment);
@@ -1473,5 +1070,5 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
     rmSync(entryPath, { force: true });
     rmSync(cfgPath, { force: true });
   }
-  packOpenAlgoChunks(distDir);
 }
+

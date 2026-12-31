@@ -366,43 +366,9 @@ function wsClose(params) {
   return { closed: true };
 }
 
-let localeCache = { lang: '', data: null };
-
-function localeDict(params) {
-  const lang = String((params && params.lang) || '');
-  if (!['en-US', 'zh-CN', 'zh-TW'].includes(lang)) throw new Error('Invalid locale');
-  if (localeCache.lang === lang && localeCache.data) return localeCache.data;
-  const perLangFile = path.join(ROOT_DIR, 'app', 'locales', lang + '.json');
-  let data;
-  if (fs.existsSync(perLangFile)) {
-    data = JSON.parse(fs.readFileSync(perLangFile, 'utf8'));
-  } else {
-    const all = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'locales.json'), 'utf8'));
-    data = {};
-    for (const [en, row] of Object.entries(all)) {
-      if (row && typeof row === 'object') data[en] = row[lang] || row['en-US'] || en;
-    }
-  }
-  localeCache = { lang, data };
-  return data;
-}
-
-function chunkText(params) {
-  const name = String((params && params.name) || '');
-  if (!name || name.includes('..') || name.includes('\\') || name.startsWith('/') || name.includes('\0') || !name.endsWith('.js')) {
-    throw new Error('Invalid chunk name');
-  }
-  const base = path.resolve(ROOT_DIR, 'app', 'miniapp-chunks');
-  const full = path.resolve(base, name);
-  if (!full.startsWith(base + path.sep)) throw new Error('Invalid chunk path');
-  return { code: fs.readFileSync(full, 'utf8') };
-}
-
 module.exports = {
   http,
   doc,
-  localeDict,
-  chunkText,
   wsOpen,
   wsSend,
   wsClose,
