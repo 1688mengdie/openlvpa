@@ -99,7 +99,7 @@ MCP 工具全名规则（`third_party/agent-sdk/src/crates/runtime/src/tool_cont
 
 ### 用 `AgentSpawn` 派生子席（同一会话军团内推荐）
 
-`agent_type` 填角色的 `id`（本批模板与 `name` 一致），`agent_id` 用短的小写实例名：
+`agent_type` 填角色的 `id`（本批模板为 `openlvpa-quant-*` 小写英文 id，非中文显示名 `name`），`agent_id` 用短的小写实例名：
 
 ```json
 {
