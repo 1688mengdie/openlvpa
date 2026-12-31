@@ -15,7 +15,7 @@
 ├───────────────────────────────────────────────────────────────────────────┤
 │  [ ] 1. 宿主桌面端是否在运行？OpenAlgo MiniApp 是从「空间」卡片打开的吗？     │
 │  [ ] 2. <MiniApp根>\openalgo-runtime.json 存在吗？里面 port 是多少？         │
-│  [ ] 3. MCP 配置 args[2] 写的 host:port 与上面 port 一致吗（不是 18741）？   │
+│  [ ] 3. MiniApp 后端在运行且 /health/status 通过吗（args 无需手写端口）？   │
 │  [ ] 4. 会话模式是 Standard/Ultimate/Creative 还是 Minimal（极简不挂 MCP）？│
 │  [ ] 5. 改完 MCP 配置后，在「设置 → MCP 服务器」点过启动/重连了吗？           │
 │  [ ] 6. 券商会话是否过期/日切？日志 <MiniApp根>\logs\server.log 报了什么？   │
@@ -26,7 +26,7 @@
 
 | # | 症状 | 首要根因方向 | 跳转 |
 |:--|:--|:--|:--|
-| 1 | Agent 会话里找不到 `openalgo` MCP 工具 / 工具数为 0 | 极简模式不挂 MCP，或 `args` 第 3 项端口写错、未点界面重连 | [FAQ-1](#faq-1) |
+| 1 | Agent 会话里找不到 `openalgo` MCP 工具 / 工具数为 0 | 极简模式不挂 MCP，或后端未启动/端口未就绪/缺 Key、未点界面重连 | [FAQ-1](#faq-1) |
 | 2 | MCP 只有 37 个工具，看不到 `place_order` 等 14 个工具 | 开了 `OPENALGO_MCP_READ_ONLY=1`，属正常保护 | [FAQ-2](#faq-2) |
 | 3 | MCP 连上但某个工具集（如 `research`）缺失 | `OPENALGO_MCP_TOOLSETS` 裁剪或设错导致回退/空集 | [FAQ-3](#faq-3) |
 | 4 | 直接改 `app.json` 后 MCP 仍连旧配置或进程没拉起 | 文件监听只重载配置不自动拉起新子进程，需界面重连 | [FAQ-4](#faq-4) |
@@ -62,24 +62,16 @@
 1. **当前会话处于极简模式（Minimal）**：
    - 源码 `modes/minimal.rs` 中 `include_dynamic_mcp_tools() -> false`，默认工具只有 `Read, Edit, Write, ExecCommand, WriteStdin, ExecControl`，**极简模式设计上就不挂载动态 MCP 工具，也没有军团派发工具**。
    - **处理**：新建会话时把会话模式切换为 `Standard`（标准）、`Ultimate`（极致）或 `Creative`（创造），再测试 MCP。
-2. **`args` 参数个数或第 3 项格式写错**：
-   - `mcpserver.py` 源码开头硬性要求 `len(sys.argv) >= 3`（不足直接抛 `ValueError("API key and host must be provided as command line arguments")`）。
-   - 正确 `args` 必须是 **3 个元素**：
-     - `args[0]`：`<MiniApp根>\app\mcp\mcpserver.py`（完整路径，带 `.py`）
-     - `args[1]`：64 位 OpenAlgo API Key（对应 Python `sys.argv[1]`）
-     - `args[2]`：**完整 `http://127.0.0.1:<实际port>`**（对应 Python `sys.argv[2]`）
-   - 常见错法：
-     - `args[2]` 只写了裸端口号 `"54321"` 或只写了 `"127.0.0.1"`（SDK `api(host=...)` 需要完整 URL）；
-     - 照抄旧文档写成 `http://127.0.0.1:18741` 或 `http://127.0.0.1:5000`——本发行后端每次启动用 `free_port()` 动态分配端口，没有 `18741` 也没有 `proxy_port`；
-     - 以为 stdio 模式会从环境变量 `OPENALGO_PORT` / `HOST_SERVER` 读端口——`mcpserver.py` stdio 分支**只读 `sys.argv[1]` 和 `sys.argv[2]`**。
-   - **处理**：用记事本/Node 读取 `<MiniApp根>\openalgo-runtime.json` 的 `port` 字段，拼成 `http://127.0.0.1:<port>` 填入 `args` 最后一项。
+2. **误在 `args` 里手写 Key 或端口（预置配置无需手写）**：
+   - 上游 `mcpserver.py` 源码要求 `len(sys.argv) >= 3`，但最终传给子进程的 `args[1]`（API Key）与 `args[2]`（`http://127.0.0.1:<port>`）由宿主 `prepare_openalgo_mcp` 在每次启动 MCP 前自动解密与解析补齐。
+   - 预置 `args` 只需 **1 个元素**：`<MiniApp根>\app\mcp\mcpserver.py`（完整路径，带 `.py`）。不要把旧文档里的明文 Key 或写死的 `http://127.0.0.1:18741`、`5000` 填进 `args`（`prepare_openalgo_mcp` 会把自己的两个参数插在 `mcpserver.py` 后，多余的手写参数反而会错位到 `sys.argv[3]` 之后或造成混淆）。
 3. **`command` 路径不对**：`command` 必须指向 MiniApp 自带的托管 Python：`<MiniApp根>\python\python.exe`（即 `python/python.exe`），不要用系统 `python.exe`（系统 Python 没装 `tqsdk`、OpenAlgo SDK 等依赖，会 `ModuleNotFoundError`）。
 4. **配置文件层级嵌套写错**：
    - 若你手改的是文件 `<用户配置根>\config\app.json`，外层键是 `"mcp_servers": { "mcpServers": { "openalgo": { ... } } }`。
    - 若你在 NSH 界面 **设置 → MCP 服务器 → JSON 视图** 里编辑，看到的顶层是 **`{"mcpServers": { ... }}`**（不带外层 `mcp_servers`）。两个地方照抄同一文本会导致嵌套多一层 `mcp_servers` 或缺层，MCP 服务无法识别。
-5. **OpenAlgo 后端本身没在运行**：MCP stdio 进程起来后只是通过 HTTP 调 OpenAlgo Flask 接口；后端没启动时 `tools/list` 虽可能注册工具但调用 `get_quote` 会连接失败。先在 NSH 打开一次 OpenAlgo MiniApp 卡片让后端启动并确认 `<MiniApp根>\openalgo-runtime.json` 已更新。
+5. **OpenAlgo 后端没在运行或端口无健康监听**：`prepare_openalgo_mcp` 在拉起 MCP 子进程前会对 `openalgo-runtime.json` 的 `port` 请求 `/health/status` 做健康核验；后端未启动、只有残留端口文件或端口未就绪时会直接报错「OpenAlgo 后端端口未就绪」而不启动 MCP。先在 NSH 打开一次 OpenAlgo MiniApp 让后端自启（启动成功退出后宿主会自动 `restart_server("openalgo")` 重连）；若是在 `/setup` 建号与 `/apikey` 取 Key 之前已触发重连而未连上，再到 NSH **设置 → MCP** 点一次重连。
 
-**标准 MCP 配置参考模板（界面 JSON 视图用，直接手改 `config/app.json` 时外面再包一层 `"mcp_servers": {...}`）**：
+**标准 MCP 配置参考模板（预置配置；界面 JSON 视图用，直接手改 `config/app.json` 时外面再包一层 `"mcp_servers": {...}`）**：
 
 ```json
 {
@@ -87,12 +79,12 @@
     "openalgo": {
       "command": "<MiniApp根绝对路径>\\python\\python.exe",
       "args": [
-        "<MiniApp根绝对路径>\\app\\mcp\\mcpserver.py",
-        "<64位API_KEY>",
-        "http://127.0.0.1:<从openalgo-runtime.json读取的port>"
+        "<MiniApp根绝对路径>\\app\\mcp\\mcpserver.py"
       ],
+      "workingDirectory": "<MiniApp根绝对路径>\\app",
       "env": {
-        "OPENALGO_MCP_READ_ONLY": "1"
+        "OPENALGO_MCP_READ_ONLY": "1",
+        "OPENALGO_MCP_TOOLSETS": "orders,account,marketdata,research,utility"
       },
       "enabled": true,
       "autoStart": true

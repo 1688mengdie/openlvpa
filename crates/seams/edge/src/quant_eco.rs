@@ -117,6 +117,9 @@ pub fn prepare_openalgo_mcp(
         .and_then(|value| value.get("port").and_then(|port| port.as_u64()))
         .filter(|port| (1..=65535).contains(port))
         .ok_or("OpenAlgo 后端端口未就绪：请先在 NSH 启动 OpenAlgo MiniApp 后端，再到 MCP 设置重连 openalgo")?;
+    if !openalgo_port_healthy(port) {
+        return Err("OpenAlgo 后端端口未就绪：请先在 NSH 启动 OpenAlgo MiniApp 后端，再到 MCP 设置重连 openalgo");
+    }
     let host = format!("http://127.0.0.1:{port}");
 
     let mut cmd = Command::new(&python);
@@ -148,4 +151,38 @@ pub fn prepare_openalgo_mcp(
         .entry("OPENALGO_MCP_READ_ONLY".to_string())
         .or_insert_with(|| "1".to_string());
     Ok((next_args, next_env))
+}
+
+fn openalgo_port_healthy(port: u64) -> bool {
+    use std::io::{Read, Write};
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port as u16));
+    let timeout = std::time::Duration::from_millis(400);
+    let Ok(mut stream) = std::net::TcpStream::connect_timeout(&addr, timeout) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    if stream
+        .write_all(b"GET /health/status HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 4096];
+    for _ in 0..4 {
+        match stream.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => raw.extend_from_slice(&buf[..n]),
+        }
+    }
+    let text = String::from_utf8_lossy(&raw);
+    let status_ok = text
+        .lines()
+        .next()
+        .is_some_and(|line| line.starts_with("HTTP/") && line.contains(" 200 "));
+    let body_ok = text
+        .split_once("\r\n\r\n")
+        .is_some_and(|(_, body)| body.contains("\"serviceId\"") && body.contains("\"openalgo\""));
+    status_ok && body_ok
 }
