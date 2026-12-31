@@ -47,6 +47,7 @@
 | 19 | 升级重释放后自写策略脚本/OpenScript 不见了 | 不在 `KEEP` 与 `indicators` 豁免名单内，被 `prune_stale` 清理 | [FAQ-19](#faq-19) |
 | 20 | 远控手机/浏览器打开报网络连接失败 | 误用旧 `127.0.0.1` 直连链接，未走 NSH 原生 `window.app` 桥 | [FAQ-20](#faq-20) |
 | 21 | 文档/免责声明/AGPL 完整源码入口在哪 | 右下角常驻链接、仓库文档与 `DISCLAIMER.md` | [FAQ-21](#faq-21) |
+| 22 | `desktop:dev` 关窗不退出或 Ctrl+C 退出码为 1 | 默认最小化到托盘，或强制中断 runner 的既定退出码 | [FAQ-22](#faq-22) |
 
 ---
 
@@ -416,6 +417,12 @@ $procs | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine |
   - 免责声明专篇：仓库根 [DISCLAIMER.md](../../DISCLAIMER.md)（中文正文附英文要点，说明不构成投资建议、期货/期权/加密衍生品杠杆可能损失全部本金、MCP 建议开只读、第三方接口风险与 AS IS 担保免责）。
   - 文档导航总入口：[docs/INDEX.md](../INDEX.md)；新手入门、AGENT 配置与策略指南、README 中均提供指向免责声明的入口。
   - 在仓库源码或 `.lvpa` 成品中查看文档时直接打开这些 `.md` 文件即可；MiniApp 界面内的「完整源码 (AGPL-3.0)」链接在桌面与远控中均可经原生桥打开仓库主页进而浏览文档。
+
+### FAQ-22：`desktop:dev` 开发模式点关闭按钮不退出，或 Ctrl+C 退出码为 1 {#faq-22}
+
+**底层原因（上游原生继承行为）**：Windows/Linux 主窗口点关闭按钮默认按 `app.close_button_behavior`（默认 `minimize_to_tray`，见 `config-contracts/src/types.rs:219-221,271-274`）最小化到系统托盘，并不退出宿主进程。而直接向 `desktop:dev` 终端按 Ctrl+C 属于强制中断 runner，上游 `scripts/desktop-nsh-dev.mjs` 中断分支按 `status ?? (signal ? 1 : 0)` 以退出码 `1` 结束——这是中断退出码而非构建失败（实测 0 孤儿进程、无黑窗残留）。
+
+**正常退出方式**：走系统托盘图标右键退出或应用菜单退出（也可把 `app.close_button_behavior` 设为 `quit` 再关窗）；退出后子进程树由原生清理链回收。
 
 ## 常见卡点与下一步
 

@@ -89,6 +89,7 @@ pnpm run desktop:dev
 
 - **冷启动六步时序**：① 种子展开（克隆声明分支到 `.work/`、重建 `.lvpa/` 并铺入骨架与接缝资产）→ ② `openalgo` 依赖安装 → ③ 构建 `openalgo` 原生运行时成品（含前端产物、托管 Python 与 OpenAlgo payload）→ ④ 合成 `openbitfun`（适配器 wrapper、路径/数据/派发等 `seams.json` 补丁与 MiniApp 内联 bundle）→ ⑤ `openbitfun` 依赖安装与前端构建（`.lvpa` 内 `pnpm install --frozen-lockfile` 与 `pnpm run desktop-nsh:web`）→ ⑥ 构建 `openbitfun`。
 - **分叉归属**：第 ①～⑤ 步归前置展开命令 `pnpm run expand`（内部经 `node scripts/run-chain.mjs expand` 调 `compose()`）；第 ⑥ 步归构建/开发模式命令 `pnpm run desktop:build` 与 `pnpm run desktop:dev`。构建/开发分叉要求先跑过 `pnpm run expand`（脚本本身在 `.lvpa` 目录内执行上游 `pnpm run desktop:build` / `desktop:dev`，不自动重做前五步）。
+- **开发模式退出**：Windows/Linux 关窗默认按 `app.close_button_behavior`（默认 `minimize_to_tray`）最小化到托盘；正常退出走系统托盘右键退出或应用菜单退出（或设 `app.close_button_behavior` 为 `quit`），子进程树由原生链回收。在 `desktop:dev` 终端按 Ctrl+C 属强制中断，runner 以退出码 `1`（`status ?? (signal ? 1 : 0)`）结束，非构建失败且无孤儿进程/黑窗残留。
 - **工具链自举**：`scripts/run-chain.mjs` 与 `target-dir.mjs` 自动准备 Rust stable/rustup、cargo、`uv`、Node `22.24.0`（落 `~/.openlvpa/node`）及 `.lvpa/package.json` 声明版本的 `pnpm`；`desktop:build` 缺 Inno Setup 6 时自动通过 `winget` 静默安装。构建与运行全程隐藏子进程窗口。
 - **产物位置**：Windows 安装包输出在 `.lvpa/target/desktop-nsh/` 下（文件名 `OpenLVPA-Desktop-1.0.0-windows-x64.exe`，具体子目录以 `.lvpa/scripts/package-desktop-nsh-windows.mjs` 的 `outDir` 为准）。不要把 `.lvpa/` 当作修改源头——任何持久改动必须改种子并重新展开合成。
 

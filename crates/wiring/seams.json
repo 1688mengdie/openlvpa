@@ -446,8 +446,8 @@
         },
         {
           "file": "src/ui/AboutDialog.tsx",
-          "head": "import { openUrl, signal, Text, View } from \"nsh\";",
-          "replacement": "import { Clipboard, openUrl, signal, Text, View } from \"nsh\";"
+          "head": "import { controllerAppVersion, invokeCommand } from \"../bridge\";",
+          "replacement": "import { controllerAppVersion, invokeCommand, invokeRawCommand } from \"../bridge\";"
         },
         {
           "file": "src/ui/AboutDialog.tsx",
@@ -455,7 +455,18 @@
           "insert": [
             "const OPENALGO_DOCS_URL = \"https://docs.openalgo.in\";",
             "const OPENALGO_LEARN_URL = \"https://www.openalgo.in/learn\";",
-            "const OPENALGO_LOCAL_GUIDE_DIR = \"%APPDATA%/openbitfun/skills/.system/quant-onboarding/references\";"
+            "",
+            "async function openLocalGuideFolder(): Promise<void> {",
+            "  try {",
+            "    const result = await invokeRawCommand<Array<{ name?: string; path?: string }> | { skills?: Array<{ name?: string; path?: string }> }>(\"get_skill_configs\", { forceRefresh: true });",
+            "    const skills = Array.isArray(result) ? result : (result?.skills ?? []);",
+            "    const dir = skills.find((item) => item?.name === \"quant-onboarding\")?.path?.trim();",
+            "    if (!dir) throw new Error(\"quant-onboarding skill path not found\");",
+            "    await invokeCommand(\"reveal_in_explorer\", { path: `${dir}/references` });",
+            "  } catch {",
+            "    pushToast(tr(\"shell.about.openFailed\"), \"error\");",
+            "  }",
+            "}"
           ]
         },
         {
@@ -469,7 +480,7 @@
             "              style={{ paddingHorizontal: space.xs }}",
             "              testID=\"about-quant-guide-local\"",
             "              accessibilityLabel={tr(\"about.quantGuideLocal\")}",
-            "              onPress={() => { void Clipboard.writeText(OPENALGO_LOCAL_GUIDE_DIR).then(() => pushToast(tr(\"about.quantGuideCopied\"), \"success\")).catch(() => pushToast(tr(\"shell.about.openFailed\"), \"error\")); }}",
+            "              onPress={() => { void openLocalGuideFolder(); }}",
             "            />",
             "            <Button",
             "              label={tr(\"about.openalgoDocs\")}",
@@ -497,8 +508,7 @@
           "file": "src/locales/en-US.ts",
           "after": "  \"about.licenses\": \"Licenses\",",
           "insert": [
-            "  \"about.quantGuideLocal\": \"OpenAlgo local Chinese guide (copy folder path)\",",
-            "  \"about.quantGuideCopied\": \"Local guide folder path copied to clipboard\",",
+            "  \"about.quantGuideLocal\": \"Open local Chinese guide folder\",",
             "  \"about.openalgoDocs\": \"OpenAlgo Docs\",",
             "  \"about.openalgoLearn\": \"OpenVarsity Learn\","
           ]
@@ -507,8 +517,7 @@
           "file": "src/locales/zh-CN.ts",
           "after": "  \"about.licenses\": \"开源许可\",",
           "insert": [
-            "  \"about.quantGuideLocal\": \"本地量化新手资料（复制目录）\",",
-            "  \"about.quantGuideCopied\": \"本地中文资料目录路径已复制到剪贴板\",",
+            "  \"about.quantGuideLocal\": \"本地量化新手资料（打开目录）\",",
             "  \"about.openalgoDocs\": \"OpenAlgo 官方文档\",",
             "  \"about.openalgoLearn\": \"OpenVarsity 官方教程\","
           ]
@@ -517,8 +526,7 @@
           "file": "src/locales/zh-TW.ts",
           "after": "  \"about.licenses\": \"開源授權\",",
           "insert": [
-            "  \"about.quantGuideLocal\": \"本地量化新手資料（複製目錄）\",",
-            "  \"about.quantGuideCopied\": \"本地中文資料目錄路徑已複製到剪貼簿\",",
+            "  \"about.quantGuideLocal\": \"本地量化新手資料（開啟目錄）\",",
             "  \"about.openalgoDocs\": \"OpenAlgo 官方文件\",",
             "  \"about.openalgoLearn\": \"OpenVarsity 官方教學\","
           ]

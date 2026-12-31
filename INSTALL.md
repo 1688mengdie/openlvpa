@@ -134,6 +134,7 @@ pnpm run desktop:dev
 - 两处分叉互不包含：`desktop:build` / `desktop:dev` **不会重做前五步**。干净机器必须先跑 `pnpm run expand` 产出 `.lvpa/` 后再跑分叉命令。
 - 种子展开每次会 `rmSync(.lvpa)` 后重建，并**从 GitHub 拉取声明分支最新 commit**（不是固定 lock commit）。冷启动重展开后若上游 `main` 更新，成品也随之更新；上游变动导致合成锚点失效时应在种子合成脚本/接缝修复，**绝不直接改 `.lvpa` 当作持久改动**。
 - 开发者隔离调试：在 `.lvpa` 内运行 `pnpm run desktop:dev -- --isolated-data` 可把宿主测试数据落在 checkout 的 `.openbitfun/desktop-dev/`；或用进程级环境变量 `OPENBITFUN_USER_ROOT`（控制 `config/app.json`、`agents/`、`data/miniapps/`）搭配 `OPENBITFUN_HOME`（控制 product home，默认 `~/.openbitfun`）指向独立临时目录，避免触碰本机正在使用的 `%APPDATA%\openbitfun`。
+- **开发模式正常退出**：Windows/Linux 主窗口点关闭按钮默认按上游 `app.close_button_behavior`（默认 `minimize_to_tray`）最小化到系统托盘而不退出进程。正常退出开发版请走系统托盘图标右键退出或应用菜单退出（或把 `app.close_button_behavior` 设为 `quit` 再关窗），退出后子进程树由原生清理链回收。直接向 `desktop:dev` 终端按 Ctrl+C 属强制中断 runner，上游 `scripts/desktop-nsh-dev.mjs` 中断分支会以退出码 `1` 结束（`status ?? (signal ? 1 : 0)`），这是中断退出码而非构建失败，实测 0 孤儿进程、无黑窗残留。
 
 ## 八、常见问题速查
 

@@ -46,7 +46,7 @@
   - `openbitfun`：`https://github.com/GCWing/BitFun.git`，`branch: "main"`；
   - `openalgo`：`https://github.com/marketcalls/openalgo.git`，`branch: "main"`。
 - [ ] 冷启动机器无预置状态：前置展开命令 `pnpm run expand` 一条跑完前五步（种子展开 → `openalgo` 依赖安装 → 构建 `openalgo` 原生运行时 → 合成 `openbitfun` → `openbitfun` 依赖安装与前端构建），展开过程在临时 `.work/` 从声明 URL 拉取最新分支，完成后 `.work/` 清理、只剩种子与 `.lvpa/`。
-- [ ] `pnpm run desktop:build` 一条命令跑到安装包终点，`pnpm run desktop:dev` 一条命令可启动开发模式并正常退出；全程无黑色控制台窗口残留、无孤儿进程。
+- [ ] `pnpm run desktop:build` 一条命令跑到安装包终点，`pnpm run desktop:dev` 一条命令可启动开发模式并正常退出；全程无黑色控制台窗口残留、无孤儿进程。正常退出须走系统托盘图标右键退出或应用菜单退出（Windows/Linux 点主窗关闭按钮默认按 `app.close_button_behavior` 默认 `minimize_to_tray` 只最小化到托盘，也可设为 `quit` 后关窗），退出后子进程树由原生清理链回收；直接对 `desktop:dev` 终端按 Ctrl+C 属强制中断，上游 `scripts/desktop-nsh-dev.mjs` 以退出码 `1` 结束（`status ?? (signal ? 1 : 0)`），属中断退出码而非构建失败（实测 0 孤儿进程、无黑窗残留）。
 - [ ] 合成链未引入原料树自带 CI/e2e 门禁或业务测试门禁，种子内无混入的临时探针、判据件与验单脚本。
 
 ### 版本同步与产物一致性

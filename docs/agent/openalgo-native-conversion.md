@@ -8,7 +8,7 @@
 
 - **编译期嵌入**：`openbitfun` 的 `src/crates/assembly/core/build.rs:2-6,29-59` 把 `src/crates/assembly/core/builtin_skills/` 下全部文件递归复制嵌入二进制，包含任意 `references/` 子目录下的 `.md`/`.json` 附属文件，生成 `OPENBITFUN_EMBEDDED_SKILLS_DIR` 与 `BUILTIN_SKILLS_BUNDLE_HASH`。
 - **合成注入路径**：种子源目录为 `crates/seams/edge/assets/builtin_skills/`，种子合成阶段铺入 `.lvpa/src/crates/assembly/core/builtin_skills/`（成品根下的 `src/crates/assembly/core/builtin_skills/`），随上游 `build.rs` 一并嵌入。
-- **运行期释放**：`src/crates/assembly/core/src/agentic/tools/implementations/skills/builtin.rs:173-291,299-364` 的 `ensure_builtin_skills_installed` 按 bundle hash 把技能释放到 `user_skills_dir()/.system`。Windows 默认精确落点为 `%APPDATA%\openbitfun\skills\.system\<技能目录名>\`（设置 `OPENBITFUN_USER_ROOT` 时随用户配置根变化）。附属文件按原字节写出；bundle hash 相同时跳过，变更时自动更新释放。
+- **运行期释放**：`src/crates/assembly/core/src/agentic/tools/implementations/skills/builtin.rs:173-291,299-364` 的 `ensure_builtin_skills_installed` 按 bundle hash 把技能释放到 `user_skills_dir()/.system`。Windows 默认精确落点为 `%APPDATA%\openbitfun\skills\.system\<技能目录名>\`：用户技能根由 `path_manager.rs:216-230` `user_skills_dir()` 固定取 `dirs::data_dir()`（`%APPDATA%`）拼接 `data_namespace()/skills`，不读 `self.user_root` 也不随 `OPENBITFUN_USER_ROOT` 变化；内置技能释放到其下 `.system/<技能目录名>/`（`builtin.rs:173-180`），首次技能扫描懒释放写入。附属文件按原字节写出；bundle hash 相同时跳过，变更时自动更新释放。
 - **Agent 读取方式**：释放后是用户磁盘上的真实文件，Agent 用原生 `Read`/`Grep` 直接读取 `SKILL.md` 与 `references/...`。
 - **frontmatter 契约**：内置 `SKILL.md` 方言为 `AgentSkills`，frontmatter 只写 `name`（必须与目录名相同）和 `description`。不写 `allowed-tools`、`context`、`agent`、`paths` 等 Claude 专属字段。
 
@@ -230,7 +230,7 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 上表 `docs/...` 源路径前缀均为 `https://github.com/marketcalls/openalgo/blob/main/`；逐篇精确 `source_url`、`source_path` 与 `retrieved_at` 以 `references/index.json` 为唯一数据源。
 
 - **界面入口**：NSH 原生「关于」弹窗（`src/nsh-ui/src/ui/AboutDialog.tsx`）新增 3 个原生按钮，三语文案走原生 `en-US.ts`/`zh-CN.ts`/`zh-TW.ts`：
-  1. **本地中文资料**：把释放目录 `%APPDATA%/openbitfun/skills/.system/quant-onboarding/references` 的路径复制到剪贴板并弹出原生 toast 提示，引导用户在文件管理器或编辑器中粘贴路径打开离线阅读。
+  1. **本地量化新手资料（打开目录）**：点击后前端经原生桥调 `get_skill_configs`（传 `{ forceRefresh: true }` 触发原生技能刷新与内置技能懒释放，并返回含真实绝对路径 `path` 的列表），取 `quant-onboarding` 技能目录下 `references` 路径调原生 `reveal_in_explorer` 打开系统资源管理器；找不到技能或调用失败时弹出原生 `shell.about.openFailed` 错误 toast，不写死 `%APPDATA%` 字面量。
   2. **`OpenAlgo 官方文档`**：经原生 `openUrl` 打开 `https://docs.openalgo.in`。
   3. **`OpenVarsity 官方教程`**：经原生 `openUrl` 打开 `https://www.openalgo.in/learn`。
 
