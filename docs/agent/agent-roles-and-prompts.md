@@ -34,7 +34,7 @@ NSH 支持用 Markdown 文件（YAML frontmatter + 正文提示词）自定义 M
 
 1. **`description` 必填**：网上常见的「`description` 可选」说法与本版源码不符，缺它整份文件不会注册。
 2. **不要写 `prompt` 键**：frontmatter 里没有 `prompt` 字段，提示词正文写在第二个 `---` 之后。
-3. **Subagent 不会自动挂动态 MCP 工具**：`AgentRegistry::get_agent_tool_policy` 对 `SubAgent`/`Hidden` 只取 `entry.agent.default_tools()`（`query.rs:184–196`），不走 Mode 的 `include_dynamic_mcp_tools`（`query.rs:160–171` 自动并入全部 `mcp__` 工具）。所以子 Agent 要用 OpenAlgo MCP，必须在 frontmatter `tools` 里显式列出 `mcp__openalgo__<工具名>` 精确全名。
+3. **Subagent 只取显式声明的 MCP 工具**：`AgentRegistry::get_agent_tool_policy` 对 `SubAgent`/`Hidden` 取 `entry.agent.default_tools()`（`query.rs:184–196`），不走 Mode 的 `merge_dynamic_mode_tools` 全量并入（`query.rs:160–171` 会把所有已连接 `mcp__` 工具并入 Mode）。种子在 `SubAgent`/`Hidden` 分支保留 `default_tools()` 中 `mcp__` 前缀且当前已在原生工具注册表（`get_all_registered_tool_names()`）里的项，不塞入未声明的 MCP 工具。所以子 Agent 要用 OpenAlgo MCP，必须在 frontmatter `tools` 里显式列出 `mcp__openalgo__<工具名>` 精确全名，并在调用前连上 MCP。
 
 MCP 工具全名规则（`third_party/agent-sdk/src/crates/runtime/src/tool_contracts/mcp_tool_bridge.rs:7–28` 的 `build_mcp_tool_bridge_name`）：`"mcp__" + normalize(server_id) + "__" + normalize(tool_name)`，其中非 ASCII 字母数字/`_`/`-` 的字符替换为 `_`。`server_id` 即 MCP 配置 `mcpServers` 的键名（`MCPServerConfig.id`），配置键为 `openalgo` 时 `get_quote` 在 NSH 内的全名是 **`mcp__openalgo__get_quote`**。`tools` **不支持星号通配符**（不要写 `mcp__openalgo__*` 当工具项）。加载校验 `validate_custom_agent_definition`（`custom_agent.rs:448`）会过滤未注册的普通工具名（`readonly: true` 本身不剔除 MCP 工具，仅 `review: true` 才按 `readonly_tools` 过滤）；种子在该处仅放宽一处：带 `mcp__` 前缀但扫描时 MCP 尚未连接、尚未进已注册表的工具名不被当 invalid 剔除，且磁盘 `.md` 从不被写回修改。因此 MCP 未连接时角色里的 `mcp__openalgo__<具体工具名>` 声明也会保留，连上 MCP 后新建会话即可调用；若配置键改成别的名字，全名前缀随之改变，需同步改角色 `tools`。
 
@@ -44,33 +44,32 @@ MCP 工具全名规则（`third_party/agent-sdk/src/crates/runtime/src/tool_cont
 
 种子资产位于 `crates/seams/edge/assets/agents/`，由 `lvpa_edge::quant_eco::seed_quant_agents` 在 `AppState::new_async` 早期自动补缺释放到 `<user_config_root>/agents/`（默认 `%APPDATA%\openbitfun\agents`）。释放器以 `.openlvpa-seeded-agents` 记录已提供文件名：**只补缺省、不覆盖用户编辑、不复活用户删除项**。用户可在 NSH 原生 Agent 管理界面查看、编辑或删除它们。
 
-| 释放文件名 | `id`（`AgentSpawn` 的 `agent_type`） | `kind` | 角色定位 |
-|:--|:--|:--|:--|
-| `openlvpa-quant-coach.md` | `openlvpa-quant-coach` | `mode` | 量化交易新手引导主 Agent / 总教练：带新手完成券商登录、API Key 与 MCP 检查、首笔 Analyzer 模拟单，并按军团拆解派发任务 |
-| `openlvpa-quant-analyst.md` | `openlvpa-quant-analyst` | `subagent` | 单级别量价时空分析席（可并行多个实例，按品种/级别分席，只给量价时空分析不给买卖信号） |
-| `openlvpa-quant-conductor.md` | `openlvpa-quant-conductor` | `subagent` | 跨级别收敛汇总席：汇总各单级别结论为唯一走势研判与条件情景 |
-| `openlvpa-quant-risk.md` | `openlvpa-quant-risk` | `subagent` | 风控与模拟复核席：核对资金、持仓、保证金敞口、Analyzer 状态与只读开关 |
-| `openlvpa-quant-execution.md` | `openlvpa-quant-execution` | `subagent` | 下单呈报与查单席：生成订单草稿、人工确认后走原生链下单，`retry_safe: false` 先查单不重发 |
+| 释放文件（唯一来源） | `id`（`AgentSpawn` 的 `agent_type`） | `kind` | `readonly` | 角色定位 |
+|:--|:--|:--|:--|:--|
+| [openlvpa-quant-coach.md](../../crates/seams/edge/assets/agents/openlvpa-quant-coach.md) | `openlvpa-quant-coach` | `mode` | `false`（默认） | 量化交易新手引导主 Agent / 总教练：带新手完成券商登录、API Key 与 MCP 检查、首笔 Analyzer 模拟单，并按军团拆解派发任务（军团派发主责） |
+| [openlvpa-quant-analyst.md](../../crates/seams/edge/assets/agents/openlvpa-quant-analyst.md) | `openlvpa-quant-analyst` | `subagent` | `true`（默认） | 单级别量价时空分析席（可并行多个实例，按品种/级别分席，只给量价时空分析不给买卖信号） |
+| [openlvpa-quant-conductor.md](../../crates/seams/edge/assets/agents/openlvpa-quant-conductor.md) | `openlvpa-quant-conductor` | `subagent` | `true`（默认） | 跨级别收敛汇总席：汇总各单级别结论为唯一走势研判与条件情景（不持派发工具） |
+| [openlvpa-quant-risk.md](../../crates/seams/edge/assets/agents/openlvpa-quant-risk.md) | `openlvpa-quant-risk` | `subagent` | `false` | 风控与模拟复核席：核对资金、持仓、保证金敞口、Analyzer 状态与只读开关（提示词自律，不持下单工具） |
+| [openlvpa-quant-execution.md](../../crates/seams/edge/assets/agents/openlvpa-quant-execution.md) | `openlvpa-quant-execution` | `subagent` | `false` | 下单呈报与查单席：生成订单草稿、人工确认后走原生链下单，`retry_safe: false` 先查单不重发 |
 
 `AgentSpawn` 的 `agent_type` 在 `schema.rs:157-182` 本来就是 `"type": "string"`（不是固定 enum），`execution.rs:403-408` 按动态 `get_agents_types` 校验。自定义 subagent 默认 enabled、`visibility_policy: public`，非 Swarm planner 父会话下无需父 Agent 声明白名单即可直接派发（`agent_collaboration/mod.rs:112-130`、`query.rs:357-363`）。
 
-### 3.2 `docs/agent/roles/` 参考模板
+### 3.2 角色工具清单（与释放源 frontmatter 逐项一致）
 
-仓库文档目录 `docs/agent/roles/` 下的 4 个 `.md` 文件与上述同名 `subagent` 对应，作为**角色提示词说明与最小权限参考模板**保留，其 frontmatter 已全部使用精确的 `mcp__openalgo__<工具名>`（无通配符）：
+仓内唯一来源是 `crates/seams/edge/assets/agents/`，不再另存文档目录下的角色副本。各文件 frontmatter 的 `tools` 如下（逐项照录，无星号通配符）：
 
-| 参考模板文件 | `id`（`agent_type`） | 角色定位 | `tools` 范围（与各参考文件 frontmatter 一致） |
-|:--|:--|:--|:--|
-| [openlvpa-quant-conductor.md](./roles/openlvpa-quant-conductor.md) | `openlvpa-quant-conductor` | L1 量化总指挥 / 跨级别收敛席参考写法 | `Read` + 子派发工具 5 个（`AgentSpawn`/`AgentWait`/`AgentSendInput`/`AgentControl`/`AgentList`）+ 行情只读 MCP 工具 2 个（`get_quote`/`get_symbol_info`） |
-| [openlvpa-quant-analyst.md](./roles/openlvpa-quant-analyst.md) | `openlvpa-quant-analyst` | 单级别量价时空分析席参考写法 | 行情/研究只读 MCP 工具（10 个，不含文件工具） |
-| [openlvpa-quant-risk.md](./roles/openlvpa-quant-risk.md) | `openlvpa-quant-risk` | 风控与持仓复核席参考写法 | 账户/持仓复核只读 MCP 工具 8 个 + 行情只读 2 个（共 10 个，不含文件工具） |
-| [openlvpa-quant-execution.md](./roles/openlvpa-quant-execution.md) | `openlvpa-quant-execution` | 执行呈报席参考写法 | 行情/账户只读核对 MCP 工具 8 个（含 `validate_order_constants`，**不预置下单写工具**，不含文件工具） |
+- `openlvpa-quant-coach`（`kind: mode`）：未声明 `tools` 键，使用自定义 Mode 默认工具表 `DEFAULT_CUSTOM_MODE_TOOLS`（`Read`, `view_image`, `Glob`, `Grep`, `Write`, `Edit`, `Delete`, `ExecCommand`, `WriteStdin`, `ExecControl`, `AgentSpawn`, `AgentSendInput`, `AgentControl`, `AgentList`, `AgentWait`, `ListModels`, `FindSkill`, `Skill`, `WebSearch`, `WebFetch`, `get_goal`, `create_goal`, `update_goal`），并按 Mode 分支经 `merge_dynamic_mode_tools` 自动并入当前已连接的 MCP 工具。
+- [openlvpa-quant-analyst.md](../../crates/seams/edge/assets/agents/openlvpa-quant-analyst.md)（`kind: subagent`）：`LS, Read, Grep, Glob, mcp__openalgo__search_instruments, mcp__openalgo__get_symbol_info, mcp__openalgo__get_index_symbols, mcp__openalgo__get_quote, mcp__openalgo__get_multi_quotes, mcp__openalgo__get_historical_data, mcp__openalgo__get_available_intervals, mcp__openalgo__get_option_chain, mcp__openalgo__get_option_greeks, mcp__openalgo__get_option_symbol, mcp__openalgo__get_market_depth, mcp__openalgo__calculate_indicator, mcp__openalgo__get_trend_snapshot, mcp__openalgo__get_momentum_snapshot, mcp__openalgo__get_volatility_snapshot, mcp__openalgo__get_support_resistance, mcp__openalgo__get_holidays, mcp__openalgo__get_timings, mcp__openalgo__check_holiday`
+- [openlvpa-quant-conductor.md](../../crates/seams/edge/assets/agents/openlvpa-quant-conductor.md)（`kind: subagent`）：`LS, Read, Grep, Glob, mcp__openalgo__get_quote, mcp__openalgo__get_multi_quotes, mcp__openalgo__get_historical_data, mcp__openalgo__get_option_chain, mcp__openalgo__get_funds, mcp__openalgo__get_position_book`
+- [openlvpa-quant-risk.md](../../crates/seams/edge/assets/agents/openlvpa-quant-risk.md)（`kind: subagent`）：`LS, Read, Grep, Glob, mcp__openalgo__get_funds, mcp__openalgo__calculate_margin, mcp__openalgo__get_position_book, mcp__openalgo__get_open_position, mcp__openalgo__get_holdings, mcp__openalgo__analyzer_status, mcp__openalgo__get_symbol_info, mcp__openalgo__get_timings, mcp__openalgo__validate_order_constants`
+- [openlvpa-quant-execution.md](../../crates/seams/edge/assets/agents/openlvpa-quant-execution.md)（`kind: subagent`）：`LS, Read, Grep, Glob, mcp__openalgo__get_funds, mcp__openalgo__calculate_margin, mcp__openalgo__get_position_book, mcp__openalgo__get_open_position, mcp__openalgo__get_holdings, mcp__openalgo__analyzer_status, mcp__openalgo__get_symbol_info, mcp__openalgo__get_timings, mcp__openalgo__validate_order_constants, mcp__openalgo__place_order, mcp__openalgo__place_smart_order, mcp__openalgo__place_basket_order, mcp__openalgo__modify_order, mcp__openalgo__cancel_order, mcp__openalgo__cancel_all_orders, mcp__openalgo__get_order_book, mcp__openalgo__get_order_status, mcp__openalgo__get_trade_book`（写工具虽列入 `tools`，但预置 MCP `OPENALGO_MCP_READ_ONLY=1` 与提示词人工确认纪律双重拦截未确认写单）。
 
-这 4 个参考文件均为 `kind: subagent`、`readonly: true`。执行呈报席的 `tools` 故意只放只读核对工具，从机制上防止角色子智能体绕过人工闸门直接下单；用户确认后的下单动作由主会话（或用户在 MiniApp 界面）在核对订单草稿后调用原生写工具或 `/api/v1/*` 完成。由于 `id` 与自动释放的内置角色相同，不要再把它们复制到用户级 `agents/` 造成同名覆盖（除非你想用这份精简工具表替换内置同名文件）。完整转换映射见 [OpenAlgo 原生转换映射](./openalgo-native-conversion.md)。
+完整转换映射见 [OpenAlgo 原生转换映射](./openalgo-native-conversion.md)。
 
 ### `tools` 写不写 `tools` 的取舍
 
-- 不写 `tools`：能合法加载，但 Subagent 只有默认的 `LS`、`Read`、`Glob`、`Grep` 四个工具，调不了 OpenAlgo MCP，也派不了下级子席。
-- 内置 subagent 与参考模板均显式写了所需具体工具名，做到最小权限。
+- Subagent 不写 `tools`：能合法加载，但只有默认的 `LS`、`Read`、`Glob`、`Grep` 四个工具，调不了 OpenAlgo MCP，也派不了下级子席。
+- 内置 4 个 subagent 均显式写了所需具体工具名，做到最小权限；派发工具（`AgentSpawn` 等）只放在 `openlvpa-quant-coach`（`kind: mode`）的默认工具表里。
 
 ## 4. 生效与自定义步骤
 
@@ -111,7 +110,7 @@ MCP 工具全名规则（`third_party/agent-sdk/src/crates/runtime/src/tool_cont
 }
 ```
 
-子席后台运行返回 `bg_task_id` 后，用 `AgentWait` 等回结果，或用 `AgentSendInput` 补充要求（如追加指定时段窗口）。若由 `openlvpa-quant-conductor` 这类带子派发能力的角色作为主会话运行，它内部同样用 `AgentSpawn` 派单级别分析席。
+子席后台运行返回 `bg_task_id` 后，用 `AgentWait` 等回结果，或用 `AgentSendInput` 补充要求（如追加指定时段窗口）。派发主责归 `openlvpa-quant-coach`（`kind: mode`，默认工具表含 `AgentSpawn`）或 `Standard` / `Ultimate` 主会话；4 个内置 `subagent` 的 `tools` 均不含派发工具，不自行派单下级子席。
 
 ### 用 `SessionControl` / `SessionMessage` 走独立会话军团
 

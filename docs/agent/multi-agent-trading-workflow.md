@@ -20,7 +20,7 @@
 
 ## 2. 交易军团编制表（与内置原生 Agent 对应）
 
-下表 5 个角色均已自动释放到用户级 `<user_config_root>/agents/`，可直接被 `AgentSpawn` 用 `agent_type` 派发。`docs/agent/roles/` 下的同名参考文件仅作最小权限提示词参考，无需复制。
+下表 5 个角色均已自动释放到用户级 `<user_config_root>/agents/`，4 个 `subagent` 可直接被 `AgentSpawn` 用 `agent_type` 派发。角色唯一来源为种子 `crates/seams/edge/assets/agents/`（见 [角色提示词与配置](./agent-roles-and-prompts.md)），无需手动复制。
 
 | 军团层级 / 角色 | `agent_type`（即 frontmatter `id`） | `kind` | 核心职责 | 禁止事项 |
 |:--|:--|:--|:--|:--|

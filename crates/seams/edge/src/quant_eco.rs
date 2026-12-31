@@ -111,26 +111,12 @@ pub fn prepare_openalgo_mcp(
     if !python.is_file() {
         return Err("未找到内置 MiniApp 释放的 python/python.exe，请先启动一次 OpenAlgo MiniApp 完成释放");
     }
-    let env_path = root.join("app/.env");
-    if !env_path.is_file() {
-        return Err("OpenAlgo API Key 未就绪：请先在 OpenAlgo MiniApp 启动后端并完成 /setup 建号");
-    }
-
-    let runtime_port = fs::read_to_string(root.join("openalgo-runtime.json"))
+    let port = fs::read_to_string(root.join("openalgo-runtime.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|value| value.get("port").and_then(|port| port.as_u64()));
-    let env_port = || {
-        fs::read_to_string(&env_path).ok().and_then(|text| {
-            text.lines().find_map(|line| {
-                line.trim()
-                    .strip_prefix("FLASK_PORT=")
-                    .map(|value| value.trim().trim_matches(['"', '\'']).trim())
-                    .and_then(|value| value.parse::<u64>().ok())
-            })
-        })
-    };
-    let port = runtime_port.or_else(env_port).unwrap_or(5000);
+        .and_then(|value| value.get("port").and_then(|port| port.as_u64()))
+        .filter(|port| (1..=65535).contains(port))
+        .ok_or("OpenAlgo 后端端口未就绪：请先在 NSH 启动 OpenAlgo MiniApp 后端，再到 MCP 设置重连 openalgo")?;
     let host = format!("http://127.0.0.1:{port}");
 
     let mut cmd = Command::new(&python);
@@ -156,6 +142,7 @@ pub fn prepare_openalgo_mcp(
     let mut next_args: Vec<String> = args[..=pos].to_vec();
     next_args.push(key);
     next_args.push(host);
+    next_args.extend_from_slice(&args[pos + 1..]);
     let mut next_env = env.clone();
     next_env
         .entry("OPENALGO_MCP_READ_ONLY".to_string())

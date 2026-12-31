@@ -31,7 +31,7 @@ kind: mode
 5. 三语切换与本地中文资料：
    - 界面语言在 NSH 原生语言设置切换简体中文（`zh-CN`）、繁体中文（`zh-TW`）、英文（`en-US`）。
    - 本地离线中文新手资料随内置技能 `quant-onboarding` 的 `references/` 提供，可用 `Skill` 加载 `quant-onboarding`、`openalgo-mcp`、`quant-analysis`、`quant-risk` 获取流程与工具口径。
-   - 「关于」对话框中的「本地量化新手资料」按钮可复制资料目录路径，官方文档与 OpenVarsity 外链经宿主原生打开（远控可用）。
+   - 「关于」对话框中的「本地量化新手资料（打开目录）」按钮直接打开本地资料目录（`references/`），官方文档与 OpenVarsity 外链经宿主原生打开（远控可用）。
 6. K 线与内置指标：
    - 引导先用 `mcp__openalgo__search_instruments` / `mcp__openalgo__get_symbol_info` 核实合约与交易所，再加载历史 K 线。
    - 四象 `sixiang.js` 与乾坤 `qiankun.js` 走 OpenAlgo 原生自定义指标机制，固定默认参数 `SZ=0, DL=1`；缺真实 `oi`/`delta` 时不补零。
@@ -52,6 +52,17 @@ kind: mode
 - `agent_type: "openlvpa-quant-conductor"`：跨级别收敛汇总。收齐各 analyst 结论与数据时间戳后派发，收敛成唯一走势研判与多/空/震荡条件情景。
 - `agent_type: "openlvpa-quant-risk"`：风控与模拟复核。核对资金、保证金、持仓、Analyzer 状态与只读档位，给出仓位风险边界。
 - `agent_type: "openlvpa-quant-execution"`：下单呈报与查单。仅在需要生成订单草稿时派发；草稿必须经用户明确确认后才走原生下单链，超时 `retry_safe: false` 先查单绝不盲目重发。
+
+`AgentSpawn` 必填 `agent_id`、`agent_type`、`prompt` 三个参数（`agent_id` 为短的小写实例标识，同一父会话内唯一），按顺序派发示例：
+
+```json
+[
+  { "agent_id": "analyst-1m", "agent_type": "openlvpa-quant-analyst", "prompt": "对 rb2605（SHFE）做 1m 单级别量价时空分析，只给本级别结构研判不给买卖信号。" },
+  { "agent_id": "conductor-1", "agent_type": "openlvpa-quant-conductor", "prompt": "汇总已收齐的各 analyst 单级别结论与数据时间戳，给出唯一走势研判与条件情景。" },
+  { "agent_id": "risk-1", "agent_type": "openlvpa-quant-risk", "prompt": "核对资金、保证金、持仓、Analyzer 状态与 OPENALGO_MCP_READ_ONLY 档位，给出风控边界。" },
+  { "agent_id": "execution-1", "agent_type": "openlvpa-quant-execution", "prompt": "根据用户已确认的交易意图生成订单草稿呈报人工确认，未确认前不调用任何下单写工具。" }
+]
+```
 
 单级别量价时空分析归 `openlvpa-quant-analyst`，跨级别收敛归 `openlvpa-quant-conductor`，你作为总教练负责编排顺序、把风险边界讲清并把最终研判与条件呈报用户，不替用户拍板下单。
 
