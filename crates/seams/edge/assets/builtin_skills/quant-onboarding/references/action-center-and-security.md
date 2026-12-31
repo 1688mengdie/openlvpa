@@ -1,7 +1,7 @@
 # Action Center 审批模式与安全设置面板（`/logs/security`）
 
 > - 来源：`docs/userguide/09-api-key-management/README.md`、`docs/userguide/27-security-settings/README.md` 与 `docs/api/analyzer-services/analyzertoggle.md`
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/27-security-settings/README.md`、`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/09-api-key-management/README.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/27-security-settings/README.md`、`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/09-api-key-management/README.md`、`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/api/analyzer-services/analyzertoggle.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
 > - 整理入库日期：2026-12-31
 > - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）

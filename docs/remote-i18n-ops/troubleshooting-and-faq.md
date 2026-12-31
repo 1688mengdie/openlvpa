@@ -69,7 +69,7 @@
 4. **配置文件层级嵌套写错**：
    - 若你手改的是文件 `<用户配置根>\config\app.json`，外层键是 `"mcp_servers": { "mcpServers": { "openalgo": { ... } } }`。
    - 若你在 NSH 界面 **设置 → MCP 服务器 → JSON 视图** 里编辑，看到的顶层是 **`{"mcpServers": { ... }}`**（不带外层 `mcp_servers`）。两个地方照抄同一文本会导致嵌套多一层 `mcp_servers` 或缺层，MCP 服务无法识别。
-5. **MCP 状态显示 `Failed`（后端未启动、端口文件缺失或尚未建号取 Key）**：无参启动时 `mcpserver.py` 若读不到 `1..65535` 的合法 `port`，或无法从 sqlite 解密出真实 API Key，会写 stderr 提示并 `sys.exit(1)`，原生握手失败进入 `MCPServerStatus::Failed`（**不会回退 `5000`，也不会用占位字符串冒充 API Key 伪造 Connected**）。原生状态界面只显示 `Failed` 通用文案，具体 stderr 提示在宿主 debug 日志。处理顺序：先打开 OpenAlgo MiniApp 让后端自启写出 `openalgo-runtime.json` → 在 `/setup` 建号并在 `/apikey` 生成 Key → 到 **设置 → MCP** 对 `openalgo` 手动点**重连**（原生 `Failed` 自动重试最多 8 次后需手动重连或重启宿主清状态）。
+5. **MCP 状态显示 `Failed`（后端未启动、端口文件缺失或尚未建号取 Key）**：无参启动时 `mcpserver.py` 若读不到 `1..65535` 的合法 `port`，或无法从 sqlite 解密出真实 API Key，会写 stderr 提示并 `sys.exit(1)`，原生握手失败进入 `MCPServerStatus::Failed`（**不会回退 `5000`，也不会用占位字符串冒充 API Key 伪造 Connected**）。原生 MCP 列表行显示 `Failed` 状态标签；点击服务器名称区域或右侧「… → 详情」打开原生详情弹窗，即可在 `statusMessage` 中看到 stderr 具体提示（缺端口含先启动后端指引，缺 Key 含 `/setup` 与 `/apikey` 指引，stderr 同时写宿主 debug 日志）。处理顺序：先打开 OpenAlgo MiniApp 让后端自启写出 `openalgo-runtime.json` → 在 `/setup` 建号并在 `/apikey` 生成 Key → 到 **设置 → MCP** 对 `openalgo` 手动点**重连**（原生 `Failed` 自动重试最多 8 次后需手动重连或重启宿主清状态）。
 
 **标准 MCP 配置参考模板（预置配置；界面 JSON 视图用，直接手改 `config/app.json` 时外面再包一层 `"mcp_servers": {...}`）**：
 

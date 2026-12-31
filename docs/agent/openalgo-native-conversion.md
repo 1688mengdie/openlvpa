@@ -192,24 +192,25 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
   2. **Base URL 端口**：读取 `<root>/openalgo-runtime.json` 的键 **`port`**（`openalgo_start.py` 实际写入的键就是 `port`，不是 `proxy_port`），必须是 `1..=65535` 整数才拼 `http://127.0.0.1:<port>`；**读不到合法端口时不回退 `5000`**，而是向 stderr 写出提示（请用户先打开 OpenAlgo MiniApp 启动后端再重连 MCP）并 `sys.exit(1)`。
   3. **API Key**：用 `dotenv_values` 读 `<root>/app/.env` 的 `API_KEY_PEPPER`、`FERNET_SALT`、`DATABASE_URL`（相对路径如 `sqlite:///db/openalgo.db` 相对 `app/` 解析），以只读 URI 方式（`mode=ro`）连接 sqlite 库，用 `Fernet(PBKDF2-HMAC-SHA256(pepper, salt))` 解密 `api_keys` 表中的 `api_key_encrypted`，取第一个能成功解出的非空 Key。
   4. **缺 Key 非零退出、不伪造可用连接**：若未建号/未生成 Key 导致一个都解不出，脚本向 stderr 输出提示（请用户到 OpenAlgo MiniApp `/setup` 建号、`/apikey` 取 Key）并 `sys.exit(1)`。**不使用占位字符串冒充 API Key，也不回退 5000 端口**。
-  5. **原生状态与重连行为**：`mcpserver.py` 非零退出使原生 `initialize` 握手失败，原生 `MCPServerStatus` 进入 `Failed`（不伪造 Connected）。原生状态界面/`mcp_status` 路由只显示 `Failed` 状态与通用失败文案（原生 `get_server_status_message` 无调用方），**详细 stderr 提示进宿主 debug 日志，不会在 MCP 状态弹窗里直接展示 stderr 原句**。原生 `Failed` 重连策略默认最多自动重试 8 次；用户完成启动后端、建号与取 Key 后，需在原生 MCP 设置界面点**重连**（`start_server` 会清重连状态）或重启宿主。
-  6. **已连接后的端口顺延自动对齐**：stdio 无参启动模式下，每次 MCP 工具调用前会同步一次 `openalgo-runtime.json` 的最新合法 `port`，并在变化时更新 `host` 与 `client.base_url`（文件瞬间读不到时沿用上次合法 host，绝不回退 5000）。显式传满 `argv`（`len(sys.argv) >= 3`）启动与 HTTP `init_for_http` 路径不受上述同步影响。宿主侧 stderr 为原生 `Stdio::piped()` + `spawn_stderr_drain` 持续排空（字节丢弃，前 32 块写 `debug!` 日志，防管道死锁），进程无窗口由原生 `CREATE_NO_WINDOW` 保证。
-  5. **明文 Key 不落 `app.json`、不进对话**：解析过程全部发生在本地 MCP 子进程内部，明文 Key 不写入 `config/app.json`、不写入日志文件，也不要求用户把明文 Key 粘贴到聊天里（`/apikey` 页面仅由用户本人查看保管）。
+  5. **原生状态、stderr 尾段展示与重连行为**：缺端口或缺 Key 的退出发生在 `mcp.run` 与 `initialize` 握手响应之前，`mcpserver.py` 非零退出使原生 `initialize` 握手失败，原生 `MCPServerStatus` 进入 `Failed`（不伪造 Connected，不会进入连接后的工具调用鉴权阶段）。宿主 `services-integrations/src/mcp/server/process.rs` 的原生 `Stdio::piped()`、`spawn_stderr_drain` 持续排空（写 `debug!` 日志、防管道死锁）与 `CREATE_NO_WINDOW` 均不变，另以最小接缝把 stderr 字节尾部保留在 2048 字节有界内存缓冲中（锁不跨 `.await`）；握手失败时先从 `self.stderr_task` 做最多 200ms 超时收尾读尽 EOF 再取 stderr 尾段，非空则拼成 `"{e}; stderr: {detail}"` 传给原生 `set_status_with_error(MCPServerStatus::Failed, Some(message))`。
+  6. **状态详情到原生界面的传递链**：`set_status_with_error` 写入 `last_error_message` 并由 `status_message()` 返回（基线 `process.rs:524-526`），经 `runtime_state.rs` `process_status_message` → assembly 包装 `src/crates/assembly/core/src/service/mcp/server/process.rs:127-129` → `src/crates/assembly/core/src/service/mcp/server/manager/lifecycle.rs:453-465` `MCPServerManager::get_server_status_message`（该方法有 2 个真实调用方：桌面 Tauri `src/apps/desktop/src/api/mcp_api.rs:255` `get_mcp_servers` 与 CLI/远控 peer host `src/apps/cli/src/peer_host/commands/mcp.rs:172`）。`mcp_api.rs` 的 `MCPServerInfo`（`mcp_api.rs:16-25` 定义、`:247-259,287` 组装）把 `status_message` 序列化为 `statusMessage`，前端 `src/nsh-ui/src/mcpStore.ts:23-27` 声明并在 `:475-477` 存入 `mcpServerRows`。原生 MCP 列表行只显示状态标签 `Failed`（`src/nsh-ui/src/scenes/McpServerList.tsx:94-103,198`）；点击该服务器名称区域（`:176-178`）或右侧「…」菜单选「详情」（`:206-212`）打开详情弹窗时，`McpServerDetails` 在 `:133` 渲染 `localizeHostError(row().statusMessage(), "mcp")`。OpenAlgo 缺 Key 提示句不命中 `isAuthRequiredError`（`src/nsh-ui/src/i18n.ts:468-472,851`）正则，会在详情弹窗完整原样显示（形如 `Request channel closed for method: initialize; stderr: [OpenAlgo MCP] API key not configured: create an account at /setup and generate a key at /apikey in OpenAlgo MiniApp.`）；缺端口提示 `OpenAlgo runtime port not available in openalgo-runtime.json; open OpenAlgo MiniApp to start the backend, then reconnect MCP.` 同样显示。stderr 同时也写入宿主 debug 日志。原生 `Failed` 重连策略默认最多自动重试 8 次；用户完成启动后端、建号与取 Key 后，需在原生 MCP 设置界面点**重连**（`start_server` 会清重连状态）或重启宿主。
+  7. **已连接后的端口顺延自动对齐**：stdio 无参启动模式下，每次 MCP 工具调用前会同步一次 `openalgo-runtime.json` 的最新合法 `port`，并在变化时更新 `host` 与 `client.base_url`（文件瞬间读不到时沿用上次合法 host，绝不回退 5000）。显式传满 `argv`（`len(sys.argv) >= 3`）启动与 HTTP `init_for_http` 路径不受上述同步影响。
+  8. **明文 Key 不落 `app.json`、不进对话**：解析过程全部发生在本地 MCP 子进程内部，明文 Key 不写入 `config/app.json`、不写入日志文件，也不要求用户把明文 Key 粘贴到聊天里（`/apikey` 页面仅由用户本人查看保管）。
 
 ### 4.3 环境变量取值格式
 
-源码位置：`mcpserver.py:207-236`。
+源码锚点：上游原料 `mcp/mcpserver.py` 的 `_env_flag`（原料 `:207-209`，形参 `default="0"`）、`OPENALGO_MCP_TOOLSETS`/`ACTIVE_TOOLSETS`（`:221-230`）与 `READ_ONLY`（`:236`）。合成补丁在启动段插入代码后，成品 `app/mcp/mcpserver.py` 行号相对原料会后移，定位以函数/常量名为准。`OPENALGO_MCP_READ_ONLY` 在代码未传环境变量时形参缺省为 `"0"`，成品默认 `"1"` 来自预置 `config/app.json` 的 `env` 注入。
 
 | 环境变量 | 默认值与合法取值 | 行为说明 |
 |:--|:--|:--|
-| `OPENALGO_MCP_READ_ONLY` | 默认 `"1"`；布尔真值为 `"1"`、`"true"`、`"yes"`、`"on"` | 为真时不注册 14 个写工具，只暴露 37 个只读工具。 |
+| `OPENALGO_MCP_READ_ONLY` | 预置 `app.json` 注入 `"1"`（代码无 env 时形参缺省 `"0"`）；布尔真值为 `"1"`、`"true"`、`"yes"`、`"on"` | 为真时不注册 14 个写工具，只暴露 37 个只读工具。 |
 | `OPENALGO_MCP_TOOLSETS` | 预置默认 `orders,account,marketdata,research,utility`；英文逗号分隔字符串，合法集合 `orders,account,marketdata,research,utility` | 默认开放 5 个原生 toolsets 并开启只读档（写工具由 `OPENALGO_MCP_READ_ONLY=1` 原生不注册），用户可在原生 MCP 设置自行收窄 toolsets 或调整只读档。注意是 `marketdata` 一个词。非法值交集为空时原生会回退全开，因此只写合法值。 |
 
 ### 4.4 时序事实、缺 Key 提示与重连步骤
 
 - **启动先后**：OpenBitFun 启动时先执行内置 MiniApp 释放逻辑释放 MiniApp 文件（种子接缝挂接的 `ensure_runtime_synced` 只在释放根有种子运行时负载时做文件同步，**不调用 `openalgo_stop.py` 强杀后端**、不改写已存在的 live `app/.env`、不删除 `app/` 下未列名的用户文件），随后执行原生 MCP 服务器初始化链。
 - **后端不由释放或 MCP 启动**：MiniApp 释放只落文件，不启动 OpenAlgo 后端。后端由 MiniApp 前端执行 `python/python.exe openalgo_start.py` 拉起，由 NSH 2.0.0 前端启停（原生 `miniapp_worker_stop` 只停 JS worker 并发出 `miniapp-worker-stopped`，`miniapp_desktop` `stop_instance` 走原生路径，不再额外杀后端），后端就绪后写出 `openalgo-runtime.json`。
-- **首次自连报错含义**：尚未打开 MiniApp 启动后端、或尚未 `/setup` 建号并生成 API Key 时，MCP 自动连接会失败或在调用时报鉴权错误，不会伪造可用连接。
+- **首次自连报错含义**：尚未打开 MiniApp 启动后端（`openalgo-runtime.json` 缺合法 `port`）、或尚未 `/setup` 建号并生成 API Key 时，`mcpserver.py` 在 `mcp.run` 与 `initialize` 握手响应之前写 stderr 提示并以退出码 1 退出，原生 `initialize` 握手失败进入 `Failed`，不会伪造可用连接，也不会进入连接后的工具调用报鉴权错误。列表行显示 `Failed` 标签，点开详情弹窗即可在 `statusMessage` 中看到 `/setup` 建号、`/apikey` 取 Key 或先启动后端的指引。
 - **恢复步骤**：打开 OpenAlgo MiniApp 等后端自启就绪并写出 `openalgo-runtime.json` → 在界面 `/setup` 建管理员账户并登录、`/apikey` 生成 API Key（确保 `app/db/openalgo.db` 中已有加密 Key）→ 到 NSH **设置 → MCP** 对 `openalgo` 点一次「启动/重连」。后端重启若导致端口顺延，重连 `openalgo` 即重新读取 `openalgo-runtime.json` 的 `port` 对齐。
 
 ## 5. 内置 Agent 与中文新手资料库

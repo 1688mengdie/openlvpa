@@ -56,7 +56,7 @@ Agent 触发本技能后，用原生 `Read` 工具读取与本 `SKILL.md` 同目
 
 - 首次使用在 OpenAlgo 界面（或同源地址）进入 `/setup` 创建管理员账户。密码至少 8 位，且须同时包含大写字母、小写字母、数字，以及 `!@#$%^&*` 中至少一个特殊字符。
 - 登录后进入 `/apikey` 页面生成/查看 API Key：Key 为 64 位十六进制字符串，只完整显示一次（或按界面提示复制保存），数据库只存哈希。
-- 未建号/未生成可解密的 Key（或后端未启动导致 `openalgo-runtime.json` 无合法 `port`）时，`mcpserver.py` 会写 stderr 提示并 `sys.exit(1)`，原生 MCP 握手失败进入 `MCPServerStatus::Failed`（原生状态界面只显示 `Failed` 通用文案，详细 stderr 在宿主 debug 日志），**不会**用占位 Key 伪造 Connected，也不回退 `5000` 端口。此时如实提示用户先启动 MiniApp 后端并建号取 Key，完成后到原生 MCP 设置界面点「重连」（或重启宿主）才会恢复连接。
+- 未建号/未生成可解密的 Key（或后端未启动导致 `openalgo-runtime.json` 无合法 `port`）时，`mcpserver.py` 会在 `initialize` 握手响应前写 stderr 提示并 `sys.exit(1)`，原生 MCP 握手失败进入 `MCPServerStatus::Failed`，**不会**用占位 Key 伪造 Connected，也不回退 `5000` 端口。原生 MCP 列表行显示 `Failed` 状态标签；点击该服务器名称区域或右侧「… → 详情」打开原生详情弹窗，即可在 `statusMessage` 中看到 stderr 提示（缺 Key 时含 `/setup` 建号、`/apikey` 取 Key 指引，缺端口时含先打开 MiniApp 启动后端的指引，stderr 同时写宿主 debug 日志）。此时如实提示用户先启动 MiniApp 后端并建号取 Key，完成后到原生 MCP 设置界面点「重连」（或重启宿主）才会恢复连接。
 - Key 泄露时立即在 `/apikey` 重新生成并同步更新 MCP 配置。
 
 ### 3. OpenAlgo MCP 连接检查（默认只读）

@@ -1,7 +1,7 @@
 # 智能单、篮子单与拆单：批量下单语义与部分失败风控
 
 > - 来源：`docs/userguide/12-smart-orders/README.md`、`docs/userguide/13-basket-orders/README.md`、`docs/api/order-management/placesmartorder.md`、`basketorder.md`、`splitorder.md`
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/12-smart-orders/README.md`、`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/api/order-management/placesmartorder.md`、`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/api/order-management/basketorder.md`、`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/api/order-management/splitorder.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/12-smart-orders/README.md`、`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/13-basket-orders/README.md`、`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/api/order-management/placesmartorder.md`、`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/api/order-management/basketorder.md`、`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/api/order-management/splitorder.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
 > - 整理入库日期：2026-12-31
 > - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
