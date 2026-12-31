@@ -78,13 +78,13 @@ export function buildOpenAlgoRuntime(project, environment) {
     filter: (from) => !/(^|[\\/])(\.git|\.github|\.venv|node_modules|__pycache__|\.env)([\\/]|$)/.test(from) && !lstatSync(from).isSymbolicLink(),
   });
   writeFileSync(join(app, '.env'), mergeEnvText(readFileSync(join(app, '.sample.env'), 'utf8')), 'utf8');
-  for (const name of ['LICENSE', 'LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
+  for (const name of ['LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
     cpSync(fileURLToPath(new URL('../' + name, import.meta.url)), join(app, name));
   }
   writeFileSync(join(app, 'OPENALGO_LICENSE.txt'), [
     'OpenLVPA license notice',
-    'OpenLVPA main body: MIT License (see LICENSE-MIT in this directory).',
-    'OpenAlgo parts (upstream OpenAlgo and OpenLVPA OpenAlgo customizations): AGPL-3.0-only, no additional terms (see LICENSE-AGPL-3.0 and NOTICE in this directory).',
+    'OpenLVPA integration package main body: MIT License (LICENSE-MIT in this directory corresponds to LICENSE in the OpenLVPA integration repository root).',
+    'OpenAlgo backend and OpenLVPA OpenAlgo customizations: AGPL-3.0-only, no additional terms (see License.md and LICENSE-AGPL-3.0 in this directory, and NOTICE).',
     'Upstream OpenAlgo source: https://github.com/marketcalls/openalgo',
     'OpenLVPA corresponding source (all synthesis patches, MiniApp customization source and build scripts): https://github.com/1688mengdie/openlvpa',
     '',
@@ -109,7 +109,7 @@ export function buildOpenAlgoRuntime(project, environment) {
   }
   const webIndex = join(frontend, 'dist', 'index.html');
   const webHtml = readFileSync(webIndex, 'utf8');
-  const agplTag = '<div style="position:fixed;right:8px;bottom:4px;z-index:9999;font-size:11px;opacity:.8;background:rgba(255,255,255,.85)"><a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer">完整源码 (AGPL-3.0)</a></div>';
+  const agplTag = '<div style="position:fixed;right:8px;bottom:4px;z-index:9999;font-size:11px;opacity:.8;background:rgba(255,255,255,.85)"><a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer">完整源码 (AGPL-3.0)</a><a href="https://github.com/1688mengdie/openlvpa/blob/main/LICENSE-AGPL-3.0" target="_blank" rel="noopener noreferrer" style="margin-left:8px">许可 (License)</a></div>';
   writeFileSync(webIndex, webHtml.includes('完整源码 (AGPL-3.0)') ? webHtml : webHtml.replace('</body>', agplTag + '</body>'), 'utf8');
   landMiniAppDocs(app);
 }
@@ -309,14 +309,19 @@ function patchOpenAlgoNativeDataRoutes(app) {
     'CRYPTO_BROKERS: set[str] = {"coindcx", "deltaexchange", "binance", "okx", "bybit"}\n',
   );
   replaceOnce(
+    'utils/constants.py',
+    'FNO_EXCHANGES: set[str] = {\n    EXCHANGE_NFO,\n    EXCHANGE_BFO,\n    EXCHANGE_MCX,\n    EXCHANGE_CDS,\n    EXCHANGE_BCD,\n    EXCHANGE_NCDEX,\n    EXCHANGE_NCO,\n} | CRYPTO_EXCHANGES\n',
+    'FNO_EXCHANGES: set[str] = {\n    EXCHANGE_NFO,\n    EXCHANGE_BFO,\n    EXCHANGE_MCX,\n    EXCHANGE_CDS,\n    EXCHANGE_BCD,\n    EXCHANGE_NCDEX,\n    EXCHANGE_NCO,\n} | CRYPTO_EXCHANGES | {"SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"}\n',
+  );
+  replaceOnce(
+    'utils/symbol_utils.py',
+    '    if exchange in FNO_EXCHANGES - CRYPTO_EXCHANGES:\n        return symbol.endswith("FUT")\n',
+    '    if exchange in FNO_EXCHANGES - CRYPTO_EXCHANGES:\n        if exchange in ("SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"):\n            return symbol.endswith("FUT") or not symbol.endswith(("CE", "PE"))\n        return symbol.endswith("FUT")\n',
+  );
+  replaceOnce(
     'restx_api/data_schemas.py',
     'F_AND_O_EXCHANGES = ["NFO", "BFO", "MCX", "CDS", "NCO", "BCD", "NCDEX", "CRYPTO"]\n',
     'F_AND_O_EXCHANGES = ["NFO", "BFO", "MCX", "CDS", "NCO", "BCD", "NCDEX", "CRYPTO", "SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX"]\n',
-  );
-  replaceOnce(
-    'services/historify_service.py',
-    'FNO_EXCHANGES = sorted(_CENTRAL_FNO_EXCHANGES)\n',
-    'FNO_EXCHANGES = sorted(set(_CENTRAL_FNO_EXCHANGES) | {"SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX"})\n',
   );
   // G14: domestic futures carry instrumenttype FUT without a FUT symbol suffix; group by segment.
   replaceOnce(
@@ -344,8 +349,42 @@ function patchOpenAlgoNativeDataRoutes(app) {
   );
   replaceOnce(
     'mcp/mcpserver.py',
+    'from openalgo import api, ta\n',
+    [
+      'from openalgo import api, ta',
+      '',
+      '',
+      'def _lvpa_runtime_port():',
+      '    try:',
+      '        from pathlib import Path',
+      '        raw = json.loads(Path(__file__).resolve().parents[2].joinpath("openalgo-runtime.json").read_text(encoding="utf-8")).get("port")',
+      '        return raw if isinstance(raw, int) and not isinstance(raw, bool) and 0 < raw <= 65535 else None',
+      '    except Exception:',
+      '        return None',
+      '',
+      '',
+      '_lvpa_stdio_runtime_port = False',
+      '',
+      '',
+      'def _lvpa_sync_host():',
+      '    global host',
+      '    if not _lvpa_stdio_runtime_port:',
+      '        return',
+      '    port = _lvpa_runtime_port()',
+      '    if port is not None and host != f"http://127.0.0.1:{port}":',
+      '        host = f"http://127.0.0.1:{port}"',
+      '        if client is not None:',
+      '            client.base_url = f"{host}/api/v1/"',
+      '',
+      '',
+    ].join('\n'),
+  );
+  replaceOnce(
+    'mcp/mcpserver.py',
     '    if len(sys.argv) < 3:\n        raise ValueError("API key and host must be provided as command line arguments")\n\n    api_key = sys.argv[1]\n    host = sys.argv[2]\n',
     [
+      '    _lvpa_stdio_runtime_port = len(sys.argv) < 3',
+      '',
       '    if len(sys.argv) < 3:',
       '        import base64',
       '        import hashlib',
@@ -357,14 +396,12 @@ function patchOpenAlgoNativeDataRoutes(app) {
       '',
       '        release_root = Path(__file__).resolve().parents[2]',
       '        app_dir = release_root / "app"',
-      '        port = None',
-      '        try:',
-      '            port = json.loads((release_root / "openalgo-runtime.json").read_text(encoding="utf-8")).get("port")',
-      '        except Exception:',
-      '            port = None',
-      '        host = sys.argv[2] if len(sys.argv) > 2 else (',
-      '            f"http://127.0.0.1:{port}" if isinstance(port, int) and 0 < port <= 65535 else "http://127.0.0.1:5000"',
-      '        )',
+      '        port = _lvpa_runtime_port()',
+      '        if port is None:',
+      '            sys.stderr.write("OpenAlgo runtime port not available in openalgo-runtime.json; open OpenAlgo MiniApp to start the backend, then reconnect MCP.\\n")',
+      '            sys.stderr.flush()',
+      '            sys.exit(1)',
+      '        host = f"http://127.0.0.1:{port}"',
       '        env_values = dotenv_values(app_dir / ".env")',
       '        pepper = env_values.get("API_KEY_PEPPER") or os.getenv("API_KEY_PEPPER") or ""',
       '        salt_raw = (env_values.get("FERNET_SALT") or os.getenv("FERNET_SALT") or "").strip()',
@@ -374,37 +411,45 @@ function patchOpenAlgoNativeDataRoutes(app) {
       '            salt = bytes.fromhex(salt_raw) if len(salt_raw) >= 32 else b"openalgo_static_salt"',
       '        except ValueError:',
       '            salt = b"openalgo_static_salt"',
-      '        if pepper:',
-      '            digest = hashlib.pbkdf2_hmac("sha256", pepper.encode(), salt, 100000, dklen=32)',
-      '            fernet = Fernet(base64.urlsafe_b64encode(digest))',
-      '            db_rel = db_url.split("sqlite:///", 1)[1] if "sqlite:///" in db_url else "db/openalgo.db"',
-      '            db_path = Path(db_rel)',
-      '            if not db_path.is_absolute():',
-      '                db_path = app_dir / db_path',
-      '            if db_path.is_file():',
-      '                conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True, timeout=2)',
-      '                try:',
-      '                    rows = conn.execute("SELECT api_key_encrypted FROM api_keys ORDER BY id").fetchall()',
-      '                finally:',
-      '                    conn.close()',
-      '                for (enc,) in rows:',
-      '                    if not enc:',
-      '                        continue',
+      '        try:',
+      '            if pepper:',
+      '                digest = hashlib.pbkdf2_hmac("sha256", pepper.encode(), salt, 100000, dklen=32)',
+      '                fernet = Fernet(base64.urlsafe_b64encode(digest))',
+      '                db_path = db_url.split("sqlite:///", 1)[1] if "sqlite:///" in db_url else "db/openalgo.db"',
+      '                db_path = Path(db_path)',
+      '                if not db_path.is_absolute():',
+      '                    db_path = app_dir / db_path',
+      '                if db_path.is_file():',
+      '                    conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True, timeout=2)',
       '                    try:',
-      '                        api_key = fernet.decrypt(enc.encode()).decode()',
-      '                        if api_key:',
-      '                            break',
-      '                    except Exception:',
-      '                        continue',
+      '                        rows = conn.execute("SELECT api_key_encrypted FROM api_keys ORDER BY id").fetchall()',
+      '                    finally:',
+      '                        conn.close()',
+      '                    for (enc,) in rows:',
+      '                        if not enc:',
+      '                            continue',
+      '                        try:',
+      '                            api_key = fernet.decrypt(enc.encode()).decode()',
+      '                            if api_key:',
+      '                                break',
+      '                        except Exception:',
+      '                            continue',
+      '        except Exception:',
+      '            api_key = None',
       '        if not api_key:',
       '            sys.stderr.write("[OpenAlgo MCP] API key not configured: create an account at /setup and generate a key at /apikey in OpenAlgo MiniApp.\\n")',
       '            sys.stderr.flush()',
-      '            api_key = "<not-configured>"',
+      '            sys.exit(1)',
       '    else:',
       '        api_key = sys.argv[1]',
       '        host = sys.argv[2]',
       '',
     ].join('\n'),
+  );
+  replaceOnce(
+    'mcp/mcpserver.py',
+    '        @functools.wraps(fn)\n        def wrapper(*args, **kwargs):\n            result = fn(*args, **kwargs)\n',
+    '        @functools.wraps(fn)\n        def wrapper(*args, **kwargs):\n            _lvpa_sync_host()\n            result = fn(*args, **kwargs)\n',
   );
 }
 

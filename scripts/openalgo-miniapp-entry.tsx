@@ -682,6 +682,7 @@ const DocsLauncher = () => {
         <button type="button" style={btnStyle} onClick={() => setOpen('README.md')}>{t('Open documentation')}</button>
         <button type="button" style={btnStyle} onClick={() => setOpen(DOC_INDEX['DISCLAIMER.md'] !== undefined ? 'DISCLAIMER.md' : 'README.md')}>{t('Disclaimer')}</button>
         <a href="https://github.com/1688mengdie/openlvpa" onClick={(e) => { e.preventDefault(); openExternalUrl('https://github.com/1688mengdie/openlvpa'); }} style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>完整源码 (AGPL-3.0)</a>
+        <a href="https://github.com/1688mengdie/openlvpa/blob/main/LICENSE-AGPL-3.0" target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openExternalUrl('https://github.com/1688mengdie/openlvpa/blob/main/LICENSE-AGPL-3.0'); }} style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>许可 (License)</a>
       </div>
       {open !== null ? <DocsOverlay initialKey={open} onClose={() => setOpen(null)} /> : null}
     </>
