@@ -1,5 +1,5 @@
-import { t } from 'openalgo-t';
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useEffect, useState, useSyncExternalStore } from 'react';
+import { parse as parseModule } from 'rolldown/parseAst';
 import { createRoot } from 'react-dom/client';
 import './src/index.css';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -9,6 +9,21 @@ import App from './src/App.tsx';
 const w = globalThis as any;
 const BASE = 'http://127.0.0.1/';
 const call = (m: string, p: any = {}) => w.app.call(m, p || {});
+const MINI_ROWS: Record<string, Record<string, string>> = {
+  "Getting started": { "zh-CN": "新手入门", "zh-TW": "新手入門", "en-US": "Getting started" },
+  "Agent and MCP": { "zh-CN": "Agent 与 MCP", "zh-TW": "Agent 與 MCP", "en-US": "Agent and MCP" },
+  "Strategy and indicators": { "zh-CN": "策略与指标", "zh-TW": "策略與指標", "en-US": "Strategy and indicators" },
+  "Disclaimer and licenses": { "zh-CN": "免责声明与许可", "zh-TW": "免責聲明與許可", "en-US": "Disclaimer and licenses" },
+  "Remote access and operations": { "zh-CN": "远控与运维", "zh-TW": "遠控與運維", "en-US": "Remote access and operations" },
+  "User guide and documentation": { "zh-CN": "使用指南与文档", "zh-TW": "使用指南與文件", "en-US": "User guide and documentation" },
+  "Close documentation": { "zh-CN": "关闭", "zh-TW": "關閉", "en-US": "Close" },
+  "Open documentation": { "zh-CN": "文档", "zh-TW": "說明文件", "en-US": "Docs" },
+  "Disclaimer": { "zh-CN": "免责声明", "zh-TW": "免責聲明", "en-US": "Disclaimer" },
+  "Failed to load document": { "zh-CN": "加载文档失败", "zh-TW": "載入文件失敗", "en-US": "Failed to load document" },
+  "Loading...": { "zh-CN": "加载中…", "zh-TW": "載入中…", "en-US": "Loading..." },
+  "Retry": { "zh-CN": "重试", "zh-TW": "重試", "en-US": "Retry" },
+};
+const t = (en: string) => w.app?.t?.(MINI_ROWS[en] || { 'en-US': en }, en) ?? en;
 const _origFetch = w.fetch.bind(w);
 const _OrigXHR = w.XMLHttpRequest;
 const _OrigEventSource = w.EventSource;
@@ -149,6 +164,17 @@ w.fetch = async (input: any, init: any = {}) => {
   const bytes = r.bodyBase64 ? b64ToU8(r.bodyBase64) : new TextEncoder().encode(r.body ?? '');
   const empty = r.status === 204 || r.status === 304;
   return new Response(empty ? null : bytes, { status: r.status || 200, headers: hdrs });
+};
+
+w.__oaLoadCustomModule = async (url: string) => {
+  const r = await fetch(url, { credentials: 'same-origin' });
+  if (!r.ok) throw new Error('indicator http ' + r.status);
+  const src = await r.text();
+  const ast = parseModule(src);
+  const def: any = (ast as any).body.find((n: any) => n.type === 'ExportDefaultDeclaration');
+  if (!def) throw new Error('custom indicator has no default export');
+  let expr = src.slice(def.start, def.end);
+  return { default: new Function('return (' + expr + ')')() };
 };
 
 class BridgeXHR {
@@ -554,7 +580,7 @@ const renderMarkdown = (md: string, current: string, docs: Record<string, string
       i += 2;
       const rows: string[] = [];
       while (i < lines.length && /^\s*\|/.test(lines[i])) {
-        rows.push('<tr>' + cells(lines[i]).map((c) => `<td style="border:1px solid #333a46;padding:5px 8px">${renderInlineMd(c, current, docs)}</td>`).join('') + '</tr>');
+        rows.push('<tr>' + cells(line).map((c) => `<td style="border:1px solid #333a46;padding:5px 8px">${renderInlineMd(c, current, docs)}</td>`).join('') + '</tr>');
         i++;
       }
       html.push(`<div style="overflow:auto"><table style="border-collapse:collapse;margin:8px 0;width:100%"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`);
@@ -586,7 +612,8 @@ const DOC_CATEGORIES: Array<{ key: string; match: (k: string) => boolean }> = [
   { key: 'Disclaimer and licenses', match: (k) => /^(DISCLAIMER|LICENSE|NOTICE|CHANGELOG|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT)/i.test(k) },
   { key: 'Remote access and operations', match: () => true },
 ];
-const DocsOverlay = ({ initialKey, onClose, locale }: { initialKey: string; onClose: () => void; locale: string }) => {
+const DocsOverlay = ({ initialKey, onClose }: { initialKey: string; onClose: () => void }) => {
+  useSyncExternalStore(subscribeLocale, getLocale, getLocale);
   const docs = DOC_INDEX;
   const keys = DOC_KEYS;
   const [current, setCurrent] = useState(initialKey && docs[initialKey] !== undefined ? initialKey : 'README.md');
@@ -628,7 +655,7 @@ const DocsOverlay = ({ initialKey, onClose, locale }: { initialKey: string; onCl
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', borderBottom: '1px solid #2a303b', background: '#1b2029' }}>
           <strong style={{ fontSize: 14 }}>{t('User guide and documentation')}</strong>
           <span style={{ opacity: 0.65, fontSize: 12, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{current}</span>
-          <a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer" style={{ color: '#60a5fa', fontSize: 12, textDecoration: 'none' }}>完整源码 (AGPL-3.0)</a>
+          <a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openExternalUrl('https://github.com/1688mengdie/openlvpa'); }} style={{ color: '#60a5fa', fontSize: 12, textDecoration: 'none' }}>完整源码 (AGPL-3.0)</a>
           <button type="button" onClick={onClose} style={{ background: '#2b3342', color: '#e6e8eb', border: '1px solid #3c4658', borderRadius: 5, padding: '4px 12px', cursor: 'pointer', fontSize: 12 }}>{t('Close documentation')}</button>
         </div>
         <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
@@ -658,7 +685,8 @@ const DocsOverlay = ({ initialKey, onClose, locale }: { initialKey: string; onCl
     </div>
   );
 };
-const DocsLauncher = ({ locale }: { locale: string }) => {
+const DocsLauncher = () => {
+  useSyncExternalStore(subscribeLocale, getLocale, getLocale);
   const [open, setOpen] = useState<string | null>(null);
   const btnStyle: any = { background: 'rgba(30,34,42,0.85)', color: '#d1d5db', border: '1px solid rgba(128,128,128,0.35)', borderRadius: 4, padding: '2px 8px', fontSize: 11, cursor: 'pointer' };
   return (
@@ -666,28 +694,50 @@ const DocsLauncher = ({ locale }: { locale: string }) => {
       <div style={{ position: 'fixed', right: 8, bottom: 6, zIndex: 9999, display: 'flex', gap: 6, alignItems: 'center' }}>
         <button type="button" style={btnStyle} onClick={() => setOpen('README.md')}>{t('Open documentation')}</button>
         <button type="button" style={btnStyle} onClick={() => setOpen(DOC_INDEX['DISCLAIMER.md'] !== undefined ? 'DISCLAIMER.md' : 'README.md')}>{t('Disclaimer')}</button>
-        <a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>完整源码 (AGPL-3.0)</a>
+        <a href="https://github.com/1688mengdie/openlvpa" onClick={(e) => { e.preventDefault(); openExternalUrl('https://github.com/1688mengdie/openlvpa'); }} style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>完整源码 (AGPL-3.0)</a>
       </div>
-      {open !== null ? <DocsOverlay initialKey={open} onClose={() => setOpen(null)} locale={locale} /> : null}
+      {open !== null ? <DocsOverlay initialKey={open} onClose={() => setOpen(null)} /> : null}
     </>
   );
 };
 
 installGlobalErrorReporter();
 const root = createRoot(document.getElementById('root')!);
+const subscribeLocale = (cb: () => void) => {
+  const list = w.app?._lifecycleHandlers?.localeChange;
+  w.app?.onLocaleChange?.(cb);
+  return () => {
+    const i = list?.indexOf(cb) ?? -1;
+    if (i >= 0) list.splice(i, 1);
+  };
+};
+const getLocale = () => w.app?.locale || 'en-US';
+
 const Host = () => {
-  const [locale, setLocale] = useState<string>(() => w.app?.locale || 'en-US');
+  useSyncExternalStore(subscribeLocale, getLocale, getLocale);
+  const [backendState, setBackendState] = useState<'starting' | 'ready' | 'offline'>('starting');
   useEffect(() => {
-    w.app?.onLocaleChange?.((next: any) => {
-      const s = typeof next === 'string' ? next : next?.locale;
-      setLocale(s || w.app?.locale || 'en-US');
-    });
+    let cancelled = false;
+    const check = () => call('http', { method: 'GET', path: '/health/status', timeoutMs: 5000 })
+      .then((r: any) => { if (!cancelled && r && r.status === 200) { setBackendState('ready'); clearInterval(timer); } })
+      .catch(() => { if (!cancelled) setBackendState('offline'); });
+    void Promise.resolve(call('ensureBackend', {})).catch(() => { if (!cancelled) setBackendState('offline'); });
+    void check();
+    const timer = setInterval(() => { if (!cancelled) void check(); }, 3000);
+    return () => { cancelled = true; clearInterval(timer); };
   }, []);
+  const banner = backendState === 'ready' ? '' : w.app.t(
+    backendState === 'starting'
+      ? { 'en-US': 'OpenAlgo backend starting...', 'zh-CN': 'OpenAlgo 后端启动中…', 'zh-TW': 'OpenAlgo 後端啟動中…' }
+      : { 'en-US': 'OpenAlgo backend offline, retrying...', 'zh-CN': 'OpenAlgo 后端未连接，正在重试…', 'zh-TW': 'OpenAlgo 後端未連接，正在重試…' },
+    backendState === 'starting' ? 'OpenAlgo backend starting...' : 'OpenAlgo backend offline, retrying...',
+  );
   return (
     <StrictMode>
       <ErrorBoundary>
-        <App key={locale} />
-        <DocsLauncher locale={normLang(locale)} />
+        <App />
+        {banner ? <div style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 100001, textAlign: 'center', fontSize: 12, padding: '2px 8px', background: 'rgba(30,34,42,0.92)', color: '#d1d5db', pointerEvents: 'none' }}>{banner}</div> : null}
+        <DocsLauncher />
       </ErrorBoundary>
     </StrictMode>
   );

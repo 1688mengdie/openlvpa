@@ -109,19 +109,11 @@ export function buildOpenAlgoRuntime(project, environment) {
   } finally {
     rmSync(join(frontend, 'node_modules'), { recursive: true, force: true });
   }
+  const webIndex = join(frontend, 'dist', 'index.html');
+  const webHtml = readFileSync(webIndex, 'utf8');
+  const agplTag = '<div style="position:fixed;left:8px;bottom:4px;z-index:9999;font-size:11px;opacity:.8;background:rgba(255,255,255,.85)"><a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer">完整源码 (AGPL-3.0)</a></div>';
+  writeFileSync(webIndex, webHtml.includes('完整源码 (AGPL-3.0)') ? webHtml : webHtml.replace('</body>', agplTag + '</body>'), 'utf8');
   landMiniAppDocs(app);
-  const distDir = join(frontend, 'miniapp-dist');
-  const chunksOut = join(app, 'miniapp-chunks');
-  rmSync(chunksOut, { recursive: true, force: true });
-  mkdirSync(chunksOut, { recursive: true });
-  const entryJs = join(distDir, 'entry.js');
-  if (!existsSync(entryJs)) throw new Error('miniapp-dist entry.js missing');
-  cpSync(entryJs, join(chunksOut, 'entry.js'));
-  rmSync(entryJs, { force: true });
-  if (existsSync(join(distDir, 'chunks'))) {
-    cpSync(join(distDir, 'chunks'), join(chunksOut, 'chunks'), { recursive: true });
-    rmSync(join(distDir, 'chunks'), { recursive: true, force: true });
-  }
 }
 
 function collectMiniAppDocs() {
@@ -286,15 +278,15 @@ function patchOpenAlgoNativeDataRoutes(app) {
     'database/market_calendar_db.py',
     '    "CRYPTO": {"start_offset": 0, "end_offset": 86399000},  # 00:00 - 23:59:59 (24/7)\n}',
     '    "CRYPTO": {"start_offset": 0, "end_offset": 86399000},  # 00:00 - 23:59:59 (24/7)\n'
-    + '    "SHFE": {"start_offset": 23400000, "end_offset": 45000000},  # 09:00 - 15:00 CST\n'
-    + '    "DCE": {"start_offset": 23400000, "end_offset": 45000000},\n'
-    + '    "CZCE": {"start_offset": 23400000, "end_offset": 45000000},\n'
-    + '    "CFFEX": {"start_offset": 23400000, "end_offset": 45000000},\n'
-    + '    "INE": {"start_offset": 23400000, "end_offset": 45000000},\n'
-    + '    "GFEX": {"start_offset": 23400000, "end_offset": 45000000},\n'
-    + '    "SH": {"start_offset": 25200000, "end_offset": 45000000},  # 09:30 - 15:00 CST\n'
-    + '    "SZ": {"start_offset": 25200000, "end_offset": 45000000},\n'
-    + '    "BJ": {"start_offset": 25200000, "end_offset": 45000000},\n'
+    + '    "SHFE": {"start_offset": 32400000, "end_offset": 54000000},  # 09:00 - 15:00 CST\n'
+    + '    "DCE": {"start_offset": 32400000, "end_offset": 54000000},\n'
+    + '    "CZCE": {"start_offset": 32400000, "end_offset": 54000000},\n'
+    + '    "CFFEX": {"start_offset": 32400000, "end_offset": 54000000},\n'
+    + '    "INE": {"start_offset": 32400000, "end_offset": 54000000},\n'
+    + '    "GFEX": {"start_offset": 32400000, "end_offset": 54000000},\n'
+    + '    "SH": {"start_offset": 34200000, "end_offset": 54000000},  # 09:30 - 15:00 CST\n'
+    + '    "SZ": {"start_offset": 34200000, "end_offset": 54000000},\n'
+    + '    "BJ": {"start_offset": 34200000, "end_offset": 54000000},\n'
     + '}',
   );
   replaceOnce(
@@ -311,27 +303,6 @@ function patchOpenAlgoNativeDataRoutes(app) {
     + '    ("SZ", "Equity"),\n'
     + '    ("BJ", "Equity"),\n'
     + ']\n',
-  );
-  replaceOnce(
-    'blueprints/python_strategy.py',
-    '    offered = [\n        (code, description)\n        for code, description in STRATEGY_EXCHANGE_NAMES\n        if code in SUPPORTED_EXCHANGES\n        and (broker_type is None or (code in CRYPTO_EXCHANGES) == (broker_type == "crypto"))\n    ]\n'
-    + '    if not offered:\n        offered = [(c, d) for c, d in STRATEGY_EXCHANGE_NAMES if c in SUPPORTED_EXCHANGES]\n',
-    '    from flask import session as _flask_session\n\n'
-    + '    _cn_codes = {"SH", "SZ", "BJ", "SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX"}\n'
-    + '    _cn_allowed = set()\n'
-    + '    if _flask_session.get("broker") in ("cngm", "cntqsdk", "cnhistory", "cnquotes"):\n'
-    + '        from utils.plugin_loader import get_broker_capabilities as _get_caps\n\n'
-    + '        _cn_allowed = set((_get_caps(_flask_session.get("broker")) or {}).get("supported_exchanges") or []) & _cn_codes\n'
-    + '    offered = [\n'
-    + '        (code, description)\n'
-    + '        for code, description in STRATEGY_EXCHANGE_NAMES\n'
-    + '        if code in SUPPORTED_EXCHANGES\n'
-    + '        and (\n'
-    + '            (code in _cn_codes and code in _cn_allowed)\n'
-    + '            or (code not in _cn_codes and (broker_type is None or (code in CRYPTO_EXCHANGES) == (broker_type == "crypto")))\n'
-    + '        )\n'
-    + '    ]\n'
-    + '    if not offered:\n        offered = [(c, d) for c, d in STRATEGY_EXCHANGE_NAMES if c in _cn_allowed or (c not in _cn_codes and c in SUPPORTED_EXCHANGES)]\n',
   );
   // G15: broker/exchange constant tables.
   replaceOnce(
@@ -405,7 +376,7 @@ export function inlineOpenAlgoMiniAppBundle() {
   const stylePath = join(assetsDir, 'style.css');
   writeFileSync(stylePath, readFileSync(stylePath, 'utf8') + '\n' + css + '\n', 'utf8');
   const uiPath = join(assetsDir, 'ui.js');
-  const bundle = readFileSync(uiPath, 'utf8');
+  const bundle = readFileSync(join(dist, 'ui.js'), 'utf8');
   const checkDir = mkdtempSync(join(tmpdir(), 'lvpa-check-'));
   try {
     const checkFile = join(checkDir, 'ui.mjs');
@@ -414,6 +385,8 @@ export function inlineOpenAlgoMiniAppBundle() {
   } finally {
     rmSync(checkDir, { recursive: true, force: true });
   }
+  writeFileSync(uiPath, bundle, 'utf8');
+  rmSync(dist, { recursive: true, force: true });
   writeSeedStamp([
     { label: 'bundle-assets', dir: assetsDir },
     { label: 'app', dir: join(payloadRoot, 'app') },

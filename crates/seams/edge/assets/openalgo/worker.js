@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const RUNTIME_FILE = path.join(ROOT_DIR, 'openalgo-runtime.json');
@@ -7,6 +8,7 @@ const DOCS_DIR = path.join(ROOT_DIR, 'app', 'docs');
 const cookies = new Map();
 const controllers = new Map();
 const docCache = new Map();
+let ensureInFlight = null;
 let nextStream = 0;
 let csrfCache = { cookie: '', token: '' };
 let runtimeCache = { value: null, expiresAt: 0 };
@@ -366,9 +368,41 @@ function wsClose(params) {
   return { closed: true };
 }
 
+async function ensureBackend() {
+  const existing = await flaskPort(true);
+  if (existing) return { ok: true, port: existing, reused: true };
+  if (ensureInFlight) return ensureInFlight;
+  ensureInFlight = (async () => {
+    try {
+      const pyExe = path.join(ROOT_DIR, 'python', 'python.exe');
+      const startScript = path.join(ROOT_DIR, 'openalgo_start.py');
+      const child = spawn(pyExe, [startScript], {
+        cwd: ROOT_DIR,
+        windowsHide: true,
+        detached: true,
+        stdio: 'ignore',
+        env: { ...process.env, OPENLVPA_HOST_PID: String(process.ppid) },
+      });
+      child.on('error', () => {});
+      child.unref();
+      const deadline = Date.now() + 60000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const port = await flaskPort(true);
+        if (port) return { ok: true, port };
+      }
+      return { ok: false, error: 'backend start timeout' };
+    } finally {
+      ensureInFlight = null;
+    }
+  })();
+  return ensureInFlight;
+}
+
 module.exports = {
   http,
   doc,
+  ensureBackend,
   wsOpen,
   wsSend,
   wsClose,

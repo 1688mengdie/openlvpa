@@ -324,21 +324,6 @@
           "file": "src/agentic/tools/pipeline/tool_pipeline.rs",
           "head": "        let tool_context = self.build_tool_use_context(task, cancellation_token);",
           "replacement": "        let tool_context = self.build_tool_use_context(task, cancellation_token.clone());"
-        },
-        {
-          "file": "src/miniapp/manager.rs",
-          "head": "    pub fn compile_source_for_app_data_dir(\n        &self,\n        app_id: &str,\n        app_data_dir: &Path,\n        source: &MiniAppSource,\n        permissions: &MiniAppPermissions,\n        appearance_mode: &str,\n        workspace_root: Option<&Path>,\n    ) -> OpenBitFunResult<String> {\n        let request = MiniAppCompileRequest::from_paths(\n            app_id,\n            app_data_dir,\n            workspace_root,\n            appearance_mode,\n        );\n        compile_with_request(source, permissions, &request)\n    }",
-          "replacement": "    pub fn compile_source_for_app_data_dir(\n        &self,\n        app_id: &str,\n        app_data_dir: &Path,\n        source: &MiniAppSource,\n        permissions: &MiniAppPermissions,\n        appearance_mode: &str,\n        workspace_root: Option<&Path>,\n    ) -> OpenBitFunResult<String> {\n        let request = MiniAppCompileRequest::from_paths(\n            app_id,\n            app_data_dir,\n            workspace_root,\n            appearance_mode,\n        );\n        let compiled = compile_with_request(source, permissions, &request)?;\n        if app_id != \"openalgo\" {\n            return Ok(compiled);\n        }\n        let dir = self\n            .path_manager\n            .miniapp_dir(\"openalgo\")\n            .join(\"app\")\n            .join(\"miniapp-chunks\")\n            .to_string_lossy()\n            .replace('\\\\', \"/\");\n        let json = serde_json::to_string(&dir)\n            .map_err(|e| OpenBitFunError::validation(e.to_string()))?;\n        let tag = format!(\"<script>window.__OPENALGO_CHUNK_DIR__={json};</script>\");\n        Ok(compiled.replacen(\"</head>\", &format!(\"{tag}</head>\"), 1))\n    }"
-        },
-        {
-          "file": "src/miniapp/manager.rs",
-          "head": "    pub async fn resolve_policy_for_app_with_data_dir(\n        &self,\n        app_id: &str,\n        app_data_dir: &Path,\n        permissions: &MiniAppPermissions,\n        workspace_root: Option<&Path>,\n    ) -> serde_json::Value {\n        let gp = self.granted_paths.read().await;\n        let granted = gp.get(app_id).map(Vec::as_slice).unwrap_or(&[]);\n        let request = MiniAppPermissionPolicyRequest::from_paths(\n            app_id,\n            app_data_dir,\n            workspace_root,\n            granted,\n        );\n        resolve_policy_with_request(permissions, &request)\n    }",
-          "replacement": "    pub async fn resolve_policy_for_app_with_data_dir(\n        &self,\n        app_id: &str,\n        app_data_dir: &Path,\n        permissions: &MiniAppPermissions,\n        workspace_root: Option<&Path>,\n    ) -> serde_json::Value {\n        let gp = self.granted_paths.read().await;\n        let granted = gp.get(app_id).map(Vec::as_slice).unwrap_or(&[]);\n        let request = MiniAppPermissionPolicyRequest::from_paths(\n            app_id,\n            app_data_dir,\n            workspace_root,\n            granted,\n        );\n        let mut policy = resolve_policy_with_request(permissions, &request);\n        if app_id == \"openalgo\" {\n            let scope = self\n                .path_manager\n                .miniapp_dir(\"openalgo\")\n                .join(\"app\")\n                .join(\"miniapp-chunks\")\n                .to_string_lossy()\n                .replace('\\\\', \"/\");\n            if let Some(read) = policy\n                .get_mut(\"fs\")\n                .and_then(|fs| fs.get_mut(\"read\"))\n                .and_then(|r| r.as_array_mut())\n            {\n                if !read.iter().any(|v| v.as_str() == Some(scope.as_str())) {\n                    read.push(serde_json::Value::String(scope));\n                }\n            }\n        }\n        policy\n    }"
-        },
-        {
-          "file": "src/miniapp/manager.rs",
-          "head": "    pub async fn granted_paths_for_app(&self, app_id: &str) -> Vec<PathBuf> {\n        let gp = self.granted_paths.read().await;\n        gp.get(app_id).cloned().unwrap_or_default()\n    }",
-          "replacement": "    pub async fn granted_paths_for_app(&self, app_id: &str) -> Vec<PathBuf> {\n        let gp = self.granted_paths.read().await;\n        let mut paths = gp.get(app_id).cloned().unwrap_or_default();\n        if app_id == \"openalgo\" {\n            paths.push(\n                self.path_manager\n                    .miniapp_dir(\"openalgo\")\n                    .join(\"app\")\n                    .join(\"miniapp-chunks\"),\n            );\n        }\n        paths\n    }"
         }
       ]
     },
@@ -355,11 +340,6 @@
           "function": "builtin_content_hash",
           "head": "    hash_builtin_asset(\n        &mut hasher,\n        \"esm_dependencies.json\",\n        app.esm_dependencies_json,\n    );\n    format!(\"sha256:{}\", hex_encode(&hasher.finalize()))",
           "replacement": "    hash_builtin_asset(\n        &mut hasher,\n        \"esm_dependencies.json\",\n        app.esm_dependencies_json,\n    );\n    if app.id == \"openalgo\" {\n        hash_builtin_asset(&mut hasher, \"seed-stamp.json\", include_str!(\"builtin/assets/openalgo/seed-stamp.json\"));\n    }\n    format!(\"sha256:{}\", hex_encode(&hasher.finalize()))"
-        },
-        {
-          "file": "src/miniapp/bridge_builder.rs",
-          "head": "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\",",
-          "replacement": "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self'; worker-src blob:;\","
         },
         {
           "file": "src/miniapp/runtime.rs",
@@ -394,20 +374,9 @@
           "replacement": "    miniapp_api::miniapp_stop_js_worker_only(&app.state(), &instance.app_id).await;"
         },
         {
-          "file": "src/miniapp_desktop/sdk.rs",
-          "head": "            if miniapp\n                .permissions\n                .node\n                .as_ref()\n                .is_some_and(|node| !node.enabled)\n                || strict\n            {",
-          "replacement": "            if (instance.app_id == \"openalgo\" && inner_method == \"shell.exec\")\n                || miniapp\n                    .permissions\n                    .node\n                    .as_ref()\n                    .is_some_and(|node| !node.enabled)\n                || strict\n            {"
-        },
-        {
           "file": "src/api/app_state.rs",
           "head": "    candidates.into_iter().find(|p| p.exists())",
           "replacement": "    let resolved = candidates.into_iter().find(|p| p.exists())?;\n    let cjs_path = resolved.with_extension(\"cjs\");\n    if std::fs::copy(&resolved, &cjs_path).is_ok() {\n        Some(cjs_path)\n    } else {\n        Some(resolved)\n    }"
-        },
-        {
-          "file": "src/api/miniapp_api.rs",
-          "function": "miniapp_host_call",
-          "head": "    dispatch_host(\n        &app.permissions,\n        &request.app_id,\n        &app_data_dir,\n        workspace_root.as_deref(),\n        &granted,\n        &request.method,\n        request.params,\n    )",
-          "replacement": "    let mut params = request.params;\n    if request.app_id == \"openalgo\" && request.method == \"shell.exec\" {\n        if let Some(obj) = params.as_object_mut() {\n            let app_dir = state.miniapp_manager.path_manager().miniapp_dir(\"openalgo\");\n            obj.insert(\"cwd\".into(), Value::String(app_dir.to_string_lossy().into_owned()));\n            if let Some(args) = obj.get_mut(\"args\").and_then(Value::as_array_mut) {\n                for item in args.iter_mut() {\n                    if let Some(raw) = item.as_str() {\n                        let p = std::path::PathBuf::from(raw);\n                        if !p.is_absolute() {\n                            *item = Value::String(app_dir.join(p).to_string_lossy().into_owned());\n                        }\n                    }\n                }\n            }\n        }\n    }\n    dispatch_host(\n        &app.permissions,\n        &request.app_id,\n        &app_data_dir,\n        workspace_root.as_deref(),\n        &granted,\n        &request.method,\n        params,\n    )"
         },
         {
           "file": "src/api/app_state.rs",
@@ -638,11 +607,6 @@
           "file": "src/mcp/server/process.rs",
           "head": "cmd.stderr(std::process::Stdio::piped());",
           "replacement": "cmd.stderr(std::process::Stdio::null());"
-        },
-        {
-          "file": "src/miniapp/host_dispatch.rs",
-          "head": "    cmd.current_dir(&plan.cwd);",
-          "replacement": "    cmd.current_dir(&plan.cwd);\n    if let Some(extra) = params.get(\"env\").and_then(Value::as_object) {\n        for (key, val) in extra {\n            if let Some(val) = val.as_str() {\n                cmd.env(key, val);\n            }\n        }\n    }"
         },
         {
           "file": "src/miniapp/worker.rs",

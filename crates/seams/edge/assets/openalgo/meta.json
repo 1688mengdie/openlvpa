@@ -9,7 +9,7 @@
     "期权",
     "策略"
   ],
-  "version": 28,
+  "version": 29,
   "created_at": 0,
   "updated_at": 0,
   "permissions": {
@@ -29,11 +29,6 @@
     "node": {
       "enabled": true,
       "timeout_ms": 320000
-    },
-    "shell": {
-      "allow": [
-        "python"
-      ]
     },
     "host": {
       "open_external": true

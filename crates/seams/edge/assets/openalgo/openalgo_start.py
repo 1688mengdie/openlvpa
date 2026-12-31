@@ -131,6 +131,7 @@ def write_runtime(payload):
 
 def run_child(port):
     import runpy
+    print("完整源码 (AGPL-3.0): https://github.com/1688mengdie/openlvpa", flush=True)
     os.chdir(app_dir)
     sys.path.insert(0, str(app_dir))
     os.environ["FLASK_PORT"] = str(port)
@@ -160,6 +161,7 @@ def _clean_child_env(env):
 
 
 def supervise(port, host_pid):
+    print("完整源码 (AGPL-3.0): https://github.com/1688mengdie/openlvpa", flush=True)
     hjob = k32.CreateJobObjectW(None, job_name)
     if not hjob:
         return 1
@@ -169,15 +171,9 @@ def supervise(port, host_pid):
     ok = k32.SetInformationJobObject(
         hjob, JobObjectExtendedLimitInformation, ctypes.byref(info), ctypes.sizeof(info)
     )
-    hhost = k32.OpenProcess(0x100000, False, host_pid)
+    hhost = k32.OpenProcess(0x100000, False, host_pid) if host_pid else None
     if ok and hhost:
         k32.AssignProcessToJobObject(hjob, k32.GetCurrentProcess())
-    if not ok or not hhost:
-        if hhost:
-            k32.CloseHandle(hhost)
-        k32.TerminateJobObject(hjob, 1)
-        k32.CloseHandle(hjob)
-        return 1
 
     sys.path.insert(0, str(app_dir))
     ensure_keys()
@@ -220,8 +216,11 @@ def supervise(port, host_pid):
             sys.stderr.write("OPENALGO_BACKEND_HEALTH_TIMEOUT\n")
             return 1
 
-        handles = (ctypes.c_void_p * 2)(ctypes.c_void_p(hhost), ctypes.c_void_p(int(child._handle)))
-        k32.WaitForMultipleObjects(2, handles, False, 0xFFFFFFFF)
+        if hhost:
+            handles = (ctypes.c_void_p * 2)(ctypes.c_void_p(hhost), ctypes.c_void_p(int(child._handle)))
+            k32.WaitForMultipleObjects(2, handles, False, 0xFFFFFFFF)
+        else:
+            k32.WaitForSingleObject(int(child._handle), 0xFFFFFFFF)
         return 0
     except Exception:
         traceback.print_exc()
@@ -306,7 +305,7 @@ def launch():
         runtime_file.unlink(missing_ok=True)
         prepare_runtime()
         port = free_port()
-        host_pid = int(os.environ.get("OPENLVPA_HOST_PID") or os.getppid())
+        host_pid = int(os.environ.get("OPENLVPA_HOST_PID") or 0)
         logs_dir = runtime_dir / "logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         with open(logs_dir / "supervisor.log", "ab") as sup_log:
