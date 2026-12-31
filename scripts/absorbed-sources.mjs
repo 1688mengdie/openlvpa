@@ -270,13 +270,30 @@ export function applyReleaseMetadata() {
   };
   syncPathDeps(root);
   const pkgScriptAt = join(root, 'scripts', 'package-desktop-nsh-windows.mjs');
-  const pkgScript = readFileSync(pkgScriptAt, 'utf8').replace(/\r\n/g, '\n');
+  let pkgScript = readFileSync(pkgScriptAt, 'utf8').replace(/\r\n/g, '\n');
   const anchor = '  const installer = buildWindowsInstaller({\n    sourceDir: app,\n    outputDir: outDir,\n    identity,\n';
   if (pkgScript.split(anchor).length !== 2) throw new Error('installer identity anchor not unique');
-  writeFileSync(
-    pkgScriptAt,
-    pkgScript.replace(anchor, anchor.replace('    identity,\n', "    identity: { ...identity, fileStem: 'OpenLVPA', displayName: 'OpenLVPA' },\n")),
-    'utf8',
-  );
+  pkgScript = pkgScript.replace(anchor, anchor.replace('    identity,\n', "    identity: { ...identity, fileStem: 'OpenLVPA', displayName: 'OpenLVPA' },\n"));
+  const seams = [
+    [
+      'import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";',
+      'import { createHash } from "node:crypto";\nimport { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";',
+    ],
+    ['import { join } from "node:path";', 'import { basename, join } from "node:path";'],
+    [
+      '  requireFiles([installer.outputPath]);\n',
+      '  requireFiles([installer.outputPath]);\n'
+        + '  writeFileSync(\n'
+        + "    join(outDir, 'SHA256SUMS'),\n"
+        + '    `${createHash("sha256").update(readFileSync(installer.outputPath)).digest("hex")}  ${basename(installer.outputPath)}\\n`,\n'
+        + "    'utf8',\n"
+        + '  );\n',
+    ],
+  ];
+  for (const [from, to] of seams) {
+    if (pkgScript.split(from).length !== 2) throw new Error(`installer seam anchor not unique: ${from}`);
+    pkgScript = pkgScript.replace(from, to);
+  }
+  writeFileSync(pkgScriptAt, pkgScript, 'utf8');
 }
 

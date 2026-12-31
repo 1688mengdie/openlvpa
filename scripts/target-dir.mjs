@@ -296,6 +296,65 @@ async function layNode(environment) {
   return lifted;
 }
 
+const VS_COMPONENT = 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64';
+
+function msvcVcvars(environment) {
+  const base = environment['ProgramFiles(x86)'];
+  if (!base) return null;
+  const vswhere = join(base, 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
+  if (!existsSync(vswhere)) return null;
+  const found = spawnSync(vswhere, ['-latest', '-products', '*', '-requires', VS_COMPONENT, '-property', 'installationPath'], {
+    env: environment,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  if (found.status !== 0) return null;
+  const dir = String(found.stdout ?? '').trim().split(/\r?\n/u)[0];
+  if (!dir) return null;
+  const vcvars = join(dir, 'VC', 'Auxiliary', 'Build', 'vcvars64.bat');
+  return existsSync(vcvars) ? vcvars : null;
+}
+
+function layMsvc(environment) {
+  if (process.platform !== 'win32') return environment;
+  let vcvars = msvcVcvars(environment);
+  if (vcvars === null) {
+    const winget = laidOnPath('winget', environment, LAID.other);
+    const installed = spawnSync(winget, [
+      'install', '--id', 'Microsoft.VisualStudio.2022.BuildTools', '--exact', '--silent',
+      '--accept-package-agreements', '--accept-source-agreements',
+      '--override', '--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended',
+    ], { env: environment, stdio: 'inherit', windowsHide: true });
+    if (installed.error !== undefined || installed.status !== 0) {
+      throw new Error(`[target-dir] winget VS 2022 BuildTools install leaves with ${installed.status ?? installed.error?.message}`);
+    }
+    vcvars = msvcVcvars(environment);
+  }
+  if (vcvars === null) {
+    throw new Error('[target-dir] MSVC C++ build tools not found after install');
+  }
+  const shell = spawnSync(environment.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"${vcvars}" >nul && set`], {
+    env: environment,
+    encoding: 'utf8',
+    windowsHide: true,
+    windowsVerbatimArguments: true,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (shell.status !== 0) {
+    throw new Error(`[target-dir] vcvars64.bat leaves with ${shell.status}`);
+  }
+  const merged = { ...environment };
+  for (const key of Object.keys(merged)) {
+    if (key.toLowerCase() === 'path') delete merged[key];
+  }
+  for (const raw of String(shell.stdout ?? '').split(/\r?\n/u)) {
+    const eq = raw.indexOf('=');
+    if (eq <= 0) continue;
+    merged[raw.slice(0, eq)] = raw.slice(eq + 1);
+  }
+  return merged;
+}
+
 export async function layToolchain(environment = process.env) {
   const host = await layRustup(environment);
   if (declaredToolchainBins(host).length === 0) {
@@ -306,7 +365,7 @@ export async function layToolchain(environment = process.env) {
     throw new Error(`[target-dir] ${MADE_BY_CARGO} stands laid and comes up as no program`);
   }
   await layUv(lifted);
-  return layNode(lifted);
+  return layMsvc(await layNode(lifted));
 }
 
 export async function layDeclaredPackageManager(environment) {

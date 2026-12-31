@@ -30,7 +30,7 @@
 
 - **Windows 10/11 x64**（主发行目标平台，运行期需 WebView2）。
 - **Git** 与 **PowerShell 5.1+**，能访问 GitHub、npm、crates.io 与 Python 包源（种子展开直接从 GitHub 声明分支浅克隆最新 commit，不读本地固定 `E:/lvpa-baselines`）。
-- 可选预装：Rust stable（经 `rustup`）、Node `22.24.0`、`uv`、pnpm（版本对齐 `.lvpa/package.json` 的 `packageManager`）与 Inno Setup 6。缺省时 `scripts/target-dir.mjs` 与 `scripts/run-chain.mjs` 会自动铺设 Rust 工具链、`uv`、Node 与声明版本 pnpm，并在 `desktop:build` 时通过 `winget` 静默安装 Inno Setup 6。
+- 可选预装：MSVC C++ 生成工具（VS 2022 Build Tools VCTools 工作负载）、Rust stable（经 `rustup`）、Node `22.24.0`、`uv`、pnpm（版本对齐 `.lvpa/package.json` 的 `packageManager`）与 Inno Setup 6。缺省时 `scripts/target-dir.mjs` 与 `scripts/run-chain.mjs` 会自动铺设或安装 MSVC 生成工具（`winget` 安装并经 `vswhere` 定位、`vcvars64.bat` 注入当前进程环境）、Rust 工具链、`uv`、Node 与声明版本 pnpm，并在 `desktop:build` 时通过 `winget` 静默安装 Inno Setup 6。
 
 ### 种子根命令
 

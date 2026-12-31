@@ -12,7 +12,7 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于
 | 桌面运行环境 | Windows WebView2 Runtime | Windows 10/11 现代系统一般已内置；NSH 原生桌面宿主经 WebView2 渲染界面 |
 | 外部行情终端（可选） | 掘金量化终端 `gmterm-serv` | 仅使用 `cngm` 掘金券商/行情源时需要在本机启动并登录；`cntqsdk` 天勤与其他公共源不需要 |
 | 磁盘空间 | 建议预留 ≥ 20 GB 空闲空间 | 安装包内含托管 Python 与依赖；本地 1m K 线/OI/逐笔归档会持续占用空间，内置 `disk_ok` 磁盘安全闸 |
-| 源码构建额外要求 | Git、PowerShell 5.1+、联网与 `winget` | Rust stable、`uv`、Node `22.24.0`、pnpm 与 Inno Setup 6 由 `scripts/run-chain.mjs` / `target-dir.mjs` 自动铺设或安装 |
+| 源码构建额外要求 | Git、PowerShell 5.1+、联网与 `winget` | MSVC C++ 生成工具（VS 2022 Build Tools VCTools 工作负载）、Rust stable、`uv`、Node `22.24.0`、pnpm 与 Inno Setup 6 由 `scripts/run-chain.mjs` / `target-dir.mjs` 自动检测并铺设或安装（MSVC 经 `winget` 安装、`vswhere` 定位并由 `vcvars64.bat` 注入构建环境） |
 
 ## 二、下载与 SHA256 核验
 

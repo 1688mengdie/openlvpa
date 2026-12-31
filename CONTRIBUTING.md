@@ -37,7 +37,7 @@ Key rules derived from these boundaries:
 - **Windows 10/11 x64** (the primary desktop release target; WebView2 required at runtime)
 - **Git** and **PowerShell 5.1+**
 - **Network access** to GitHub, npm registry, crates.io and Python package sources (seed expansion clones from GitHub declared branches)
-- Optional preinstalled: `rustup`/Rust stable, Node `22.24.0`, `pnpm` (matching the version declared in `.lvpa/package.json` `packageManager`), `uv`, Inno Setup 6. If absent, `scripts/target-dir.mjs` and `scripts/run-chain.mjs` install or stage them automatically (Inno Setup via `winget`).
+- Optional preinstalled: MSVC C++ build tools (VS 2022 Build Tools VCTools workload), `rustup`/Rust stable, Node `22.24.0`, `pnpm` (matching the version declared in `.lvpa/package.json` `packageManager`), `uv`, Inno Setup 6. If absent, `scripts/target-dir.mjs` and `scripts/run-chain.mjs` install or stage them automatically (MSVC Build Tools and Inno Setup via `winget`; MSVC environment loaded via `vswhere` and `vcvars64.bat`).
 
 ### Seed commands (run at seed root)
 
