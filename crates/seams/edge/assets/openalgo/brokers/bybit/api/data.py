@@ -1,18 +1,11 @@
 import pandas as pd
-from datetime import datetime, timezone
-from broker._shared.http_feed import align_oi, cached_history, merge_oi, persist_oi
+from broker._shared.http_feed import _ts, align_oi, cached_history, merge_oi, persist_oi
 from broker._shared.http_feed import COLUMNS, depth_from_quote, http_get, make_quote, multiquotes
 from broker._shared.contract_store import native_perp_symbol
 
 TIMEFRAME_MAP = {"1m": "1", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120", "4h": "240", "D": "D", "W": "W"}
 timeframe_map = TIMEFRAME_MAP
 BASE = "https://api.bybit.com"
-
-
-def _ms(d, end=False):
-    from datetime import datetime
-    dt = datetime.strptime(str(d)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
-    return int(dt.timestamp() * 1000) + (86399999 if end else 0)
 
 
 OI_PERIODS = {"5m": "5min", "15m": "15min", "30m": "30min", "1h": "1h", "2h": "2h", "4h": "4h", "D": "1d"}
@@ -55,8 +48,8 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
     if not iv:
         raise ValueError(f"Unsupported bybit interval: {interval}")
     out = []
-    s_ms = _ms(start_date)
-    end_cursor = _ms(end_date, True)
+    s_ms = _ts(start_date) * 1000
+    end_cursor = _ts(end_date, True) * 1000 + 999
     for _ in range(10_000):
         payload = http_get(f"{BASE}/v5/market/kline", {
             "category": "linear", "symbol": native_perp_symbol(symbol), "interval": iv,
@@ -105,7 +98,7 @@ class BrokerData:
                             lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
         if df is None or df.empty:
             raise ValueError(f"No bybit history data for {exchange}:{symbol}")
-        oi_map = fetch_oi_map(symbol, _ms(start_date), _ms(end_date, True), interval)
+        oi_map = fetch_oi_map(symbol, _ts(start_date) * 1000 - 3_600_000, _ts(end_date, True) * 1000 + 999, interval)
         if interval == "1m":
             oi_map = align_oi(oi_map, df["timestamp"])
         merged = merge_oi(df, oi_map)

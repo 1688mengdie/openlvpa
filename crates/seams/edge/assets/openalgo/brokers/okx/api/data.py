@@ -1,6 +1,5 @@
 import pandas as pd
-from datetime import datetime, timezone
-from broker._shared.http_feed import align_oi, cached_history, merge_oi, persist_oi
+from broker._shared.http_feed import _ts, align_oi, cached_history, merge_oi, persist_oi
 from broker._shared.http_feed import COLUMNS, depth_from_quote, http_get, make_quote, multiquotes
 
 TIMEFRAME_MAP = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "2h": "2H", "4h": "4H", "D": "1D", "W": "1W"}
@@ -20,12 +19,6 @@ def inst_id(symbol):
         if s.endswith(q) and s != q:
             return s[:-len(q)] + "-" + q + "-SWAP"
     raise ValueError(f"Unsupported OKX linear swap symbol: {symbol}")
-
-
-def _ms_date(d, end=False):
-    from datetime import datetime
-    dt = datetime.strptime(str(d)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
-    return int(dt.timestamp() * 1000) + (86399999 if end else 0)
 
 
 OI_PERIODS = {"5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "2h": "2H", "4h": "4H", "D": "1D"}
@@ -67,7 +60,7 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
     if not bar:
         raise ValueError(f"Unsupported okx interval: {interval}")
     iid = inst_id(symbol)
-    s_ms, e_ms = _ms_date(start_date), _ms_date(end_date, True)
+    s_ms, e_ms = _ts(start_date) * 1000, _ts(end_date, True) * 1000 + 999
     out = []
     after = e_ms + 1
     for _ in range(10_000):
@@ -122,7 +115,7 @@ class BrokerData:
                             lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
         if df is None or df.empty:
             raise ValueError(f"No okx history data for {exchange}:{symbol}")
-        oi_map = fetch_oi_map(symbol, _ms_date(start_date), _ms_date(end_date, True), interval)
+        oi_map = fetch_oi_map(symbol, _ts(start_date) * 1000 - 3_600_000, _ts(end_date, True) * 1000 + 999, interval)
         if interval == "1m":
             oi_map = align_oi(oi_map, df["timestamp"])
         merged = merge_oi(df, oi_map)

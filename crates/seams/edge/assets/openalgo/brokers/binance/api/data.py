@@ -1,20 +1,13 @@
 import time
-from datetime import datetime, timezone
 
 import pandas as pd
-from broker._shared.http_feed import align_oi, cached_history, merge_oi, persist_oi
+from broker._shared.http_feed import _ts, align_oi, cached_history, merge_oi, persist_oi
 from broker._shared.http_feed import COLUMNS, depth_from_quote, make_quote, multiquotes
 from broker._shared.binance_um import fetch_oi_history, fapi_get as _um_get
 from broker._shared.contract_store import native_perp_symbol
 
 TIMEFRAME_MAP = {"1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1h", "2h": "2h", "4h": "4h", "6h": "6h", "12h": "12h", "D": "1d", "W": "1w", "M": "1M"}
 timeframe_map = TIMEFRAME_MAP
-
-
-def _ms(d, end=False):
-    from datetime import datetime
-    dt = datetime.strptime(str(d)[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc)
-    return int(dt.timestamp() * 1000) + (86399999 if end else 0)
 
 
 def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
@@ -28,7 +21,7 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
     if not iv:
         raise ValueError(f"Unsupported binance interval: {interval}")
     sym = native_perp_symbol(symbol)
-    start_ms, end_ms = _ms(start_date), _ms(end_date, True)
+    start_ms, end_ms = _ts(start_date) * 1000, _ts(end_date, True) * 1000 + 999
     now_ms = int(time.time() * 1000)
     out = []
     cursor = start_ms
@@ -78,7 +71,7 @@ class BrokerData:
                             lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
         if df is None or df.empty:
             raise ValueError(f"No binance history data for {exchange}:{symbol}")
-        oi_map = fetch_oi_map(symbol, _ms(start_date), _ms(end_date, True), interval)
+        oi_map = fetch_oi_map(symbol, _ts(start_date) * 1000 - 3_600_000, _ts(end_date, True) * 1000 + 999, interval)
         if interval == "1m":
             oi_map = align_oi(oi_map, df["timestamp"])
         merged = merge_oi(df, oi_map)

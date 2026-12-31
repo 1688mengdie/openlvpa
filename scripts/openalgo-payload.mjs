@@ -316,7 +316,7 @@ function patchOpenAlgoNativeDataRoutes(app) {
   replaceOnce(
     'utils/symbol_utils.py',
     '    if exchange in FNO_EXCHANGES - CRYPTO_EXCHANGES:\n        return symbol.endswith("FUT")\n',
-    '    if exchange in FNO_EXCHANGES - CRYPTO_EXCHANGES:\n        if exchange in ("SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"):\n            return symbol.endswith("FUT") or not symbol.endswith(("CE", "PE"))\n        return symbol.endswith("FUT")\n',
+    '    if exchange in FNO_EXCHANGES - CRYPTO_EXCHANGES:\n        if exchange in ("SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"):\n            return not symbol.endswith(("CE", "PE"))\n        return symbol.endswith("FUT")\n',
   );
   replaceOnce(
     'restx_api/data_schemas.py',

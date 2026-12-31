@@ -10,6 +10,7 @@ import pandas as pd
 from broker._shared import delta_est
 from broker.cntqsdk.api.contract_map import INTERVAL_SECONDS, clean_float, to_tq_symbol
 from broker.cntqsdk.api.tq_session import require_session, watch
+from tqsdk.exceptions import TqTimeoutError
 
 
 def _oi_float(value):
@@ -106,9 +107,9 @@ class BrokerData:
                             ready = True
                             break
                         if not api.wait_update(deadline=deadline):
-                            break
+                            raise TqTimeoutError(f"获取 {tq_symbol} ({secs}s) K线超时，请检查客户端及网络是否正常")
                     if not ready:
-                        break
+                        raise TqTimeoutError(f"获取 {tq_symbol} ({secs}s) K线超时，请检查客户端及网络是否正常")
                     chart = api._data.get("charts", {}).get(chart_id, {})
                     left_id, right_id = int(chart.get("left_id", -1)), int(chart.get("right_id", -1))
                     data = api._data.get("klines", {}).get(tq_symbol, {}).get(str(dur_ns), {}).get("data", {})
