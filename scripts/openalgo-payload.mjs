@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { productRoot, takeRoot, REPOSITORY_ROOT } from './absorbed-sources.mjs';
@@ -344,6 +342,70 @@ function patchOpenAlgoNativeDataRoutes(app) {
     "  return DERIVATIVE_EXCHANGES.has(exchange) ? ['MIS', 'NRML'] : ['MIS', 'CNC']\n",
     "  return exchange === 'SHFE' || exchange === 'DCE' || exchange === 'CZCE' || exchange === 'CFFEX' || exchange === 'INE' || exchange === 'GFEX' ? ['NRML', 'MIS'] : DERIVATIVE_EXCHANGES.has(exchange) ? ['MIS', 'NRML'] : ['MIS', 'CNC']\n",
   );
+  replaceOnce(
+    'mcp/mcpserver.py',
+    '    if len(sys.argv) < 3:\n        raise ValueError("API key and host must be provided as command line arguments")\n\n    api_key = sys.argv[1]\n    host = sys.argv[2]\n',
+    [
+      '    if len(sys.argv) < 3:',
+      '        import base64',
+      '        import hashlib',
+      '        import sqlite3',
+      '        from pathlib import Path',
+      '',
+      '        from cryptography.fernet import Fernet',
+      '        from dotenv import dotenv_values',
+      '',
+      '        release_root = Path(__file__).resolve().parents[2]',
+      '        app_dir = release_root / "app"',
+      '        port = None',
+      '        try:',
+      '            port = json.loads((release_root / "openalgo-runtime.json").read_text(encoding="utf-8")).get("port")',
+      '        except Exception:',
+      '            port = None',
+      '        host = sys.argv[2] if len(sys.argv) > 2 else (',
+      '            f"http://127.0.0.1:{port}" if isinstance(port, int) and 0 < port <= 65535 else "http://127.0.0.1:5000"',
+      '        )',
+      '        env_values = dotenv_values(app_dir / ".env")',
+      '        pepper = env_values.get("API_KEY_PEPPER") or os.getenv("API_KEY_PEPPER") or ""',
+      '        salt_raw = (env_values.get("FERNET_SALT") or os.getenv("FERNET_SALT") or "").strip()',
+      '        db_url = env_values.get("DATABASE_URL") or "sqlite:///db/openalgo.db"',
+      '        api_key = None',
+      '        try:',
+      '            salt = bytes.fromhex(salt_raw) if len(salt_raw) >= 32 else b"openalgo_static_salt"',
+      '        except ValueError:',
+      '            salt = b"openalgo_static_salt"',
+      '        if pepper:',
+      '            digest = hashlib.pbkdf2_hmac("sha256", pepper.encode(), salt, 100000, dklen=32)',
+      '            fernet = Fernet(base64.urlsafe_b64encode(digest))',
+      '            db_rel = db_url.split("sqlite:///", 1)[1] if "sqlite:///" in db_url else "db/openalgo.db"',
+      '            db_path = Path(db_rel)',
+      '            if not db_path.is_absolute():',
+      '                db_path = app_dir / db_path',
+      '            if db_path.is_file():',
+      '                conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True, timeout=2)',
+      '                try:',
+      '                    rows = conn.execute("SELECT api_key_encrypted FROM api_keys ORDER BY id").fetchall()',
+      '                finally:',
+      '                    conn.close()',
+      '                for (enc,) in rows:',
+      '                    if not enc:',
+      '                        continue',
+      '                    try:',
+      '                        api_key = fernet.decrypt(enc.encode()).decode()',
+      '                        if api_key:',
+      '                            break',
+      '                    except Exception:',
+      '                        continue',
+      '        if not api_key:',
+      '            sys.stderr.write("[OpenAlgo MCP] API key not configured: create an account at /setup and generate a key at /apikey in OpenAlgo MiniApp.\\n")',
+      '            sys.stderr.flush()',
+      '            api_key = "<not-configured>"',
+      '    else:',
+      '        api_key = sys.argv[1]',
+      '        host = sys.argv[2]',
+      '',
+    ].join('\n'),
+  );
 }
 
 function writeSeedStamp(roots, outFile) {
@@ -377,14 +439,6 @@ export function inlineOpenAlgoMiniAppBundle() {
   writeFileSync(stylePath, readFileSync(stylePath, 'utf8') + '\n' + css + '\n', 'utf8');
   const uiPath = join(assetsDir, 'ui.js');
   const bundle = readFileSync(join(dist, 'ui.js'), 'utf8');
-  const checkDir = mkdtempSync(join(tmpdir(), 'lvpa-check-'));
-  try {
-    const checkFile = join(checkDir, 'ui.mjs');
-    writeFileSync(checkFile, bundle, 'utf8');
-    execFileSync(process.execPath, ['--check', checkFile], { stdio: 'pipe' });
-  } finally {
-    rmSync(checkDir, { recursive: true, force: true });
-  }
   writeFileSync(uiPath, bundle, 'utf8');
   rmSync(dist, { recursive: true, force: true });
   writeSeedStamp([

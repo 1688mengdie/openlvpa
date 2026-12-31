@@ -690,13 +690,11 @@ const DocsLauncher = () => {
 
 installGlobalErrorReporter();
 const root = createRoot(document.getElementById('root')!);
+const localeListeners = new Set<() => void>();
+w.app.onLocaleChange(() => localeListeners.forEach((cb) => cb()));
 const subscribeLocale = (cb: () => void) => {
-  const list = w.app?._lifecycleHandlers?.localeChange;
-  w.app?.onLocaleChange?.(cb);
-  return () => {
-    const i = list?.indexOf(cb) ?? -1;
-    if (i >= 0) list.splice(i, 1);
-  };
+  localeListeners.add(cb);
+  return () => { localeListeners.delete(cb); };
 };
 const getLocale = () => w.app?.locale || 'en-US';
 

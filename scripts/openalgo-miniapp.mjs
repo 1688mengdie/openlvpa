@@ -26,12 +26,8 @@ export function miniappI18nPlugin(frontendDir, parserOverride) {
   const rowOf = (key) => {
     const row = locales[key];
     if (!row || key === 'en-US' || !/[A-Za-z]/.test(key)) return null;
-    const out = { 'en-US': key, 'zh-CN': row['zh-CN'] || key, 'zh-TW': row['zh-TW'] || row['zh-CN'] || key };
+    const out = { 'en-US': row['en-US'] || key, 'zh-CN': row['zh-CN'] || key, 'zh-TW': row['zh-TW'] || row['zh-CN'] || key };
     return JSON.stringify(out).replace(/</g, '\\u003c');
-  };
-  const tCall = (key) => {
-    const rows = rowOf(key);
-    return rows ? `window.app.t(${rows}, ${JSON.stringify(key)})` : null;
   };
 
   return {
@@ -46,6 +42,16 @@ export function miniappI18nPlugin(frontendDir, parserOverride) {
       if (!/\.tsx$/i.test(file) || /\.(test|spec|bench)\.tsx$/i.test(file) || isPromptGuideFile(file)) return null;
       const ast = parser.parse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'], errorRecovery: true });
 
+      const rowDecls = new Map();
+      const tCall = (key) => {
+        if (!rowDecls.has(key)) {
+          const rows = rowOf(key);
+          if (!rows) return null;
+          const name = `__oaRow${rowDecls.size}`;
+          rowDecls.set(key, { name, decl: `const ${name} = ${rows};` });
+        }
+        return `window.app.t(${rowDecls.get(key).name}, ${JSON.stringify(key)})`;
+      };
       const edits = [];
       const usedBodies = new Set();
       const addEdit = (start, end, text, owner) => {
@@ -114,8 +120,9 @@ export function miniappI18nPlugin(frontendDir, parserOverride) {
       ops.sort((a, b) => b.start - a.start || b.end - a.end);
       let out = code;
       for (const op of ops) out = out.slice(0, op.start) + op.text + out.slice(op.end);
-      const header = "import { useSyncExternalStore as __oaUseLocale } from 'react';\nconst __oaLocaleSub = (cb) => { const list = window.app._lifecycleHandlers?.localeChange; window.app.onLocaleChange(cb); return () => { const i = list?.indexOf(cb) ?? -1; if (i >= 0) list.splice(i, 1); }; };\nconst __oaGetLocale = () => window.app.locale || 'en-US';\n";
-      return { code: header + out, map: null };
+      const header = "import { useSyncExternalStore as __oaUseLocale } from 'react';\nconst __oaLocaleListeners = new Set();\nwindow.app.onLocaleChange(() => __oaLocaleListeners.forEach((cb) => cb()));\nconst __oaLocaleSub = (cb) => { __oaLocaleListeners.add(cb); return () => __oaLocaleListeners.delete(cb); };\nconst __oaGetLocale = () => window.app.locale || 'en-US';\n";
+      const decls = [...rowDecls.values()].map((r) => r.decl).join('\n');
+      return { code: header + decls + '\n' + out, map: null };
     },
   };
 }
