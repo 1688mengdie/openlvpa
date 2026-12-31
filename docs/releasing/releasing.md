@@ -161,11 +161,11 @@ E:\openlvpa\.lvpa\target\desktop-nsh\OpenLVPA-Desktop-0.0.1-windows-x64.exe
 
 发布前先在输出目录核对 `SHA256SUMS` 已随安装包生成，并按 [verify-downloads.zh-CN.md](./verify-downloads.zh-CN.md) 第 3 节的自动比对脚本（匹配正则 `[0-9a-fA-F]{64}`）验证安装包与清单一致。
 
-随后准备仓外发布暂存目录 `E:\openlvpa-release-staging-0.0.1\`，只放入（安装包与 `SHA256SUMS` 必须从上述构建输出目录原样配对复制）：
+随后准备仓外发布暂存目录 `E:\openlvpa-release-0.0.1\`，只放入（安装包与 `SHA256SUMS` 必须从上述构建输出目录原样配对复制）：
 
 ```powershell
 $OutDir = "E:\openlvpa\.lvpa\target\desktop-nsh"
-$Staging = "E:\openlvpa-release-staging-0.0.1"
+$Staging = "E:\openlvpa-release-0.0.1"
 New-Item -ItemType Directory -Force $Staging | Out-Null
 Copy-Item "$OutDir\OpenLVPA-Desktop-0.0.1-windows-x64.exe" "$Staging\OpenLVPA-Desktop-0.0.1-windows-x64.exe" -Force
 Copy-Item "$OutDir\SHA256SUMS" "$Staging\SHA256SUMS" -Force
@@ -173,9 +173,9 @@ Copy-Item "E:\openlvpa\scripts\release-notes\0.0.1.md" "$Staging\0.0.1.md" -Forc
 ```
 1. `OpenLVPA-Desktop-0.0.1-windows-x64.exe`（从 `.lvpa\target\desktop-nsh\` 复制）
 2. `SHA256SUMS`（从 `.lvpa\target\desktop-nsh\` 原样复制，确保与安装包配对一致）
-3. 非空发行说明副本（`scripts\release-notes\0.0.1.md` 原样复制；发布时 `--notes-file` 读取 `E:\openlvpa\scripts\release-notes\0.0.1.md`）
+3. 非空发行说明副本（`scripts\release-notes\0.0.1.md` 原样复制；发布时 `--notes-file` 读取暂存目录中的该副本 `$Staging\0.0.1.md`）
 
-复制完成后，在暂存目录 `E:\openlvpa-release-staging-0.0.1` 下再跑一次 [verify-downloads.zh-CN.md](./verify-downloads.zh-CN.md) 中的同一自动比对脚本，确认交付给 L0 的安装包与 `SHA256SUMS` 互相匹配。核对完成后，把暂存目录绝对路径、文件大小、`SHA256` 值与 `scripts/release-notes/0.0.1.md` 路径报告给 L0。
+复制完成后，在暂存目录 `E:\openlvpa-release-0.0.1` 下再跑一次 [verify-downloads.zh-CN.md](./verify-downloads.zh-CN.md) 中的同一自动比对脚本，确认交付给 L0 的安装包与 `SHA256SUMS` 互相匹配。核对完成后，把暂存目录绝对路径、文件大小、`SHA256` 值与 `scripts/release-notes/0.0.1.md` 路径报告给 L0。
 
 ## 五 L0 拍板发布命令模板（乙方禁执行）
 
@@ -197,7 +197,7 @@ git ls-remote --tags origin v0.0.1
 gh release view v0.0.1 --repo 1688mengdie/openlvpa
 
 # 3) 本地核对发布资产存在且 notes 非空
-$Staging = "E:\openlvpa-release-staging-0.0.1"
+$Staging = "E:\openlvpa-release-0.0.1"
 Test-Path "$Staging\OpenLVPA-Desktop-0.0.1-windows-x64.exe"
 Test-Path "$Staging\SHA256SUMS"
 Test-Path "$Staging\0.0.1.md"
@@ -208,7 +208,7 @@ Test-Path "$Staging\0.0.1.md"
 
 上游 `releasing.md` 明确推荐：**先推送不可变版本 tag，再执行不带 `--target` 的 `gh release create`**。原因是给工作流相关提交传 `target_commitish` 时 GitHub 可能要求 token 具备 `workflows:write` 权限，而先推 tag 再对已有 tag 建 Release 不会触发该问题。
 
-在已合并目标 PR 的 `main` 提交上执行（先确认本地 `main` 已快进到远端 `main`）：
+在目标 PR 合并进 `main` 后的 `main` commit 上执行（`$Commit` 即该 PR 合并后的 `origin/main` 提交；先确认本地 `main` 已快进到远端 `main`）：
 
 ```powershell
 Set-Location E:\openlvpa
@@ -217,7 +217,7 @@ git pull --ff-only origin main
 
 $Tag = "v0.0.1"
 $Commit = git rev-parse HEAD
-$Staging = "E:\openlvpa-release-staging-0.0.1"
+$Staging = "E:\openlvpa-release-0.0.1"
 
 # 再次确认该 commit 与 origin/main 一致且 tag 未占用
 if ($Commit -ne (git rev-parse origin/main)) { throw "本地 main 与 origin/main 不一致" }
@@ -233,7 +233,7 @@ gh release create $Tag `
   "$Staging\SHA256SUMS" `
   --repo 1688mengdie/openlvpa `
   --title "OpenLVPA 0.0.1 (beta)" `
-  --notes-file "E:\openlvpa\scripts\release-notes\0.0.1.md" `
+  --notes-file "$Staging\0.0.1.md" `
   --prerelease
 
 # 确认已发布且非草稿（isPrerelease=true、isDraft=false，不设为 Latest 正式版）
@@ -242,16 +242,16 @@ gh release view $Tag --repo 1688mengdie/openlvpa
 
 ### 3. L0 方式 B（等价备选）：不预推 tag，由 `gh release create` 一步建 tag
 
-若 tag 尚未推送，也可以由 `gh release create` 直接基于目标合并提交创建 tag 与 Release：
+若 tag 尚未推送，也可以由 `gh release create` 直接基于目标合并提交创建 tag 与 Release（`--target` 指向目标 PR 合并后的 `main` commit 完整 SHA）：
 
 ```powershell
 gh release create v0.0.1 `
-  "E:\openlvpa-release-staging-0.0.1\OpenLVPA-Desktop-0.0.1-windows-x64.exe" `
-  "E:\openlvpa-release-staging-0.0.1\SHA256SUMS" `
+  "E:\openlvpa-release-0.0.1\OpenLVPA-Desktop-0.0.1-windows-x64.exe" `
+  "E:\openlvpa-release-0.0.1\SHA256SUMS" `
   --repo 1688mengdie/openlvpa `
-  --target <合并commit完整SHA> `
+  --target <PR合并后的main commit完整SHA> `
   --title "OpenLVPA 0.0.1 (beta)" `
-  --notes-file "E:\openlvpa\scripts\release-notes\0.0.1.md" `
+  --notes-file "E:\openlvpa-release-0.0.1\0.0.1.md" `
   --prerelease
 ```
 
