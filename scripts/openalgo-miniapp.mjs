@@ -200,6 +200,10 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
     '  return cfg;',
     '};',
   ].join('\n');
+  const locales = JSON.parse(readFileSync(new URL('../crates/seams/edge/assets/openalgo/locales.json', import.meta.url), 'utf8'));
+  const shellKeys = ['Getting started', 'Agent and MCP', 'Strategy and indicators', 'Disclaimer and licenses', 'Remote access and operations', 'User guide and documentation', 'Close documentation', 'Open documentation', 'Disclaimer', 'Failed to load document', 'Loading...', 'Retry'];
+  const localesEntryPath = join(frontend, '.miniapp-locales.json');
+  writeFileSync(localesEntryPath, JSON.stringify(Object.fromEntries(shellKeys.map((k) => [k, locales[k]]))), 'utf8');
   writeFileSync(entryPath, readFileSync(new URL('./openalgo-miniapp-entry.tsx', import.meta.url), 'utf8'), 'utf8');
   writeFileSync(cfgPath, cfgSource, 'utf8');
   try {
@@ -208,5 +212,6 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
   } finally {
     rmSync(entryPath, { force: true });
     rmSync(cfgPath, { force: true });
+    rmSync(localesEntryPath, { force: true });
   }
 }

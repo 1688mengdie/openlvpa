@@ -111,7 +111,7 @@ export function buildOpenAlgoRuntime(project, environment) {
   }
   const webIndex = join(frontend, 'dist', 'index.html');
   const webHtml = readFileSync(webIndex, 'utf8');
-  const agplTag = '<div style="position:fixed;left:8px;bottom:4px;z-index:9999;font-size:11px;opacity:.8;background:rgba(255,255,255,.85)"><a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer">完整源码 (AGPL-3.0)</a></div>';
+  const agplTag = '<div style="position:fixed;right:8px;bottom:4px;z-index:9999;font-size:11px;opacity:.8;background:rgba(255,255,255,.85)"><a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer">完整源码 (AGPL-3.0)</a></div>';
   writeFileSync(webIndex, webHtml.includes('完整源码 (AGPL-3.0)') ? webHtml : webHtml.replace('</body>', agplTag + '</body>'), 'utf8');
   landMiniAppDocs(app);
 }

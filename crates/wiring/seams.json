@@ -355,6 +355,11 @@
           "file": "src/miniapp/builtin.rs",
           "head": "    let installed = host.installed_marker(app.id).await?;",
           "replacement": "    host.ensure_runtime_synced(app.id).await?;\n    let installed = host.installed_marker(app.id).await?;"
+        },
+        {
+          "file": "src/miniapp/bridge_builder.rs",
+          "head": "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\",",
+          "replacement": "\"default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https:; style-src 'self' 'unsafe-inline' https:; connect-src 'self' {}; img-src 'self' data: blob: https:; font-src 'self' data: https:; object-src 'none'; base-uri 'self';\","
         }
       ]
     },

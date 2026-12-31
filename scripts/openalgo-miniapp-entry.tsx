@@ -1,29 +1,15 @@
 import { StrictMode, useEffect, useState, useSyncExternalStore } from 'react';
-import { parse as parseModule } from 'rolldown/parseAst';
 import { createRoot } from 'react-dom/client';
 import './src/index.css';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { installGlobalErrorReporter } from '@/utils/errorReporter';
 import App from './src/App.tsx';
+import SHELL_ROWS from './.miniapp-locales.json';
 
 const w = globalThis as any;
 const BASE = 'http://127.0.0.1/';
 const call = (m: string, p: any = {}) => w.app.call(m, p || {});
-const MINI_ROWS: Record<string, Record<string, string>> = {
-  "Getting started": { "zh-CN": "新手入门", "zh-TW": "新手入門", "en-US": "Getting started" },
-  "Agent and MCP": { "zh-CN": "Agent 与 MCP", "zh-TW": "Agent 與 MCP", "en-US": "Agent and MCP" },
-  "Strategy and indicators": { "zh-CN": "策略与指标", "zh-TW": "策略與指標", "en-US": "Strategy and indicators" },
-  "Disclaimer and licenses": { "zh-CN": "免责声明与许可", "zh-TW": "免責聲明與許可", "en-US": "Disclaimer and licenses" },
-  "Remote access and operations": { "zh-CN": "远控与运维", "zh-TW": "遠控與運維", "en-US": "Remote access and operations" },
-  "User guide and documentation": { "zh-CN": "使用指南与文档", "zh-TW": "使用指南與文件", "en-US": "User guide and documentation" },
-  "Close documentation": { "zh-CN": "关闭", "zh-TW": "關閉", "en-US": "Close" },
-  "Open documentation": { "zh-CN": "文档", "zh-TW": "說明文件", "en-US": "Docs" },
-  "Disclaimer": { "zh-CN": "免责声明", "zh-TW": "免責聲明", "en-US": "Disclaimer" },
-  "Failed to load document": { "zh-CN": "加载文档失败", "zh-TW": "載入文件失敗", "en-US": "Failed to load document" },
-  "Loading...": { "zh-CN": "加载中…", "zh-TW": "載入中…", "en-US": "Loading..." },
-  "Retry": { "zh-CN": "重试", "zh-TW": "重試", "en-US": "Retry" },
-};
-const t = (en: string) => w.app?.t?.(MINI_ROWS[en] || { 'en-US': en }, en) ?? en;
+const t = (en: string) => w.app?.t?.(SHELL_ROWS[en] || { 'en-US': en }, en) ?? en;
 const _origFetch = w.fetch.bind(w);
 const _OrigXHR = w.XMLHttpRequest;
 const _OrigEventSource = w.EventSource;
@@ -167,14 +153,15 @@ w.fetch = async (input: any, init: any = {}) => {
 };
 
 w.__oaLoadCustomModule = async (url: string) => {
-  const r = await fetch(url, { credentials: 'same-origin' });
-  if (!r.ok) throw new Error('indicator http ' + r.status);
-  const src = await r.text();
-  const ast = parseModule(src);
-  const def: any = (ast as any).body.find((n: any) => n.type === 'ExportDefaultDeclaration');
-  if (!def) throw new Error('custom indicator has no default export');
-  let expr = src.slice(def.start, def.end);
-  return { default: new Function('return (' + expr + ')')() };
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to load indicator ${url}: ${res.status}`);
+  const src = await res.text();
+  const u = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+  try {
+    return await import(/* @vite-ignore */ u);
+  } finally {
+    URL.revokeObjectURL(u);
+  }
 };
 
 class BridgeXHR {
