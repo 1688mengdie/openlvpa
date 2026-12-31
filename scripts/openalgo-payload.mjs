@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { productRoot, takeRoot } from './absorbed-sources.mjs';
+import { productRoot, takeRoot, REPOSITORY_ROOT } from './absorbed-sources.mjs';
 import { run } from './target-dir.mjs';
 import { buildOpenAlgoMiniAppBundle } from './openalgo-miniapp.mjs';
 
@@ -77,7 +77,7 @@ export function buildOpenAlgoRuntime(project, environment) {
     filter: (from) => !/(^|[\\/])(\.git|\.github|\.venv|node_modules|__pycache__|\.env)([\\/]|$)/.test(from) && !lstatSync(from).isSymbolicLink(),
   });
   writeFileSync(join(app, '.env'), mergeEnvText(readFileSync(join(app, '.sample.env'), 'utf8')), 'utf8');
-  for (const name of ['LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
+  for (const name of ['LICENSE', 'LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
     cpSync(fileURLToPath(new URL('../' + name, import.meta.url)), join(app, name));
   }
   writeFileSync(join(app, 'OPENALGO_LICENSE.txt'), [
@@ -109,6 +109,40 @@ export function buildOpenAlgoRuntime(project, environment) {
     buildOpenAlgoMiniAppBundle(frontend, env);
   } finally {
     rmSync(join(frontend, 'node_modules'), { recursive: true, force: true });
+  }
+  landMiniAppDocs(app);
+}
+
+function collectMiniAppDocs() {
+  const docs = {};
+  for (const name of ['README.md', 'README.zh-CN.md', 'README.en.md', 'INSTALL.md', 'DISCLAIMER.md', 'CHANGELOG.md', 'LICENSE', 'LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
+    const from = join(REPOSITORY_ROOT, name);
+    if (existsSync(from)) docs[name] = readFileSync(from, 'utf8');
+  }
+  const walk = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const at = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== 'releasing') walk(at);
+      } else if (entry.name.endsWith('.md')) {
+        const key = at.slice(REPOSITORY_ROOT.length + 1).split('\\').join('/');
+        docs[key] = readFileSync(at, 'utf8');
+      }
+    }
+  };
+  const docsDir = join(REPOSITORY_ROOT, 'docs');
+  if (existsSync(docsDir)) walk(docsDir);
+  return docs;
+}
+
+function landMiniAppDocs(app) {
+  const docs = collectMiniAppDocs();
+  const targetRoot = join(app, 'docs');
+  for (const [key, content] of Object.entries(docs)) {
+    const rel = key.startsWith('docs/') ? key.slice(5) : key;
+    const to = join(targetRoot, rel);
+    mkdirSync(dirname(to), { recursive: true });
+    writeFileSync(to, content, 'utf8');
   }
 }
 
@@ -199,7 +233,8 @@ export function inlineOpenAlgoMiniAppBundle() {
   const stylePath = join(assetsDir, 'style.css');
   writeFileSync(stylePath, readFileSync(stylePath, 'utf8') + '\n' + css + '\n', 'utf8');
   const uiPath = join(assetsDir, 'ui.js');
-  const bundle = readFileSync(uiPath, 'utf8') + '\n;(() => {\n' + js + '\n})();\n';
+  const docsJs = `globalThis.__OPENALGO_DOCS__ = ${JSON.stringify(collectMiniAppDocs()).replace(/</g, '\\u003c')};\n`;
+  const bundle = readFileSync(uiPath, 'utf8') + '\n;(() => {\n' + docsJs + js + '\n})();\n';
   const checkDir = mkdtempSync(join(tmpdir(), 'lvpa-check-'));
   try {
     const checkFile = join(checkDir, 'bundle.mjs');

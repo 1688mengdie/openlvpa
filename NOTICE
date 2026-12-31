@@ -1,53 +1,72 @@
-OpenLVPA
-Copyright (C) 2026 1688mengdie
+OpenLVPA 1.0.0 — Unofficial Chinese Localization & Integration Distribution
+OpenLVPA 1.0.0 —— 非官方开源软件汉化整合包（归属与许可声明）
+Copyright (c) 2026 OpenLVPA contributors (原创整合与发行部分)
 
-The OpenLVPA main product (derived from OpenBitFun, including its adapter
-wrappers, assembly and platform extensions) is distributed under the MIT
-License (see LICENSE and LICENSE-MIT). The OpenAlgo parts of this product
-(upstream OpenAlgo code and all OpenAlgo customizations, MiniApp adaptations
-and synthesis patches for OpenAlgo) are distributed under the GNU Affero
-General Public License version 3.0 only (AGPL-3.0-only), without any Section 7
-additional terms (see LICENSE-AGPL-3.0).
+OpenLVPA is a community/third-party open-source Chinese localization and
+integration distribution package (多 Agent 协同量化交易开源软件汉化整合包),
+NOT an official release of OpenBitFun or OpenAlgo, and has no affiliation
+with, sponsorship from, or endorsement by their upstream authors. Upstream
+trademarks (OpenBitFun, OpenAlgo, broker and exchange names) belong to their
+respective owners and are used only to identify origins and compatibility.
 
-This product is assembled from the following upstream projects. Their source
-code is not committed to this repository. It is taken by the sync step from the
-remotes named below, at the branch named below, on every build. Each part is
-distributed under its own license stated below (MIT or AGPL-3.0-only); for the
-AGPL-3.0-only parts, see AGPL-3.0 section 13 and section 6 for the obligations
-that follow from distribution.
+License layering (许可证分层):
+- OpenBitFun upstream and its derivatives: MIT License (Copyright (c) 2026 CWing).
+- OpenLVPA original integration patches and code (excluding OpenAlgo-derived
+  parts): MIT License (Copyright (c) 2026 OpenLVPA contributors).
+- OpenAlgo and OpenAlgo-derived integration parts (OpenAlgo backend,
+  OpenAlgo-specific MiniApp adaptation, zh-CN/zh-TW locale word tables,
+  custom OpenAlgo broker/data plugins, and scripts/openalgo-* OpenAlgo
+  synthesis scripts): GNU Affero General Public License v3.0 only
+  (AGPL-3.0-only), without Section 7 additional terms.
+
+License files in this repository:
+  LICENSE            MIT License full text with a top layering note header.
+  LICENSE-MIT        MIT License text (for OpenBitFun and OpenLVPA MIT parts).
+  LICENSE-AGPL-3.0   GNU AGPL v3 license text (for OpenAlgo-derived parts).
+  DISCLAIMER.md      Full disclaimer and compliance statement (中文 + English).
+Third-party dependencies bundled via upstream packages (npm/pnpm packages,
+Rust crates, Python packages, upstream third_party components, etc.) remain
+under their own respective licenses; their copyright notices and license
+texts are preserved in the corresponding upstream packages and build outputs
+(.lvpa/ and released MiniApp assets) and are not deleted or altered here.
 
 --------------------------------------------------------------------------
-1. OpenBitFun
-   Remote:    https://github.com/GCWing/BitFun.git
+Upstream sources (absorbed read-only at seed synthesis, not committed here):
+
+1. OpenBitFun (NSH 2.0.0 native framework baseline)
+   Remote:    https://github.com/GCWing/BitFun (https://github.com/GCWing/BitFun.git)
    Branch:    main
-   License:   MIT
-   Copyright (c) 2026 CWing
-   The MIT text is in LICENSE-MIT. The MIT notice and permission notice are
-   retained for every copy of the OpenBitFun part of this product.
+   License:   MIT License
+   Copyright: Copyright (c) 2026 CWing
+   Notice:    MIT license and copyright notice must be retained in all copies
+              or substantial portions (see LICENSE and LICENSE-MIT).
 
-2. OpenAlgo Desktop
-   Remote:    https://github.com/marketcalls/openalgo-desktop.git
-   Branch:    master
-   License:   GNU Affero General Public License, version 3
-   The AGPL-3.0 text is in LICENSE-AGPL-3.0.
-
-3. OpenAlgo
-   Remote:    https://github.com/marketcalls/openalgo.git
+2. OpenAlgo
+   Remote:    https://github.com/marketcalls/openalgo (https://github.com/marketcalls/openalgo.git)
    Branch:    main (as declared in scripts/absorbed-sources.json)
    License:   GNU Affero General Public License v3.0 only (AGPL-3.0-only)
    Copyright: OpenAlgo contributors; created by Rajandran R and developed and
               maintained by Openflare Technologies (attribution in upstream
-              README.md; upstream License.md carries only the FSF copyright
-              header and states no project copyright line or Section 7
+              README.md; upstream License.md contains the FSF license text
+              and states no separate project copyright line or Section 7
               additional terms).
-   The AGPL-3.0 text is in LICENSE-AGPL-3.0.
-   Corresponding Source of OpenLVPA customizations for OpenAlgo (all synthesis
-   patches, MiniApp customization source and build scripts):
-   https://github.com/1688mengdie/openlvpa (including release tags/commits).
+   License text: LICENSE-AGPL-3.0.
+
+Reference mechanism (非源码吸收参考):
+  LNFU is used solely as a reference for custom dispatch-mode mechanisms
+  (dispatch enum concepts ported into OpenBitFun SessionControl / SessionMessage
+  and AgentSpawn at synthesis stage); no LNFU source files are directly copied
+  into this repository. Any incidental code fragment, if present, retains its
+  original source license.
 --------------------------------------------------------------------------
-The OpenBitFun-derived assembly, workspace path conversion and OpenBitFun
-side wrapper/seam code in crates/seams are distributed under the MIT License
-(LICENSE-MIT). The OpenAlgo-side customizations, broker plugins, OpenAlgo
-MiniApp adaptation, Chinese localization word tables and scripts/openalgo-*
-synthesis scripts are distributed under AGPL-3.0-only without additional
-terms (LICENSE-AGPL-3.0).
+
+AGPL-3.0 source transparency (Corresponding Source for OpenAlgo-derived parts):
+  Complete source code for OpenLVPA's non-upstream modifications, synthesis
+  patches, MiniApp customizations, locale tables and build scripts:
+    https://github.com/1688mengdie/openlvpa (release tag v1.0.0 or release commit)
+  Upstream OpenAlgo source:
+    https://github.com/marketcalls/openalgo
+  The OpenAlgo MiniApp keeps a visible "完整源码 (AGPL-3.0)" link pointing to
+  the OpenLVPA repository, plus visible Documentation and Disclaimer entries
+  and app/docs copies of LICENSE, LICENSE-MIT, LICENSE-AGPL-3.0, NOTICE and
+  DISCLAIMER.md.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -181,6 +181,93 @@ export function landTreeCards() {
       layFresh(join(from, entry.name), join(to, entry.name), { verbatimSymlinks: true });
     }
   }
-  for (const name of ['LICENSE', 'LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) cpSync(join(REPOSITORY_ROOT, name), join(productRoot(), name));
+  for (const name of [...PRODUCT_DOCS, 'scripts/absorbed-sources.json', 'scripts/release-notes/1.0.0.md']) {
+    const from = join(REPOSITORY_ROOT, name);
+    const to = join(productRoot(), name);
+    if (existsSync(from)) {
+      mkdirSync(dirname(to), { recursive: true });
+      copyFileSync(from, to);
+    }
+  }
+  const docsFrom = join(REPOSITORY_ROOT, 'docs');
+  if (existsSync(docsFrom)) cpSync(docsFrom, join(productRoot(), 'docs'), { recursive: true });
+  applyReleaseMetadata();
+}
+
+const RELEASE_VERSION = '1.0.0';
+
+const PRODUCT_DOCS = [
+  'README.md',
+  'README.zh-CN.md',
+  'README.en.md',
+  'INSTALL.md',
+  'CONTRIBUTING.md',
+  'CONTRIBUTING_CN.md',
+  'CODE_OF_CONDUCT.md',
+  'SECURITY.md',
+  'SECURITY_CN.md',
+  'DISCLAIMER.md',
+  'CHANGELOG.md',
+  'LICENSE',
+  'LICENSE-MIT',
+  'LICENSE-AGPL-3.0',
+  'NOTICE',
+];
+
+export function applyReleaseMetadata() {
+  const root = productRoot();
+  for (const rel of ['package.json', 'src/apps/desktop-nsh/nsh.json', 'src/miniapp-market-web/package.json']) {
+    const at = join(root, rel);
+    const json = JSON.parse(readFileSync(at, 'utf8'));
+    json.version = RELEASE_VERSION;
+    writeFileSync(at, JSON.stringify(json, null, 2) + '\n', 'utf8');
+  }
+  const manifestAt = join(root, '.release-please-manifest.json');
+  const manifest = JSON.parse(readFileSync(manifestAt, 'utf8'));
+  manifest['.'] = RELEASE_VERSION;
+  writeFileSync(manifestAt, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+  const replaceVersion = (rel, pattern, text) => {
+    const at = join(root, rel);
+    const raw = readFileSync(at, 'utf8');
+    if (!pattern.test(raw)) throw new Error(`release version anchor missing in ${rel}`);
+    writeFileSync(at, raw.replace(pattern, text), 'utf8');
+  };
+  replaceVersion('Cargo.toml', /^version = "[^"]+" # x-release-please-version$/m, `version = "${RELEASE_VERSION}" # x-release-please-version`);
+  replaceVersion('src/apps/relay-server/Cargo.toml', /^version = "[^"]+" # x-release-please-version$/m, `version = "${RELEASE_VERSION}" # x-release-please-version`);
+  replaceVersion('src/crates/services/relay-service/Cargo.toml', /^version = "[^"]+"/m, `version = "${RELEASE_VERSION}"`);
+  replaceVersion('src/crates/services/page-function-runtime/Cargo.toml', /^version = "[^"]+"/m, `version = "${RELEASE_VERSION}"`);
+  const lockAt = join(root, 'Cargo.lock');
+  writeFileSync(
+    lockAt,
+    readFileSync(lockAt, 'utf8').replace(
+      /(\[\[package\]\]\r?\nname = "[^"]+"\r?\nversion = )"2\.0\.0"(?=\r?\n(?!source = ))/g,
+      `$1"${RELEASE_VERSION}"`,
+    ),
+    'utf8',
+  );
+  const syncPathDeps = (dir) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (['target', 'node_modules', '.git'].includes(entry.name)) continue;
+      const at = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        syncPathDeps(at);
+        continue;
+      }
+      if (entry.name !== 'Cargo.toml') continue;
+      const raw = readFileSync(at, 'utf8');
+      const next = raw.replace(/(\w[\w-]*\s*=\s*\{\s*version\s*=\s*")2\.0\.0("\s*,\s*path\s*=)/g, `$1${RELEASE_VERSION}$2`);
+      if (next !== raw) writeFileSync(at, next, 'utf8');
+    }
+  };
+  syncPathDeps(root);
+  const pkgScriptAt = join(root, 'scripts', 'package-desktop-nsh-windows.mjs');
+  const pkgScript = readFileSync(pkgScriptAt, 'utf8').replace(/\r\n/g, '\n');
+  const anchor = '  const installer = buildWindowsInstaller({\n    sourceDir: app,\n    outputDir: outDir,\n    identity,\n';
+  if (pkgScript.split(anchor).length !== 2) throw new Error('installer identity anchor not unique');
+  writeFileSync(
+    pkgScriptAt,
+    pkgScript.replace(anchor, anchor.replace('    identity,\n', "    identity: { ...identity, fileStem: 'OpenLVPA' },\n")),
+    'utf8',
+  );
 }
 

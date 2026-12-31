@@ -452,13 +452,180 @@ document.addEventListener('click', (e) => {
   openExternalUrl(parseUrl(raw).href);
 }, true);
 
-const sourceLink = document.createElement('a');
-sourceLink.href = 'https://github.com/1688mengdie/openlvpa';
-sourceLink.target = '_blank';
-sourceLink.rel = 'noopener noreferrer';
-sourceLink.textContent = '完整源码 (AGPL-3.0)';
-sourceLink.style.cssText = 'position:fixed;right:8px;bottom:6px;z-index:9999;font-size:11px;opacity:0.75;padding:1px 6px;border-radius:4px;background:rgba(128,128,128,0.12);text-decoration:none';
-document.body.appendChild(sourceLink);
+const t = (key: string) => w.__openalgoT(key);
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const docDirname = (key: string) => {
+  const i = key.lastIndexOf('/');
+  return i < 0 ? '' : key.slice(0, i);
+};
+const normalizeDocPath = (base: string, rel: string) => {
+  const parts = (base ? base + '/' : '') + rel;
+  const out: string[] = [];
+  for (const seg of parts.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') out.pop(); else out.push(seg);
+  }
+  return out.join('/');
+};
+const resolveDocKey = (href: string, current: string, docs: Record<string, string>): string | null => {
+  const clean = (href || '').split('#')[0].trim();
+  if (!clean) return null;
+  let decoded = clean;
+  try { decoded = decodeURIComponent(clean); } catch {}
+  const rel = decoded.replace(/^\.\//, '');
+  for (const cand of [normalizeDocPath(docDirname(current), decoded), rel, decoded.replace(/^\/+/, '')]) {
+    if (Object.prototype.hasOwnProperty.call(docs, cand)) return cand;
+  }
+  return null;
+};
+const renderInlineMd = (s: string, current: string, docs: Record<string, string>) => {
+  const codes: string[] = [];
+  let out = escapeHtml(s).replace(/`([^`\n]+)`/g, (_, c) => {
+    codes.push(`<code style="background:rgba(128,128,128,0.22);padding:1px 4px;border-radius:3px">${c}</code>`);
+    return `\u0000${codes.length - 1}\u0000`;
+  });
+  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+[^)]*)?\)/g, (_, label, url) => {
+    const target = resolveDocKey(url, current, docs);
+    if (target) return `<a href="#" data-doc="${target}" style="color:#60a5fa;text-decoration:underline">${label}</a>`;
+    if (/^https?:\/\//i.test(url)) return `<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;text-decoration:underline">${label}</a>`;
+    return label;
+  });
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  return out.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[Number(i)]);
+};
+const renderMarkdown = (md: string, current: string, docs: Record<string, string>) => {
+  const lines = String(md || '').replace(/\r\n/g, '\n').split('\n');
+  const html: string[] = [];
+  let i = 0;
+  let list: string | null = null;
+  const closeList = () => { if (list) { html.push(list === 'ul' ? '</ul>' : '</ol>'); list = null; } };
+  const cells = (row: string) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^```/.test(line.trim())) {
+      closeList();
+      const buf: string[] = [];
+      i++;
+      while (i < lines.length && !/^```\s*$/.test(lines[i].trim())) buf.push(lines[i++]);
+      i++;
+      html.push(`<pre style="background:#0b0d11;color:#d7dde8;padding:12px;border-radius:6px;overflow:auto;font-size:12px;line-height:1.5"><code>${escapeHtml(buf.join('\n'))}</code></pre>`);
+      continue;
+    }
+    const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (heading) {
+      closeList();
+      const level = heading[1].length;
+      html.push(`<h${level} style="margin:14px 0 8px;line-height:1.35">${renderInlineMd(heading[2], current, docs)}</h${level}>`);
+      i++;
+      continue;
+    }
+    if (/^\s*\|/.test(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+      closeList();
+      const head = cells(line).map((c) => `<th style="border:1px solid #333a46;padding:5px 8px;text-align:left">${renderInlineMd(c, current, docs)}</th>`).join('');
+      i += 2;
+      const rows: string[] = [];
+      while (i < lines.length && /^\s*\|/.test(lines[i])) {
+        rows.push('<tr>' + cells(lines[i]).map((c) => `<td style="border:1px solid #333a46;padding:5px 8px">${renderInlineMd(c, current, docs)}</td>`).join('') + '</tr>');
+        i++;
+      }
+      html.push(`<div style="overflow:auto"><table style="border-collapse:collapse;margin:8px 0;width:100%"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`);
+      continue;
+    }
+    const ul = /^\s*[-*]\s+(.*)$/.exec(line);
+    const ol = /^\s*\d+\.\s+(.*)$/.exec(line);
+    if (ul || ol) {
+      const kind = ul ? 'ul' : 'ol';
+      if (list && list !== kind) closeList();
+      if (!list) { list = kind; html.push(kind === 'ul' ? '<ul style="margin:6px 0;padding-left:22px">' : '<ol style="margin:6px 0;padding-left:22px">'); }
+      html.push(`<li style="margin:3px 0">${renderInlineMd((ul || ol)![1], current, docs)}</li>`);
+      i++;
+      continue;
+    }
+    closeList();
+    if (!line.trim()) html.push('<div style="height:6px"></div>');
+    else if (/^>\s?/.test(line)) html.push(`<blockquote style="border-left:3px solid #3b82f6;margin:6px 0;padding:2px 12px;opacity:0.9">${renderInlineMd(line.replace(/^>\s?/, ''), current, docs)}</blockquote>`);
+    else html.push(`<p style="margin:4px 0;line-height:1.65">${renderInlineMd(line, current, docs)}</p>`);
+    i++;
+  }
+  closeList();
+  return html.join('');
+};
+const DOC_CATEGORIES: Array<{ key: string; match: (k: string) => boolean }> = [
+  { key: 'Getting started', match: (k) => /^README(\..+)?\.md$/.test(k) || k === 'INSTALL.md' || k === 'docs/INDEX.md' || k.startsWith('docs/getting-started/') },
+  { key: 'Agent and MCP', match: (k) => /agent|mcp/i.test(k) },
+  { key: 'Strategy and indicators', match: (k) => /strategy|indicator|openscript/i.test(k) },
+  { key: 'Disclaimer and licenses', match: (k) => /^(DISCLAIMER|LICENSE|NOTICE|CHANGELOG|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT)/i.test(k) },
+  { key: 'Remote access and operations', match: () => true },
+];
+const defaultDocKey = (docs: Record<string, string>) => {
+  for (const k of ['README.md', 'docs/INDEX.md', 'INSTALL.md', ...Object.keys(docs)]) if (docs[k] !== undefined) return k;
+  return '';
+};
+const DocsOverlay = ({ initialKey, onClose, locale }: { initialKey: string; onClose: () => void; locale: string }) => {
+  const docs: Record<string, string> = w.__OPENALGO_DOCS__ || {};
+  const keys = Object.keys(docs);
+  const [current, setCurrent] = useState(initialKey && docs[initialKey] !== undefined ? initialKey : defaultDocKey(docs));
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const html = renderMarkdown(docs[current] || '', current, docs);
+  const listItems = DOC_CATEGORIES.map((cat) => ({
+    cat,
+    items: keys.filter((k) => DOC_CATEGORIES.find((c) => c.match(k))?.key === cat.key),
+  })).filter((group) => group.items.length > 0);
+  return (
+    <div style={{ position: 'fixed', inset: 0, zIndex: 100000, background: 'rgba(0,0,0,0.62)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div style={{ width: 'min(1100px,94vw)', height: '86vh', background: '#14171c', color: '#e6e8eb', borderRadius: 10, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 12px 40px rgba(0,0,0,0.5)', fontSize: 13 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', borderBottom: '1px solid #2a303b', background: '#1b2029' }}>
+          <strong style={{ fontSize: 14 }}>{t('User guide and documentation')}</strong>
+          <span style={{ opacity: 0.65, fontSize: 12, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{current}</span>
+          <a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer" style={{ color: '#60a5fa', fontSize: 12, textDecoration: 'none' }}>完整源码 (AGPL-3.0)</a>
+          <button type="button" onClick={onClose} style={{ background: '#2b3342', color: '#e6e8eb', border: '1px solid #3c4658', borderRadius: 5, padding: '4px 12px', cursor: 'pointer', fontSize: 12 }}>{t('Close documentation')}</button>
+        </div>
+        <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+          <div style={{ width: 'clamp(140px,24vw,250px)', flexShrink: 0, borderRight: '1px solid #2a303b', overflowY: 'auto', padding: '8px 0', background: '#181c24' }}>
+            {listItems.map(({ cat, items }) => {
+              return (
+                <div key={cat.key} style={{ marginBottom: 8 }}>
+                  <div style={{ padding: '5px 14px', fontWeight: 600, fontSize: 11, textTransform: 'uppercase', opacity: 0.6 }}>{t(cat.key)}</div>
+                  {items.map((k) => (
+                    <div key={k} onClick={() => setCurrent(k)} style={{ padding: '4px 14px 4px 22px', cursor: 'pointer', fontSize: 12, background: k === current ? '#26324a' : 'transparent', color: k === current ? '#93c5fd' : 'inherit', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={k}>
+                      {k.replace(/^docs\//, '')}
+                    </div>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+          <div key={current} style={{ flex: 1, overflowY: 'auto', padding: '14px 28px 32px', lineHeight: 1.6 }}
+            onClick={(e) => {
+              const a = (e.target as Element | null)?.closest?.('a[data-doc]') as HTMLAnchorElement | null;
+              if (a) { e.preventDefault(); const next = a.getAttribute('data-doc'); if (next && docs[next] !== undefined) setCurrent(next); }
+            }}>
+            <div dangerouslySetInnerHTML={{ __html: html }} />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+const DocsLauncher = ({ locale }: { locale: string }) => {
+  const [open, setOpen] = useState<string | null>(null);
+  const docs: Record<string, string> = w.__OPENALGO_DOCS__ || {};
+  const btnStyle: any = { background: 'rgba(30,34,42,0.85)', color: '#d1d5db', border: '1px solid rgba(128,128,128,0.35)', borderRadius: 4, padding: '2px 8px', fontSize: 11, cursor: 'pointer' };
+  return (
+    <>
+      <div style={{ position: 'fixed', right: 8, bottom: 6, zIndex: 9999, display: 'flex', gap: 6, alignItems: 'center' }}>
+        <button type="button" style={btnStyle} onClick={() => setOpen(defaultDocKey(docs))}>{t('Open documentation')}</button>
+        <button type="button" style={btnStyle} onClick={() => setOpen(docs['DISCLAIMER.md'] !== undefined ? 'DISCLAIMER.md' : defaultDocKey(docs))}>{t('Disclaimer')}</button>
+        <a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>完整源码 (AGPL-3.0)</a>
+      </div>
+      {open !== null ? <DocsOverlay key={locale} initialKey={open} onClose={() => setOpen(null)} locale={locale} /> : null}
+    </>
+  );
+};
 
 installGlobalErrorReporter();
 const root = createRoot(document.getElementById('root')!);
@@ -471,6 +638,7 @@ const Host = () => {
     <StrictMode>
       <ErrorBoundary>
         <App key={locale} />
+        <DocsLauncher locale={locale} />
       </ErrorBoundary>
     </StrictMode>
   );
