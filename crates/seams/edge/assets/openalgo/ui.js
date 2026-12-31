@@ -2,7 +2,7 @@ const errText = (e) => String(e && (e.message || e) || e).slice(0, 240);
 
 const statusEl = document.getElementById('status');
 let failedDetail = '';
-const t = (key) => window.app.t((globalThis.__OPENALGO_DICT || {})[key] || {}, key);
+const t = (key) => (globalThis.__OPENALGO_DICT && globalThis.__OPENALGO_DICT[key]) || key;
 const errI18n = (text) => String(text || '').replace(/OPENALGO_[A-Z_]+/g, (code) => t(code));
 const renderStatus = () => {
   if (!statusEl) return;
@@ -16,7 +16,13 @@ const showFailure = (detail) => {
   }
 };
 if (window.app && typeof window.app.onLocaleChange === 'function') {
-  window.app.onLocaleChange(renderStatus);
+  window.app.onLocaleChange((next) => {
+    const lang = /zh[-_](tw|hk|mo|hant)/i.test(String(next || '')) ? 'zh-TW' : String(next || '').toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
+    window.app.call('localeDict', { lang }).then((dict) => {
+      if (dict) globalThis.__OPENALGO_DICT = dict;
+      renderStatus();
+    }).catch(renderStatus);
+  });
 }
 
 const backendHealthy = async () => {

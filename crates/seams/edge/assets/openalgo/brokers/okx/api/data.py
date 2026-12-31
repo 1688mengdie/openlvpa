@@ -12,6 +12,8 @@ def inst_id(symbol):
     s = str(symbol).strip().upper().replace("-", "")
     if s.endswith("SWAP"):
         s = s[:-4]
+    if s.endswith("FUT"):
+        s = s[:-3]
     for q in ("USDT", "USDC", "USD"):
         if s.endswith(q) and s != q:
             return s[:-len(q)] + "-" + q + "-SWAP"

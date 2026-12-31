@@ -19,6 +19,7 @@ except Exception as exc:
     _IMPORT_ERROR = exc
 
 _LOCK = threading.RLock()
+_RESUME_LOCK = threading.Lock()
 _SESSIONS = {}
 _WATCHED = set()
 logger = logging.getLogger(__name__)
@@ -101,11 +102,40 @@ def import_tqsdk():
     return TqAccount, TqApi, TqAuth, TqKq
 
 
+def _resume(auth_token):
+    from broker.cntqsdk.api.auth_api import _credentials
+
+    with _LOCK:
+        cached = _SESSIONS.get(auth_token)
+    if cached is not None:
+        return cached
+    with _RESUME_LOCK:
+        with _LOCK:
+            cached = _SESSIONS.get(auth_token)
+            if cached is not None:
+                return cached
+        try:
+            from database.auth_db import Auth, decrypt_token
+
+            rows = Auth.query.filter_by(broker="cntqsdk", is_revoked=False).all()
+            if not any(r.auth and decrypt_token(r.auth) == auth_token for r in rows):
+                return None
+            username, password = _credentials()
+            if not username or not password:
+                return None
+            logger.info("Resuming TqSdk session from stored broker credentials")
+            return _open_session_key(username, password, auth_token, timeout=15)
+        except Exception as exc:
+            logger.warning("Could not resume TqSdk session: %s", exc)
+            return None
+
+
 def get_session(auth_token):
     if not auth_token:
         return None
     with _LOCK:
-        return _SESSIONS.get(auth_token)
+        sess = _SESSIONS.get(auth_token)
+    return sess if sess is not None else _resume(auth_token)
 
 
 def require_session(auth_token):
@@ -116,6 +146,12 @@ def require_session(auth_token):
 
 
 def open_session(username, password, timeout=20):
+    token = f"tqsdk-{uuid.uuid4().hex}"
+    _open_session_key(username, password, token, timeout)
+    return token
+
+
+def _open_session_key(username, password, token, timeout=20):
     TqAccountCls, TqApiCls, TqAuthCls, TqKqCls = import_tqsdk()
     broker_id = os.environ.get("TQ_BROKER_ID", "").strip()
     account_id = os.environ.get("TQ_ACCOUNT_ID", "").strip()
@@ -130,19 +166,18 @@ def open_session(username, password, timeout=20):
     try:
         api = TqApiCls(account=account, auth=TqAuthCls(username, password), disable_print=True)
         deadline = time.time() + timeout
+        while time.time() < deadline:
+            api.wait_update(deadline=min(deadline, time.time() + 0.5))
+            acc = api.get_account()
+            if not math.isnan(float(acc.balance)):
+                break
+        else:
+            raise TimeoutError("TqSdk connection or account data timed out (check TqAuth credentials and network)")
+        sess = Session(api, mode)
         with _LOCK:
-            while time.time() < deadline:
-                api.wait_update(deadline=min(deadline, time.time() + 0.5))
-                acc = api.get_account()
-                if not math.isnan(float(acc.balance)):
-                    break
-            else:
-                raise TimeoutError("TqSdk connection or account data timed out (check TqAuth credentials and network)")
-            token = f"tqsdk-{uuid.uuid4().hex}"
-            sess = Session(api, mode)
             _SESSIONS[token] = sess
-            _start_sampler(sess, token)
-            return token
+        _start_sampler(sess, token)
+        return sess
     except Exception:
         if api is not None:
             try:

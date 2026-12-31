@@ -110,6 +110,31 @@ export function buildOpenAlgoRuntime(project, environment) {
     rmSync(join(frontend, 'node_modules'), { recursive: true, force: true });
   }
   landMiniAppDocs(app);
+  const localesSrc = JSON.parse(readFileSync(fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/locales.json', import.meta.url)), 'utf8'));
+  const localeDir = join(app, 'locales');
+  mkdirSync(localeDir, { recursive: true });
+  for (const lang of ['en-US', 'zh-CN', 'zh-TW']) {
+    const flat = {};
+    for (const [en, row] of Object.entries(localesSrc)) flat[en] = (row && (row[lang] || row['en-US'])) || en;
+    writeFileSync(join(localeDir, lang + '.json'), JSON.stringify(flat), 'utf8');
+  }
+  const distDir = join(frontend, 'miniapp-dist');
+  const chunksOut = join(app, 'miniapp-chunks');
+  const copyChunks = (dir, rel) => {
+    if (!existsSync(dir)) return;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const childRel = rel ? rel + '/' + entry.name : entry.name;
+      if (entry.isDirectory()) {
+        copyChunks(join(dir, entry.name), childRel);
+      } else if (entry.name.endsWith('.js') && childRel !== 'entry.js') {
+        const to = join(chunksOut, childRel);
+        mkdirSync(dirname(to), { recursive: true });
+        cpSync(join(dir, entry.name), to);
+        rmSync(join(dir, entry.name));
+      }
+    }
+  };
+  copyChunks(distDir, '');
 }
 
 function collectMiniAppDocs() {
@@ -122,8 +147,8 @@ function collectMiniAppDocs() {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const at = join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name !== 'releasing') walk(at);
-      } else if (entry.name.endsWith('.md')) {
+        walk(at);
+      } else if (entry.name.endsWith('.md') && (entry.name !== 'releasing.md')) {
         const key = at.slice(REPOSITORY_ROOT.length + 1).split('\\').join('/');
         docs[key] = readFileSync(at, 'utf8');
       }
@@ -221,12 +246,143 @@ function patchOpenAlgoNativeDataRoutes(app) {
   replaceOnce(
     'frontend/src/hooks/useSupportedExchanges.ts',
     'const FNO_CODES = new Set([\'NFO\', \'BFO\', \'MCX\', \'CDS\', \'BCD\', \'NCO\', \'NCDEX\', \'CRYPTO\'])',
-    'const FNO_CODES = new Set([\'NFO\', \'BFO\', \'MCX\', \'CDS\', \'BCD\', \'NCO\', \'NCDEX\', \'CRYPTO\', \'SH\', \'SZ\', \'BJ\', \'SHFE\', \'DCE\', \'CZCE\', \'CFFEX\', \'INE\', \'GFEX\'])',
+    'const FNO_CODES = new Set([\'NFO\', \'BFO\', \'MCX\', \'CDS\', \'BCD\', \'NCO\', \'NCDEX\', \'CRYPTO\', \'SHFE\', \'DCE\', \'CZCE\', \'CFFEX\', \'INE\', \'GFEX\'])',
   );
   replaceOnce(
     'frontend/src/hooks/useSupportedExchanges.ts',
     'const FALLBACK_EXCHANGES = [\'NSE\', \'BSE\', \'NFO\', \'BFO\', \'CDS\', \'MCX\', \'CRYPTO\']',
     'const FALLBACK_EXCHANGES = [\'NSE\', \'BSE\', \'NFO\', \'BFO\', \'CDS\', \'MCX\', \'CRYPTO\', \'SH\', \'SZ\', \'BJ\', \'SHFE\', \'DCE\', \'CZCE\', \'CFFEX\', \'INE\', \'GFEX\']',
+  );
+  // G04: cntqsdk resumes its in-memory session from stored broker credentials; report expiry honestly if it cannot.
+  replaceOnce(
+    'blueprints/auth.py',
+    '        # Get API key for the user\n',
+    '        if session.get("broker") == "cntqsdk":\n'
+    + '            from broker.cntqsdk.api.tq_session import get_session as _get_tq_session\n\n'
+    + '            if _get_tq_session(auth_token) is None:\n'
+    + '                logger.info(f"Session status: TqSdk session unavailable for user {session.get(\'user\')}")\n'
+    + '                return jsonify(\n'
+    + '                    {\n'
+    + '                        "status": "success",\n'
+    + '                        "authenticated": True,\n'
+    + '                        "logged_in": True,\n'
+    + '                        "user": session.get("user"),\n'
+    + '                        "broker": session.get("broker"),\n'
+    + '                        "broker_session_expired": True,\n'
+    + '                    }\n'
+    + '                ), 200\n\n'
+    + '        # Get API key for the user\n',
+  );
+  // G05: domestic CN brokers do not follow the Indian 03:00 IST rollover.
+  replaceOnce(
+    'utils/broker_keys.py',
+    '    return broker_type(broker) == "crypto"\n',
+    '    return broker_type(broker) == "crypto" or broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes")\n',
+  );
+  replaceOnce(
+    'utils/session.py',
+    '    return broker_type(logged_in_broker()) == "crypto"\n',
+    '    return broker_type(logged_in_broker()) == "crypto" or logged_in_broker() in ("cngm", "cntqsdk", "cnhistory", "cnquotes")\n',
+  );
+  replaceOnce(
+    'utils/session.py',
+    '    if crypto_login or is_session_expiry_disabled():\n',
+    '    if crypto_login or broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes") or is_session_expiry_disabled():\n',
+  );
+  // G07: strategy hosting exchanges, calendar windows and native exchange passthrough.
+  replaceOnce(
+    'database/market_calendar_db.py',
+    'SUPPORTED_EXCHANGES = ["NSE", "BSE", "NFO", "BFO", "MCX", "BCD", "CDS", "NCO", "CRYPTO"]\n',
+    'SUPPORTED_EXCHANGES = ["NSE", "BSE", "NFO", "BFO", "MCX", "BCD", "CDS", "NCO", "CRYPTO", "SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX", "SH", "SZ", "BJ"]\n',
+  );
+  replaceOnce(
+    'database/market_calendar_db.py',
+    '    "CRYPTO": {"start_offset": 0, "end_offset": 86399000},  # 00:00 - 23:59:59 (24/7)\n}',
+    '    "CRYPTO": {"start_offset": 0, "end_offset": 86399000},  # 00:00 - 23:59:59 (24/7)\n'
+    + '    "SHFE": {"start_offset": 23400000, "end_offset": 45000000},  # 09:00 - 15:00 CST\n'
+    + '    "DCE": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "CZCE": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "CFFEX": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "INE": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "GFEX": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "SH": {"start_offset": 25200000, "end_offset": 45000000},  # 09:30 - 15:00 CST\n'
+    + '    "SZ": {"start_offset": 25200000, "end_offset": 45000000},\n'
+    + '    "BJ": {"start_offset": 25200000, "end_offset": 45000000},\n'
+    + '}',
+  );
+  replaceOnce(
+    'blueprints/python_strategy.py',
+    '    ("CRYPTO", None),\n]\n',
+    '    ("CRYPTO", None),\n'
+    + '    ("SHFE", "SHFE Futures"),\n'
+    + '    ("DCE", "DCE Futures"),\n'
+    + '    ("CZCE", "CZCE Futures"),\n'
+    + '    ("CFFEX", "CFFEX Futures"),\n'
+    + '    ("INE", "INE Futures"),\n'
+    + '    ("GFEX", "GFEX Futures"),\n'
+    + '    ("SH", "Shanghai Equity"),\n'
+    + '    ("SZ", "Shenzhen Equity"),\n'
+    + '    ("BJ", "Beijing Equity"),\n'
+    + ']\n',
+  );
+  replaceOnce(
+    'blueprints/python_strategy.py',
+    '    offered = [\n        (code, description)\n        for code, description in STRATEGY_EXCHANGE_NAMES\n        if code in SUPPORTED_EXCHANGES\n        and (broker_type is None or (code in CRYPTO_EXCHANGES) == (broker_type == "crypto"))\n    ]\n',
+    '    from flask import session as _flask_session\n\n'
+    + '    _cn_codes = {"SH", "SZ", "BJ", "SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX"}\n'
+    + '    _cn_allowed = None\n'
+    + '    if broker_type == "IN_stock" and _flask_session.get("broker") in ("cngm", "cntqsdk", "cnhistory", "cnquotes"):\n'
+    + '        from utils.plugin_loader import get_broker_capabilities as _get_caps\n\n'
+    + '        _cn_allowed = set((_get_caps(_flask_session.get("broker")) or {}).get("supported_exchanges") or [])\n'
+    + '    offered = [\n'
+    + '        (code, description)\n'
+    + '        for code, description in STRATEGY_EXCHANGE_NAMES\n'
+    + '        if code in SUPPORTED_EXCHANGES\n'
+    + '        and (\n'
+    + '            code in _cn_codes and (_cn_allowed is None or code in _cn_allowed)\n'
+    + '            or code not in _cn_codes and (broker_type is None or (code in CRYPTO_EXCHANGES) == (broker_type == "crypto"))\n'
+    + '        )\n'
+    + '    ]\n',
+  );
+  // G15: broker/exchange constant tables.
+  replaceOnce(
+    'utils/constants.py',
+    'CRYPTO_BROKERS: set[str] = {"coindcx", "deltaexchange"}\n',
+    'CRYPTO_BROKERS: set[str] = {"coindcx", "deltaexchange", "binance", "okx", "bybit"}\n',
+  );
+  replaceOnce(
+    'restx_api/data_schemas.py',
+    'F_AND_O_EXCHANGES = ["NFO", "BFO", "MCX", "CDS", "NCO", "BCD", "NCDEX", "CRYPTO"]\n',
+    'F_AND_O_EXCHANGES = ["NFO", "BFO", "MCX", "CDS", "NCO", "BCD", "NCDEX", "CRYPTO", "SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX"]\n',
+  );
+  replaceOnce(
+    'services/historify_service.py',
+    'FNO_EXCHANGES = sorted(_CENTRAL_FNO_EXCHANGES)\n',
+    'FNO_EXCHANGES = sorted(set(_CENTRAL_FNO_EXCHANGES) | {"SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX"})\n',
+  );
+  // G14: domestic futures carry instrumenttype FUT without a FUT symbol suffix; group by segment.
+  replaceOnce(
+    'database/token_db_enhanced.py',
+    '                if inst_type == "FUT" and not symbol_upper.endswith("FUT"):\n',
+    '                if inst_type == "FUT" and not symbol_upper.endswith("FUT") and (symbol_data.instrumenttype or "").upper() != "FUT":\n',
+  );
+  replaceOnce(
+    'frontend/src/components/trading/SymbolSearchDialog.tsx',
+    "  CRYPTO: 'Crypto',\n}\n",
+    "  CRYPTO: 'Crypto',\n"
+    + "  SHFE: 'Commodity',\n  DCE: 'Commodity',\n  CZCE: 'Commodity',\n  INE: 'Commodity',\n  GFEX: 'Commodity',\n"
+    + "  CFFEX: 'F&O',\n  SH: 'Cash',\n  SZ: 'Cash',\n  BJ: 'Cash',\n}\n",
+  );
+  // G13: domestic futures are NRML/MIS derivatives, matching broker position NRML.
+  replaceOnce(
+    'frontend/src/lib/trading/terminal.ts',
+    "const DERIVATIVE_EXCHANGES = new Set(['NFO', 'BFO', 'CDS', 'BCD', 'MCX', 'NCO', 'NCDEX', 'CRYPTO'])\n",
+    "const DERIVATIVE_EXCHANGES = new Set(['NFO', 'BFO', 'CDS', 'BCD', 'MCX', 'NCO', 'NCDEX', 'CRYPTO', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'INE', 'GFEX'])\n",
+  );
+  replaceOnce(
+    'frontend/src/lib/trading/terminal.ts',
+    "  return DERIVATIVE_EXCHANGES.has(exchange) ? ['MIS', 'NRML'] : ['MIS', 'CNC']\n",
+    "  return exchange === 'SHFE' || exchange === 'DCE' || exchange === 'CZCE' || exchange === 'CFFEX' || exchange === 'INE' || exchange === 'GFEX' ? ['NRML', 'MIS'] : DERIVATIVE_EXCHANGES.has(exchange) ? ['MIS', 'NRML'] : ['MIS', 'CNC']\n",
   );
 }
 

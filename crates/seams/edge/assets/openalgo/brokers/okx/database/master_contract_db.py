@@ -11,7 +11,7 @@ def master_contract_download(*args, **kwargs):
         if item.get("quoteCcy") == "USDT" and item.get("settleCcy") == "USDT" and item.get("state") == "live":
             iid = item["instId"]
             s = iid.replace("-SWAP", "").replace("-", "")
-            rows.append(contract_row(s, "CRYPTO", s, iid, 1, "perpetual", token=s, tick_size=float(item.get("tickSz") or 0.01)))
+            rows.append(contract_row(s, "CRYPTO", s, iid, 1, "PERPFUT", token=s, tick_size=float(item.get("tickSz") or 0.01)))
     if not rows:
         raise RuntimeError("OKX public instruments returned no live USDT SWAP instruments")
     return upsert_contracts(rows)

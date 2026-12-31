@@ -128,11 +128,10 @@ pub fn seed_quant_agents(user_agents_dir: &Path) {
             continue;
         }
         let target: PathBuf = user_agents_dir.join(name);
-        if !target.exists() {
-            let _ = fs::write(target, content);
+        if target.exists() || fs::write(&target, content).is_ok() {
+            known.insert(name.to_string());
+            changed = true;
         }
-        known.insert(name.to_string());
-        changed = true;
     }
     if changed {
         let mut text: String = known.into_iter().collect::<Vec<_>>().join("\n");

@@ -8,10 +8,33 @@ def norm_symbol(symbol, exchange):
     return m.group(1).upper() + m.group(2)[-3:] if m else str(symbol)
 
 
+def perp_oa_symbol(symbol):
+    s = str(symbol).strip().upper().replace("-", "")
+    if s.endswith("SWAP"):
+        s = s[:-4]
+    if s.endswith("USDFUT"):
+        return s
+    if s.endswith("USDT"):
+        return s[:-4] + "USDFUT"
+    if s.endswith("USD"):
+        return s[:-3] + "USDFUT"
+    return s + "USDFUT"
+
+
+def native_perp_symbol(symbol):
+    s = str(symbol).strip().upper()
+    return s[:-6] + "USDT" if s.endswith("USDFUT") else s
+
+
 def contract_row(symbol, exchange, name, brsymbol, lotsize, itype, token=None, tick_size=0.01):
     symbol = norm_symbol(symbol, exchange)
+    brsymbol = str(brsymbol or symbol)
+    if exchange == "CRYPTO" and str(itype).upper() == "PERPFUT":
+        symbol = perp_oa_symbol(symbol)
+        native = native_perp_symbol(symbol)
+        name = native[:-4] if native.endswith("USDT") else native
     return {
-        "symbol": symbol, "brsymbol": str(brsymbol or symbol), "name": str(name or symbol),
+        "symbol": symbol, "brsymbol": brsymbol, "name": str(name or symbol),
         "exchange": exchange, "brexchange": exchange, "token": str(token or brsymbol or symbol),
         "expiry": None, "strike": 0.0, "lotsize": lotsize,
         "instrumenttype": itype, "tick_size": tick_size, "contract_value": 1.0,
@@ -32,6 +55,9 @@ def upsert_contracts(rows):
     exchanges = {row["exchange"] for row in dedup.values()}
     try:
         existing = {(r.symbol, r.exchange): r for r in sess.query(SymToken).filter(SymToken.exchange.in_(exchanges)).all()}
+        for key, obj in list(existing.items()):
+            if obj.exchange == "CRYPTO" and str(obj.instrumenttype or "") == "perpetual" and key not in dedup:
+                sess.delete(obj)
         new_rows = []
         for key, row in dedup.items():
             obj = existing.get(key)
@@ -82,5 +108,5 @@ def sync_crypto_perp_contracts(fetch_json):
             if f.get("filterType") == "PRICE_FILTER" and f.get("tickSize"):
                 tick_size = float(f["tickSize"])
                 break
-        rows.append(contract_row(s, "CRYPTO", s, s, lotsize, "perpetual", token=s, tick_size=tick_size))
+        rows.append(contract_row(s, "CRYPTO", s, s, lotsize, "PERPFUT", token=s, tick_size=tick_size))
     return upsert_contracts(rows)

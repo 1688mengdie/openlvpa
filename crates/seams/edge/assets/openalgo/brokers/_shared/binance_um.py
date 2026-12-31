@@ -92,7 +92,9 @@ def archive_metrics_day(symbol, day_ms):
 def fetch_oi_history(symbol, start_ms, end_ms, period="5m"):
     if period not in OI_PERIODS:
         return {}
-    sym = str(symbol).strip().upper()
+    from broker._shared.contract_store import native_perp_symbol
+
+    sym = native_perp_symbol(symbol)
     out = {}
     cur = int(start_ms)
     range_end = min(int(end_ms), int(time.time() * 1000))

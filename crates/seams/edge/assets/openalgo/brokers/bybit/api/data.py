@@ -2,6 +2,7 @@ import pandas as pd
 from datetime import datetime, timezone
 from broker._shared.http_feed import cached_history, merge_oi
 from broker._shared.http_feed import COLUMNS, depth_from_quote, http_get, make_quote, multiquotes
+from broker._shared.contract_store import native_perp_symbol
 
 TIMEFRAME_MAP = {"1m": "1", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120", "4h": "240", "D": "D", "W": "W"}
 timeframe_map = TIMEFRAME_MAP
@@ -21,7 +22,7 @@ def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
     oi_iv = OI_PERIODS.get(interval)
     if not oi_iv:
         return {}
-    sym = str(symbol).upper()
+    sym = native_perp_symbol(symbol)
     out = {}
     end_cursor = int(end_ms)
     for _ in range(10_000):
@@ -58,7 +59,7 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
     end_cursor = _ms(end_date, True)
     for _ in range(10_000):
         payload = http_get(f"{BASE}/v5/market/kline", {
-            "category": "linear", "symbol": str(symbol).upper(), "interval": iv,
+            "category": "linear", "symbol": native_perp_symbol(symbol), "interval": iv,
             "start": s_ms, "end": end_cursor, "limit": 1000,
         }).json()
         if payload.get("retCode") != 0:
@@ -82,7 +83,7 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
 
 
 def fetch_quote(symbol, exchange):
-    payload = http_get(f"{BASE}/v5/market/tickers", {"category": "linear", "symbol": str(symbol).upper()}).json()
+    payload = http_get(f"{BASE}/v5/market/tickers", {"category": "linear", "symbol": native_perp_symbol(symbol)}).json()
     rows = (payload.get("result") or {}).get("list") or []
     if payload.get("retCode") != 0 or not rows:
         raise ValueError(f"Bybit ticker error: {payload.get('retMsg') or symbol}")
@@ -114,7 +115,7 @@ class BrokerData:
 
     def get_depth(self, symbol, exchange):
         q = fetch_quote(symbol, exchange)
-        payload = http_get(f"{BASE}/v5/market/orderbook", {"category": "linear", "symbol": str(symbol).upper(), "limit": 5}).json()
+        payload = http_get(f"{BASE}/v5/market/orderbook", {"category": "linear", "symbol": native_perp_symbol(symbol), "limit": 5}).json()
         res = payload.get("result") or {}
         bids = [{"price": float(b[0]), "quantity": float(b[1])} for b in (res.get("b") or [])]
         asks = [{"price": float(a[0]), "quantity": float(a[1])} for a in (res.get("a") or [])]

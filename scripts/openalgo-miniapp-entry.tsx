@@ -111,11 +111,11 @@ const encodeBody = async (body: any, headers: Record<string, string>) => {
   return { body: String(body) };
 };
 
-const openParams = async (method: string, path: string, headers: Record<string, string>, body: any, stream: boolean) => {
+const openParams = async (method: string, path: string, headers: Record<string, string>, body: any, stream: boolean, timeoutMs?: number) => {
   const hdrs = cleanHeaders(headers);
   const upper = method.toUpperCase();
   const enc = await encodeBody(body, hdrs);
-  return { method: upper, path: path.startsWith('/') ? path : '/' + path, headers: hdrs, ...enc, stream };
+  return { method: upper, path: path.startsWith('/') ? path : '/' + path, headers: hdrs, ...enc, stream, ...(timeoutMs && timeoutMs > 0 ? { timeoutMs } : {}) };
 };
 
 w.fetch = async (input: any, init: any = {}) => {
@@ -128,12 +128,13 @@ w.fetch = async (input: any, init: any = {}) => {
   const method = init.method || input?.method || 'GET';
   const body = init.body !== undefined ? init.body : input && typeof input.arrayBuffer === 'function' && String(method).toUpperCase() !== 'GET' ? await input.clone().arrayBuffer() : undefined;
   const accept = String(Object.entries(headers).find(([k]) => k.toLowerCase() === 'accept')?.[1] || '');
-  const params = await openParams(method, toPath(u, raw), headers, body, accept.includes('text/event-stream'));
+  const timeoutMs = Number(init?.timeoutMs || (input && input.timeoutMs) || 0) || undefined;
+  const params = await openParams(method, toPath(u, raw), headers, body, accept.includes('text/event-stream'), timeoutMs);
   const signal = init.signal as AbortSignal | undefined;
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const r = await new Promise<any>((resolve, reject) => {
     const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
-    const timer = setTimeout(() => { cleanup(); reject(new Error('OpenAlgo bridge http request timed out')); }, 65000);
+    const timer = setTimeout(() => { cleanup(); reject(new Error('OpenAlgo bridge http request timed out')); }, (params.timeoutMs || 120000) + 5000);
     const onAbort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
     signal?.addEventListener('abort', onAbort, { once: true });
     Promise.resolve(call('http', params)).then(
@@ -200,7 +201,7 @@ class BridgeXHR {
     this._aborted = false;
     try {
       const u = parseUrl(this._url);
-      const p = await openParams(this._method, toPath(u, this._url), this._reqHeaders, body, false);
+      const p = await openParams(this._method, toPath(u, this._url), this._reqHeaders, body, false, this.timeout > 0 ? this.timeout : undefined);
       if (this._aborted) return;
       const r = await call('http', p);
       if (this._aborted) return;
@@ -452,6 +453,25 @@ document.addEventListener('click', (e) => {
   openExternalUrl(parseUrl(raw).href);
 }, true);
 
+let dictLang = '';
+let dictInflight: { lang: string; promise: Promise<void> } | null = null;
+const normLang = (l: string) => {
+  const s = String(l || '');
+  if (/^zh[-_](tw|hk|mo|hant)/i.test(s)) return 'zh-TW';
+  if (s.toLowerCase().startsWith('zh')) return 'zh-CN';
+  return 'en-US';
+};
+const loadLocaleDict = (l: string): Promise<void> => {
+  const lang = normLang(l);
+  if (dictLang === lang) return Promise.resolve();
+  if (dictInflight?.lang === lang) return dictInflight.promise;
+  const promise = call('localeDict', { lang })
+    .then((data: any) => { w.__OPENALGO_DICT = data || {}; dictLang = lang; })
+    .catch(() => {})
+    .finally(() => { if (dictInflight?.promise === promise) dictInflight = null; });
+  dictInflight = { lang, promise };
+  return promise;
+};
 const t = (key: string) => w.__openalgoT(key);
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const DOC_KEYS: string[] = [
@@ -467,6 +487,7 @@ const DOC_KEYS: string[] = [
   'docs/remote-i18n-ops/remote-access.md', 'docs/remote-i18n-ops/troubleshooting-and-faq.md',
   'docs/strategy/custom-indicators.md', 'docs/strategy/openscript.md', 'docs/strategy/python-strategies.md',
   'docs/strategy/sixiang-qiankun.md',
+  'docs/releasing/verify-downloads.md', 'docs/releasing/verify-downloads.zh-CN.md',
 ];
 const DOC_INDEX: Record<string, string> = Object.fromEntries(DOC_KEYS.map((k) => [k, '1']));
 const docDirname = (key: string) => {
@@ -503,7 +524,14 @@ const renderInlineMd = (s: string, current: string, docs: Record<string, string>
     const target = resolveDocKey(url, current, docs);
     if (target) return `<a href="#" data-doc="${target}" style="color:#60a5fa;text-decoration:underline">${label}</a>`;
     if (/^https?:\/\//i.test(url)) return `<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;text-decoration:underline">${label}</a>`;
-    return label;
+    const rawPath = String(url || '').split('#')[0].trim();
+    if (!rawPath || /^[a-z][a-z0-9+.-]*:/i.test(rawPath)) return label;
+    let decoded = rawPath;
+    try { decoded = decodeURIComponent(rawPath); } catch {}
+    const repoRel = normalizeDocPath(docDirname(current), decoded);
+    if (!repoRel || repoRel.startsWith('..')) return label;
+    const repoUrl = `https://github.com/1688mengdie/openlvpa/blob/main/${repoRel.split('/').map(encodeURIComponent).join('/')}`;
+    return `<a href="${repoUrl}" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;text-decoration:underline">${label}</a>`;
   });
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   return out.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[Number(i)]);
@@ -654,7 +682,7 @@ const DocsLauncher = ({ locale }: { locale: string }) => {
         <button type="button" style={btnStyle} onClick={() => setOpen(DOC_INDEX['DISCLAIMER.md'] !== undefined ? 'DISCLAIMER.md' : 'README.md')}>{t('Disclaimer')}</button>
         <a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>完整源码 (AGPL-3.0)</a>
       </div>
-      {open !== null ? <DocsOverlay key={locale} initialKey={open} onClose={() => setOpen(null)} locale={locale} /> : null}
+      {open !== null ? <DocsOverlay initialKey={open} onClose={() => setOpen(null)} locale={locale} /> : null}
     </>
   );
 };
@@ -662,15 +690,24 @@ const DocsLauncher = ({ locale }: { locale: string }) => {
 installGlobalErrorReporter();
 const root = createRoot(document.getElementById('root')!);
 const Host = () => {
-  const [locale, setLocale] = useState<string>(() => w.app?.locale || 'en-US');
+  const [locale, setLocale] = useState<string | null>(null);
   useEffect(() => {
-    w.app.onLocaleChange((next: string) => setLocale(next));
+    let alive = true;
+    let seq = 0;
+    const apply = (next: string) => {
+      const lang = normLang(next || w.app?.locale || 'en-US');
+      const mySeq = ++seq;
+      void loadLocaleDict(lang).then(() => { if (alive && mySeq === seq) setLocale(lang); });
+    };
+    w.app.onLocaleChange(apply);
+    apply(w.app?.locale || 'en-US');
+    return () => { alive = false; };
   }, []);
   return (
     <StrictMode>
       <ErrorBoundary>
-        <App key={locale} />
-        <DocsLauncher locale={locale} />
+        {locale !== null ? <App /> : null}
+        <DocsLauncher locale={locale || 'en-US'} />
       </ErrorBoundary>
     </StrictMode>
   );

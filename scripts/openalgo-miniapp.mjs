@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import vm from 'node:vm';
 import { run } from './target-dir.mjs';
 
 const norm = (s) => s.replace(/\s+/g, ' ').trim();
@@ -763,7 +764,10 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
           edits.push({ start: child.expression.start, end: child.expression.end, text: `${child.expression.name}()` });
         } else if (child.type === 'JSXExpressionContainer' && hasJsxNode(child.expression)) {
           for (const branch of [child.expression.consequent, child.expression.alternate]) {
-            if (branch && literalText(branch) !== null && (isDisplayText(literalText(branch)) || labelWord(literalText(branch)))) {
+            if (branch && branch.type !== 'JSXElement' && branch.type !== 'JSXFragment' && literalText(branch) === null) {
+              const t = proseExpr(branch);
+              if (t) edits.push({ start: branch.start, end: branch.end, text: t });
+            } else if (branch && literalText(branch) !== null && (isDisplayText(literalText(branch)) || labelWord(literalText(branch)))) {
               edits.push({ start: branch.start, end: branch.end, text: wrap(literalText(branch)) });
             }
           }
@@ -1105,11 +1109,10 @@ function collectEdits(code, ast, importedG4 = new Map(), importedLabelFns = new 
 
 const T_INIT_ID = 'openalgo-t-init';
 const T_INIT_RESOLVED = '\0openalgo-t-init';
-const LOCALES_JSON = JSON.stringify(JSON.parse(readFileSync(fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/locales.json', import.meta.url)), 'utf8'))).replace(/</g, '\\u003c');
 const T_INIT_CODE = [
   'const g = globalThis;',
-  `g.__OPENALGO_DICT = ${LOCALES_JSON};`,
-  "if (!g.__openalgoT) g.__openalgoT = (en) => g.app.t(g.__OPENALGO_DICT[en] || { 'en-US': en }, en);",
+  'g.__OPENALGO_DICT = {};',
+  "if (!g.__openalgoT) g.__openalgoT = (en) => (g.__OPENALGO_DICT && g.__OPENALGO_DICT[en]) || en;",
 ].join('\n');
 
 function scanG4Exports(rootDir, parser) {
@@ -1311,12 +1314,81 @@ export function miniappI18nPlugin(frontendDir) {
   };
 }
 
+function collectJsFiles(dir, root = dir) {
+  const out = [];
+  for (const name of readdirSync(dir)) {
+    const at = join(dir, name);
+    if (statSync(at).isDirectory()) out.push(...collectJsFiles(at, root));
+    else if (name.endsWith('.js')) out.push(posix.normalize(relative(root, at).split('\\').join('/')));
+  }
+  return out;
+}
+
+function packOpenAlgoChunks(distDir) {
+  const files = new Set(collectJsFiles(distDir));
+  if (!files.has('entry.js')) throw new Error('miniapp-dist entry.js missing');
+  const codes = new Map();
+  const depsMap = new Map();
+  const toImport = /\bimport\(\s*(['"])(\.[^'"]*)\1\s*\)/g;
+  const reqRe = /\brequire\(\s*(['"])(\.[^'"]*)\1\s*\)/g;
+  for (const id of files) {
+    const raw = readFileSync(join(distDir, id), 'utf8');
+    if (/^[ \t]*import[\s{*"']/m.test(raw)) throw new Error(`static ESM import in CJS chunk: ${id}`);
+    const text = raw.replace(toImport, '__import($1$2$1)');
+    if (/\bimport\s*\(/.test(text) || /\bimport\.meta\b/.test(text)) {
+      throw new Error(`unsupported dynamic import or import.meta in CJS chunk: ${id}`);
+    }
+    new vm.Script('(function(module,exports,require,__import){\n' + text + '\n})', { filename: id });
+    codes.set(id, text);
+    const deps = [];
+    for (const m of text.matchAll(reqRe)) {
+      let target = posix.normalize(posix.join(posix.dirname(id), m[2]));
+      if (!files.has(target) && files.has(target + '.js')) target += '.js';
+      if (!files.has(target)) throw new Error(`missing static require target ${m[2]} in ${id}`);
+      if (!deps.includes(target)) deps.push(target);
+    }
+    depsMap.set(id, deps);
+  }
+  const entrySet = { 'entry.js': 1 };
+  const queue = ['entry.js'];
+  for (let qi = 0; qi < queue.length; qi++) {
+    for (const dep of depsMap.get(queue[qi]) || []) {
+      if (!entrySet[dep]) { entrySet[dep] = 1; queue.push(dep); }
+    }
+  }
+  const registry = [];
+  for (const id of queue) registry.push(JSON.stringify(id) + ':function(module,exports,require,__import){\n' + codes.get(id) + '\n}');
+  const depsOut = {};
+  for (const [id, deps] of depsMap) {
+    const rest = deps.filter((d) => !entrySet[d]);
+    if (rest.length) depsOut[id] = rest;
+    if (id !== 'entry.js') writeFileSync(join(distDir, id), codes.get(id), 'utf8');
+  }
+  const runtime = [
+    'var __defs=Object.assign(Object.create(null),{' + registry.join(',\n') + '});',
+    'var __deps=' + JSON.stringify(depsOut) + ',__mods=Object.create(null),__loading=Object.create(null),__entrySet=' + JSON.stringify(entrySet) + ';',
+    'window.__oaDefs=__defs;',
+    'function __resolve(base,spec){var i=base.lastIndexOf("/"),dir=i<0?"":base.slice(0,i),parts=(dir?dir.split("/"):[]).concat(String(spec).split("/")),out=[];for(var k=0;k<parts.length;k++){var p=parts[k];if(!p||p===".")continue;if(p===".."){if(out.length)out.pop();}else out.push(p);}return out.join("/");}',
+    'function __exec(id){if(__mods[id])return __mods[id].exports;if(!__defs[id])throw new Error("chunk factory missing: "+id);var m={exports:{}};__mods[id]=m;try{__defs[id].call(m.exports,m,m.exports,function(s){return __exec(__resolve(id,s));},function(s){return __loadAsync(__resolve(id,s));});}catch(e){delete __mods[id];throw e;}return m.exports;}',
+    'function __inject(id,code){var s=document.createElement("script");try{s.textContent="window.__oaDefs["+JSON.stringify(id)+"] = function(module,exports,require,__import){\\n"+code+"\\n};";document.body.appendChild(s);}finally{s.remove();}if(!__defs[id])throw new Error("chunk register failed: "+id);}',
+    'function __ensure(id){if(__defs[id])return Promise.resolve();return window.app.call("chunkText",{name:id}).then(function(r){var code=r&&typeof r==="object"?r.code:String(r);if(typeof code!=="string"||!code)throw new Error("empty chunk: "+id);__inject(id,code);});}',
+    'function __loadAsync(id){if(__mods[id])return Promise.resolve(__mods[id].exports);if(__loading[id])return __loading[id];var p=__ensure(id).then(function(){return Promise.all((__deps[id]||[]).map(function(d){return __entrySet[d]?Promise.resolve(__exec(d)):__loadAsync(d);}));}).then(function(){var ex=__exec(id);delete __loading[id];return ex;},function(e){delete __loading[id];throw e;});__loading[id]=p;return p;}',
+    'try{__exec("entry.js");}catch(e){console.error("OpenAlgo bundle bootstrap failed",e);throw e;}',
+  ];
+  const bundled = ';(function(){\n' + runtime.join('\n') + '\n})();\n';
+  new vm.Script(bundled, { filename: 'entry.bundle.js' });
+  writeFileSync(join(distDir, 'entry.js'), bundled, 'utf8');
+  return { inlineBytes: Buffer.byteLength(bundled, 'utf8'), closureCount: queue.length, totalJsFiles: files.size };
+}
+
 export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
   const frontend = resolve(frontendDir);
   const req = createRequire(join(frontend, 'package.json'));
   const entryPath = join(frontend, '.miniapp-entry.tsx');
   const cfgPath = join(frontend, '.miniapp.vite.config.mjs');
   const selfPath = fileURLToPath(import.meta.url);
+  const ciExpr = "pending = limited(async () => {const r = await fetch(urlOf(mod), { credentials: \"same-origin\" });if (!r.ok) throw new Error(\"indicator http \" + r.status);let src = await r.text();src = src.replace(/(\\n|^)\\s*export\\s+default\\s+/, \"$1globalThis.__oaCiDefault = \");if (!src.includes(\"globalThis.__oaCiDefault =\")) throw new Error(\"indicator export default missing\");globalThis.__oaCiErr = \"\";globalThis.__oaCiDefault = undefined;const s = document.createElement(\"script\");try {s.textContent = \"(function(){try{\\n\" + src + \"\\n}catch(e){globalThis.__oaCiErr=String(e&&e.stack||e);}}).call(globalThis);\";document.body.appendChild(s);} finally { s.remove(); }if (globalThis.__oaCiErr) { const err = globalThis.__oaCiErr; delete globalThis.__oaCiErr; throw new Error(err); }const fn = globalThis.__oaCiDefault;delete globalThis.__oaCiDefault;if (typeof fn !== \"function\") throw new Error(\"indicator did not export default function\");return { default: fn };})";
+  new vm.Script('async function __t(){ const limited=(x)=>x(); let pending; ' + ciExpr + '; }', { filename: 'ci-check.js' });
   const cfgSource = [
     "import path from 'node:path';",
     "import { loadConfigFromFile, mergeConfig } from 'vite';",
@@ -1340,43 +1412,60 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
     "        .replace('export default App', \"function OpenAlgoNavBridge(){const nav=useNavigate();useEffect(()=>{globalThis.__openalgoNavigate=(t)=>{const raw=String(t||'/');const u=new URL(raw,'http://127.0.0.1/');if(!raw.startsWith('/')&&!/^https?:\\\\/\\\\/(127\\\\.0\\\\.0\\\\.1|localhost)(:\\\\d+)?\\\\//i.test(raw)){if(globalThis.__openalgoOpenExternal){globalThis.__openalgoOpenExternal(u.href);}else if(globalThis.open){globalThis.open(u.href,'_blank','noopener,noreferrer');}return;}const p=u.pathname+u.search;if(u.pathname==='/auth/logout'){fetch(p).finally(()=>nav('/login'));return;}if(/^\\\\/(?:admin\\\\/api\\\\/system\\\\/report|analyzer\\\\/export|historify\\\\/api\\\\/export\\\\b|sandbox\\\\/commissions\\\\/export|sandbox\\\\/mypnl\\\\/export\\\\/)/.test(u.pathname)){fetch(p).then(r=>r.blob()).then(b=>{const a=document.createElement('a');const bu=URL.createObjectURL(b);a.href=bu;a.download=u.pathname.split('/').filter(Boolean).pop()||'export';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(bu),60000);});return;}const pn=u.pathname;if(pn.startsWith('/auth/')||(pn.endsWith('/callback')&&pn.length>10&&pn.slice(1,-9).indexOf('/')<0)){fetch(p,{credentials:'include'}).then(async r=>{const h=r.headers&&r.headers.get?r.headers.get.bind(r.headers):()=>'';const loc=h('location');const fp=h('x-openalgo-final-path')||'';if(loc&&!/^(?:https?:)?\\\\/\\\\/(?:127\\\\.0\\\\.0\\\\.1|localhost)(?::\\\\d+)?(?:\\\\/|$)/i.test(loc)&&!loc.startsWith('/')){globalThis.__openalgoNavigate(loc);return;}const path=fp.split('?')[0];if(path!=='/login')await syncBrokerSession();nav(path&&path!='/login'&&!path.endsWith('/callback')?fp:'/broker');}).catch(()=>nav('/broker'));return;}nav(p);};return()=>{delete globalThis.__openalgoNavigate;};},[nav]);return null;}\\nexport default App\");",
     "    },",
     "  };",
-    "  const customIndicatorPlugin = {",
-    "    name: 'openalgo-custom-indicator-bridge',",
-    "    enforce: 'pre',",
-    "    transform(code, id) {",
-    "      const clean = id.split('?')[0].replace(/\\\\/g, '/');",
-    "      if (!clean.endsWith('/src/lib/trading/customIndicators.ts')) return null;",
-    "      const from = 'pending = limited(() => import(/* @vite-ignore */ urlOf(mod)))';",
-    "      const to = \"pending = limited(async () => { const r = await fetch(urlOf(mod), { credentials: 'same-origin' }); if (!r.ok) throw new Error('indicator http ' + r.status); const b = URL.createObjectURL(new Blob([await r.text()], { type: 'text/javascript' })); try { return await import(/* @vite-ignore */ b); } finally { URL.revokeObjectURL(b); } })\";",
-    "      if (!code.includes(from)) throw new Error('customIndicators import anchor missing');",
-    "      return code.replace(from, to);",
-    "    },",
-    "  };",
-    '  const cfg = mergeConfig(base, {',
-    "    base: './',",
-    `    define: { global: 'globalThis', 'process.env': '{}', 'process.env.NODE_ENV': '"production"' },`,
-    '    build: {',
-    "      outDir: 'miniapp-dist',",
-    '      emptyOutDir: true,',
-    '      sourcemap: false,',
-    '      cssCodeSplit: false,',
-    '      assetsInlineLimit: 100000000,',
-    '      chunkSizeWarningLimit: 20000,',
-    "      lib: { entry: path.resolve('.miniapp-entry.tsx'), formats: ['es'], fileName: () => 'entry.js', cssFileName: 'app' },",
-    '      rollupOptions: { output: { inlineDynamicImports: true } }',
-    '    }',
-    '  });',
-    '  if (cfg.build && cfg.build.rollupOptions && cfg.build.rollupOptions.output) {',
-    '    delete cfg.build.rollupOptions.output.codeSplitting;',
-    '    delete cfg.build.rollupOptions.output.manualChunks;',
-    '  }',
-    "  cfg.root = path.resolve('.');",
-    '  cfg.plugins = [...(base.plugins || []), plugin, routerPlugin, customIndicatorPlugin];',
-    '  return cfg;',
-    '};',
+  "  const customIndicatorPlugin = {",
+  "    name: 'openalgo-custom-indicator-bridge',",
+  "    enforce: 'pre',",
+  "    transform(code, id) {",
+  "      const clean = id.split('?')[0].replace(/\\\\/g, '/');",
+  "      if (!clean.endsWith('/src/lib/trading/customIndicators.ts')) return null;",
+  "      const from = \"pending = limited(() => import(/* @vite-ignore */ urlOf(mod)))\";",
+  "      const to = \"pending = limited(async () => {const r = await fetch(urlOf(mod), { credentials: \\\"same-origin\\\" });if (!r.ok) throw new Error(\\\"indicator http \\\" + r.status);let src = await r.text();src = src.replace(/(\\\\n|^)\\\\s*export\\\\s+default\\\\s+/, \\\"$1globalThis.__oaCiDefault = \\\");if (!src.includes(\\\"globalThis.__oaCiDefault =\\\")) throw new Error(\\\"indicator export default missing\\\");globalThis.__oaCiErr = \\\"\\\";globalThis.__oaCiDefault = undefined;const s = document.createElement(\\\"script\\\");try {s.textContent = \\\"(function(){try{\\\\n\\\" + src + \\\"\\\\n}catch(e){globalThis.__oaCiErr=String(e&&e.stack||e);}}).call(globalThis);\\\";document.body.appendChild(s);} finally { s.remove(); }if (globalThis.__oaCiErr) { const err = globalThis.__oaCiErr; delete globalThis.__oaCiErr; throw new Error(err); }const fn = globalThis.__oaCiDefault;delete globalThis.__oaCiDefault;if (typeof fn !== \\\"function\\\") throw new Error(\\\"indicator did not export default function\\\");return { default: fn };})\";",
+  "      if (!code.includes(from)) throw new Error('customIndicators import anchor missing');",
+  "      return code.replace(from, () => to);",
+  "    },",
+  "  };",
+  "  const cfg = mergeConfig(base, {",
+  "    base: './',",
+  "    define: { global: 'globalThis', 'process.env': '{}', 'process.env.NODE_ENV': '\"production\"', 'import.meta.url': 'document.baseURI', 'import.meta.resolve': 'undefined' },",
+  "    build: {",
+  "      outDir: 'miniapp-dist',",
+  "      emptyOutDir: true,",
+  "      minify: true,",
+  "      sourcemap: false,",
+  "      cssCodeSplit: false,",
+  "      assetsInlineLimit: 4096,",
+  "      chunkSizeWarningLimit: 20000,",
+  "      modulePreload: false,",
+  "      lib: { entry: path.resolve('.miniapp-entry.tsx'), formats: ['cjs'], fileName: () => 'entry.js', cssFileName: 'app' },",
+  "      rolldownOptions: { output: { format: 'cjs', entryFileNames: 'entry.js', chunkFileNames: 'chunks/[name]-[hash].js', exports: 'named', dynamicImportInCjs: true } },",
+  "    },",
+  "  });",
+  "  const baseOut = (base.build && base.build.rollupOptions && base.build.rollupOptions.output) || (base.build && base.build.rolldownOptions && base.build.rolldownOptions.output) || {};",
+  "  const groups = baseOut.codeSplitting && typeof baseOut.codeSplitting === 'object' ? baseOut.codeSplitting : null;",
+  "  delete cfg.build.rollupOptions;",
+  "  delete cfg.build.rolldownOptions.output.inlineDynamicImports;",
+  "  delete cfg.build.rolldownOptions.output.manualChunks;",
+  "  Object.assign(cfg.build.rolldownOptions.output, { format: \"cjs\", entryFileNames: \"entry.js\", chunkFileNames: \"chunks/[name]-[hash].js\", exports: \"named\", dynamicImportInCjs: true });",
+  "  if (groups && typeof groups === \"object\") cfg.build.rolldownOptions.output.codeSplitting = groups;",
+  "  cfg.root = path.resolve('.');",
+    '  const stripFontAssetsPlugin = {',
+  '    name: "openalgo-strip-font-assets",',
+  '    enforce: "post",',
+  '    generateBundle(_opts, bundle) {',
+  '      for (const item of Object.values(bundle)) {',
+  '        if (item.type === "asset" && String(item.fileName).endsWith(".css") && typeof item.source === "string") {',
+  '          item.source = item.source.replace(/@font-face\\s*\\{[^}]*\\}/g, "");',
+  '        }',
+  '      }',
+  '    },',
+  '  };',
+  '  cfg.plugins = [...(base.plugins || []), plugin, routerPlugin, customIndicatorPlugin, stripFontAssetsPlugin];',
+  '  return cfg;',
+  '};',
   ].join('\n');
   writeFileSync(entryPath, readFileSync(new URL('./openalgo-miniapp-entry.tsx', import.meta.url), 'utf8'), 'utf8');
   writeFileSync(cfgPath, cfgSource, 'utf8');
+  const distDir = join(frontend, 'miniapp-dist');
   try {
     const viteBin = join(dirname(req.resolve('vite/package.json')), 'bin', 'vite.js');
     run(process.execPath, [viteBin, 'build', '--config', cfgPath], frontend, environment);
@@ -1384,4 +1473,5 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
     rmSync(entryPath, { force: true });
     rmSync(cfgPath, { force: true });
   }
+  packOpenAlgoChunks(distDir);
 }

@@ -124,7 +124,7 @@ function backendReadyError() {
 
 async function rawFetch(port, method, rawPath, headers, body, params, onRes) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.stream ? 3600000 : (params.timeoutMs || 20000));
+  const timer = setTimeout(() => controller.abort(), params.stream ? 3600000 : (Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : 120000));
   try {
     const res = await fetch(`http://127.0.0.1:${port}${rawPath}`, { method, headers, body, signal: controller.signal, redirect: 'manual' });
     if (onRes) onRes(res);
@@ -167,14 +167,14 @@ async function rawFetch(port, method, rawPath, headers, body, params, onRes) {
 async function withSessionApiKey(bodyObj) {
   if (!bodyObj || typeof bodyObj !== 'object' || bodyObj.apikey) return bodyObj;
   try {
-    const res = await sendNative('GET', '/auth/session-status', undefined, { Accept: 'application/json' }, { stream: false });
+    const res = await sendNative('GET', '/auth/session-status', undefined, { Accept: 'application/json' }, { stream: false, timeoutMs: 15000 });
     const data = res && res.status === 200 ? parseJsonResult(res) : null;
     if (data && data.status === 'success' && data.api_key) return { ...bodyObj, apikey: data.api_key };
   } catch {}
   return bodyObj;
 }
 
-async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, csrfRetried = false) {
+async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, csrfRetried = false, deadlineAt = 0) {
   let port = await flaskPort(false);
   if (!port) return backendReadyError();
   const curPath0 = rawPath.startsWith('/') ? rawPath : '/' + rawPath;
@@ -206,7 +206,8 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
       throw e;
     }
   }
-  const deadline = Date.now() + 20000;
+  const budgetMs = Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : 120000;
+  const deadline = deadlineAt || (Date.now() + budgetMs);
   const canRetryPort = ['GET', 'HEAD'].includes(String(method).toUpperCase());
   for (let attempt = 0; attempt < 2; attempt++) {
     let curMethod = method;
@@ -218,10 +219,10 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
         const remain = deadline - Date.now();
         if (remain <= 0) throw new Error('OpenAlgo native request deadline exceeded');
         const headers = await makeHeaders(curMethod, curBase);
-        const res = await rawFetch(port, curMethod, curPath, headers, curBody, { ...params, stream: false, timeoutMs: Math.min(20000, Math.max(1000, remain)) }, (r) => storeCookies(r));
+        const res = await rawFetch(port, curMethod, curPath, headers, curBody, { ...params, stream: false, timeoutMs: Math.max(1000, remain) }, (r) => storeCookies(r));
         if (!csrfRetried && !['GET', 'HEAD', 'OPTIONS'].includes(curMethod) && (res.status === 403 || (res.status === 400 && /csrf/i.test(res.body || '')))) {
           csrfCache = { cookie: '', token: '' };
-          return sendNative(method, rawPath, body, baseHeaders, params, true);
+          return sendNative(method, rawPath, body, baseHeaders, params, true, deadline);
         }
         const loc = res.headers.location;
         if ([301, 302, 303, 307, 308].includes(res.status) && loc && hop < 3) {
@@ -365,9 +366,43 @@ function wsClose(params) {
   return { closed: true };
 }
 
+let localeCache = { lang: '', data: null };
+
+function localeDict(params) {
+  const lang = String((params && params.lang) || '');
+  if (!['en-US', 'zh-CN', 'zh-TW'].includes(lang)) throw new Error('Invalid locale');
+  if (localeCache.lang === lang && localeCache.data) return localeCache.data;
+  const perLangFile = path.join(ROOT_DIR, 'app', 'locales', lang + '.json');
+  let data;
+  if (fs.existsSync(perLangFile)) {
+    data = JSON.parse(fs.readFileSync(perLangFile, 'utf8'));
+  } else {
+    const all = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'locales.json'), 'utf8'));
+    data = {};
+    for (const [en, row] of Object.entries(all)) {
+      if (row && typeof row === 'object') data[en] = row[lang] || row['en-US'] || en;
+    }
+  }
+  localeCache = { lang, data };
+  return data;
+}
+
+function chunkText(params) {
+  const name = String((params && params.name) || '');
+  if (!name || name.includes('..') || name.includes('\\') || name.startsWith('/') || name.includes('\0') || !name.endsWith('.js')) {
+    throw new Error('Invalid chunk name');
+  }
+  const base = path.resolve(ROOT_DIR, 'app', 'miniapp-chunks');
+  const full = path.resolve(base, name);
+  if (!full.startsWith(base + path.sep)) throw new Error('Invalid chunk path');
+  return { code: fs.readFileSync(full, 'utf8') };
+}
+
 module.exports = {
   http,
   doc,
+  localeDict,
+  chunkText,
   wsOpen,
   wsSend,
   wsClose,

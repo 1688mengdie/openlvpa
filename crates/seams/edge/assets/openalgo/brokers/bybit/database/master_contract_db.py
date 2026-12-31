@@ -14,7 +14,7 @@ def master_contract_download(*args, **kwargs):
             raise RuntimeError(f"Bybit instruments-info failed: {payload.get('retMsg')}")
         res = payload.get("result") or {}
         for item in res.get("list") or []:
-            if item.get("quoteCoin") == "USDT" and item.get("status") == "Trading":
+            if item.get("quoteCoin") == "USDT" and item.get("status") == "Trading" and item.get("contractType", "PERPETUAL") == "PERPETUAL":
                 s = item["symbol"]
                 lot = item.get("lotSizeFilter") or {}
                 price = item.get("priceFilter") or {}
@@ -26,4 +26,4 @@ def master_contract_download(*args, **kwargs):
             break
     if not pairs:
         raise RuntimeError("Bybit instruments-info returned no Trading USDT symbols")
-    return upsert_contracts([contract_row(s, "CRYPTO", s, s, lotsize, "perpetual", token=s, tick_size=tick) for s, _, lotsize, tick in pairs])
+    return upsert_contracts([contract_row(s, "CRYPTO", s, s, lotsize, "PERPFUT", token=s, tick_size=tick) for s, _, lotsize, tick in pairs])

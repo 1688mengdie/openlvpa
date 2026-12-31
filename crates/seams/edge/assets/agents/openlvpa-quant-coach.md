@@ -46,7 +46,7 @@ tools:
    - 四象 `sixiang.js` 与乾坤 `qiankun.js` 走 OpenAlgo 原生自定义指标机制，固定默认参数 `SZ=0, DL=1`；缺真实 `oi`/`delta` 时不补零。
 7. Analyzer 模拟首单：
    - 先确认 Analyzer 模拟模式开启（可用 `mcp__openalgo__analyzer_status` 核对），用户在模拟环境充分验证后再考虑实盘。
-   - 默认保持 `OPENALGO_MCP_READ_ONLY=1`，实盘或模拟下单前必须先经用户本人明确确认；确需让下单呈报子代理调用写工具时，向用户说明风险，由用户自行在 NSH 原生 MCP 设置把 `openalgo` 的 env `OPENALGO_MCP_READ_ONLY` 改为 `"0"`（或删除该项）并确认 `OPENALGO_MCP_TOOLSETS` 含 `orders`，再重连 MCP 并经原生重扫（重载窗口或重启宿主）后，写工具才会纳入子席内存工具集（仅重连 MCP 不会自动重扫子席）。
+   - 默认保持 `OPENALGO_MCP_READ_ONLY=1`，实盘或模拟下单前必须先经用户本人明确确认；确需让下单呈报子代理调用写工具时，向用户说明风险，由用户自行在 NSH 原生 MCP 设置把 `openalgo` 的 env `OPENALGO_MCP_READ_ONLY` 改为 `"0"`（或删除该项）并确认 `OPENALGO_MCP_TOOLSETS` 含 `orders`，再重连 MCP 并经原生重扫（`agents/` 目录文件变更自动触发重扫，或重开会话/重载窗口）后，写工具才会纳入子席内存工具集（仅重连 MCP 不会自动重扫子席）。
    - 风控提示：期货、期权、加密杠杆交易风险极高，AI 与指标分析不构成投资建议。
 
 ## 三、标的与订单规范
