@@ -35,7 +35,7 @@ NSH 支持用 Markdown 文件（YAML frontmatter + 正文提示词）自定义 M
 1. **`description` 必填**：网上常见的「`description` 可选」说法与本版源码不符，缺它整份文件不会注册。
 2. **不要写 `prompt` 键**：frontmatter 里没有 `prompt` 字段，提示词正文写在第二个 `---` 之后。
 3. **frontmatter 不写 `skills` 键**：上游 `create-agent/SKILL.md:57` 明确技能选择属于应用设置而非角色文件字段，`custom_agent.rs` 也不解析该键。各席可用技能子集走原生应用配置 `config/app.json` 的 `ai.agent_profiles.<agent_id>.disabled_user_skills`（与 **设置 → Agents → 技能** 卡同一机制，`mode_overrides.rs` / `registry.rs` 对主 Agent 与 subagent 均按 `agent_type` 过滤 `Skill` 加载与发现）。角色 `tools` 含 `Skill` 即可加载已开启的技能；子集开启/关闭由配置决定，不依赖正文自律。
-4. **Subagent 的 MCP 工具按精确白名单与当轮注册表解析**：`AgentRegistry::get_agent_tool_policy` 对 `SubAgent`/`Hidden` 取 `entry.agent.default_tools()`（`query.rs:184–196`，上游原生实现未改动），不走 Mode 的 `merge_dynamic_mode_tools` 全量并入（`query.rs:160–171` 会把所有已注册 `mcp__` 工具并入 Mode）。所以子 Agent 要用 OpenAlgo MCP，必须在 frontmatter `tools` 里显式列出 `mcp__openalgo__<工具名>` 精确全名；原生加载校验 `validate_custom_agent_definition` 会按扫描时的已注册工具表 `get_all_registered_tool_names()` 过滤未注册项（`readonly: true` 本身不剔除 MCP 工具，仅 `review: true` 才按 `readonly_tools` 过滤），磁盘 `.md` 从不被写回修改。默认 `OPENALGO_MCP_READ_ONLY=1` 时 14 个写工具在服务端不注册，原生校验会将其从内存工具集过滤；用户在原生 MCP 设置开启写权限并关闭只读后，重连/重载 MCP 触发角色重扫即可按已声明的精确名称使用。`kind: mode` 角色即便显式写了非 MCP `tools`，`merge_dynamic_mode_tools` 仍按 `include_dynamic_mcp_tools` 自动并入已注册的 `mcp__*` 工具。
+4. **Subagent 的 MCP 工具按精确白名单与当轮注册表解析**：`AgentRegistry::get_agent_tool_policy` 对 `SubAgent`/`Hidden` 取 `entry.agent.default_tools()`（`query.rs:184–196`，上游原生实现未改动），不走 Mode 的 `merge_dynamic_mode_tools` 全量并入（`query.rs:160–171` 会把所有已注册 `mcp__` 工具并入 Mode）。所以子 Agent 要用 OpenAlgo MCP，必须在 frontmatter `tools` 里显式列出 `mcp__openalgo__<工具名>` 精确全名；原生加载校验 `validate_custom_agent_definition` 会按扫描时的已注册工具表 `get_all_registered_tool_names()` 过滤未注册项（`readonly: true` 本身不剔除 MCP 工具，仅 `review: true` 才按 `readonly_tools` 过滤），磁盘 `.md` 从不被写回修改。默认 `OPENALGO_MCP_READ_ONLY=1` 时 14 个写工具在服务端不注册，原生校验会将其从内存工具集过滤；若扫描时 MCP 尚未连接，内存工具集只保留 `Skill` 等已注册非 MCP 工具；用户在原生 MCP 设置开启写权限并关闭只读（或首次连上 MCP）后，仅重连 MCP 不会自动重扫角色，须经原生重扫（`agents/` 文件变更、重载窗口或重启宿主）才会按已声明的精确名称重新纳入内存工具集。`kind: mode` 角色即便显式写了非 MCP `tools`，`merge_dynamic_mode_tools` 仍按 `include_dynamic_mcp_tools` 自动并入已注册的 `mcp__*` 工具。
 
 MCP 工具全名规则（`third_party/agent-sdk/src/crates/runtime/src/tool_contracts/mcp_tool_bridge.rs:7–28` 的 `build_mcp_tool_bridge_name`）：`"mcp__" + normalize(server_id) + "__" + normalize(tool_name)`，其中非 ASCII 字母数字/`_`/`-` 的字符替换为 `_`。`server_id` 即 MCP 配置 `mcpServers` 的键名（`MCPServerConfig.id`），配置键为 `openalgo` 时 `get_quote` 在 NSH 内的全名是 **`mcp__openalgo__get_quote`**。`tools` **不支持星号通配符**（不要写 `mcp__openalgo__*` 当工具项）；若配置键改成别的名字，全名前缀随之改变，需同步改角色 `tools`。
 
@@ -86,7 +86,7 @@ MCP 工具全名规则（`third_party/agent-sdk/src/crates/runtime/src/tool_cont
 
 ### 默认：零手动安装，直接使用
 
-宿主首次启动已完成 5 个内置角色到 `%APPDATA%\openbitfun\agents\` 的补缺释放。新建 `Standard`（标准）或 `Ultimate`（极致）会话即可在 `<available_agents>` 看到 4 个 `subagent`，直接以 `agent_type` 派发；也可在原生模式/Agent 选择入口选用 `openlvpa-quant-coach`（`mode`）。若角色要用 OpenAlgo MCP，确认 NSH **设置 → MCP** 里 `openalgo` 服务处于已连接状态（若未启动后端或未建号，先按 [OpenAlgo stdio MCP 配置](./openalgo-mcp.md) 启动后端并点重连）。
+宿主首次启动已完成 5 个内置角色到 `%APPDATA%\openbitfun\agents\` 的补缺释放。新建 `Standard`（标准）或 `Ultimate`（极致）会话即可在 `<available_agents>` 看到 4 个 `subagent`，直接以 `agent_type` 派发；也可在原生模式/Agent 选择入口选用 `openlvpa-quant-coach`（`mode`）。若角色要用 OpenAlgo MCP，确认 NSH **设置 → MCP** 里 `openalgo` 服务处于已连接状态（若未启动后端或未建号，先按 [OpenAlgo stdio MCP 配置](./openalgo-mcp.md) 启动后端并点重连）。若 4 个 `subagent` 在 MCP 连接前已被扫描加载，其内存工具集已剔除未注册的 `mcp__openalgo__*`（磁盘 `.md` 不变），须再经原生重扫（改动 `agents/` 下文件、重载窗口或重启宿主）后再派发，重连 MCP 本身不会自动恢复子席内存工具集。
 
 ### 自定义方式一：修改用户级 `.md`、调整技能子集或新增自有角色
 
