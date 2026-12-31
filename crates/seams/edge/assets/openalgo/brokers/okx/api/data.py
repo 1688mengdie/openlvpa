@@ -12,9 +12,11 @@ def inst_id(symbol):
     s = str(symbol).strip().upper().replace("-", "")
     if s.endswith("SWAP"):
         s = s[:-4]
+    if s.endswith("USDFUT"):
+        return s[:-6] + "-USDT-SWAP"
     if s.endswith("FUT"):
         s = s[:-3]
-    for q in ("USDT", "USDC", "USD"):
+    for q in ("USDT", "USDC"):
         if s.endswith(q) and s != q:
             return s[:-len(q)] + "-" + q + "-SWAP"
     raise ValueError(f"Unsupported OKX linear swap symbol: {symbol}")

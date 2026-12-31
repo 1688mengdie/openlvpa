@@ -264,8 +264,8 @@ function patchOpenAlgoNativeDataRoutes(app) {
     + '                return jsonify(\n'
     + '                    {\n'
     + '                        "status": "success",\n'
-    + '                        "authenticated": True,\n'
-    + '                        "logged_in": True,\n'
+    + '                        "authenticated": False,\n'
+    + '                        "logged_in": False,\n'
     + '                        "user": session.get("user"),\n'
     + '                        "broker": session.get("broker"),\n'
     + '                        "broker_session_expired": True,\n'
@@ -314,35 +314,37 @@ function patchOpenAlgoNativeDataRoutes(app) {
     'blueprints/python_strategy.py',
     '    ("CRYPTO", None),\n]\n',
     '    ("CRYPTO", None),\n'
-    + '    ("SHFE", "SHFE Futures"),\n'
-    + '    ("DCE", "DCE Futures"),\n'
-    + '    ("CZCE", "CZCE Futures"),\n'
-    + '    ("CFFEX", "CFFEX Futures"),\n'
-    + '    ("INE", "INE Futures"),\n'
-    + '    ("GFEX", "GFEX Futures"),\n'
-    + '    ("SH", "Shanghai Equity"),\n'
-    + '    ("SZ", "Shenzhen Equity"),\n'
-    + '    ("BJ", "Beijing Equity"),\n'
+    + '    ("SHFE", "Commodity"),\n'
+    + '    ("DCE", "Commodity"),\n'
+    + '    ("CZCE", "Commodity"),\n'
+    + '    ("CFFEX", "CFFEX"),\n'
+    + '    ("INE", "INE"),\n'
+    + '    ("GFEX", "GFEX"),\n'
+    + '    ("SH", "Equity"),\n'
+    + '    ("SZ", "Equity"),\n'
+    + '    ("BJ", "Equity"),\n'
     + ']\n',
   );
   replaceOnce(
     'blueprints/python_strategy.py',
-    '    offered = [\n        (code, description)\n        for code, description in STRATEGY_EXCHANGE_NAMES\n        if code in SUPPORTED_EXCHANGES\n        and (broker_type is None or (code in CRYPTO_EXCHANGES) == (broker_type == "crypto"))\n    ]\n',
+    '    offered = [\n        (code, description)\n        for code, description in STRATEGY_EXCHANGE_NAMES\n        if code in SUPPORTED_EXCHANGES\n        and (broker_type is None or (code in CRYPTO_EXCHANGES) == (broker_type == "crypto"))\n    ]\n'
+    + '    if not offered:\n        offered = [(c, d) for c, d in STRATEGY_EXCHANGE_NAMES if c in SUPPORTED_EXCHANGES]\n',
     '    from flask import session as _flask_session\n\n'
     + '    _cn_codes = {"SH", "SZ", "BJ", "SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX"}\n'
-    + '    _cn_allowed = None\n'
-    + '    if broker_type == "IN_stock" and _flask_session.get("broker") in ("cngm", "cntqsdk", "cnhistory", "cnquotes"):\n'
+    + '    _cn_allowed = set()\n'
+    + '    if _flask_session.get("broker") in ("cngm", "cntqsdk", "cnhistory", "cnquotes"):\n'
     + '        from utils.plugin_loader import get_broker_capabilities as _get_caps\n\n'
-    + '        _cn_allowed = set((_get_caps(_flask_session.get("broker")) or {}).get("supported_exchanges") or [])\n'
+    + '        _cn_allowed = set((_get_caps(_flask_session.get("broker")) or {}).get("supported_exchanges") or []) & _cn_codes\n'
     + '    offered = [\n'
     + '        (code, description)\n'
     + '        for code, description in STRATEGY_EXCHANGE_NAMES\n'
     + '        if code in SUPPORTED_EXCHANGES\n'
     + '        and (\n'
-    + '            code in _cn_codes and (_cn_allowed is None or code in _cn_allowed)\n'
-    + '            or code not in _cn_codes and (broker_type is None or (code in CRYPTO_EXCHANGES) == (broker_type == "crypto"))\n'
+    + '            (code in _cn_codes and code in _cn_allowed)\n'
+    + '            or (code not in _cn_codes and (broker_type is None or (code in CRYPTO_EXCHANGES) == (broker_type == "crypto")))\n'
     + '        )\n'
-    + '    ]\n',
+    + '    ]\n'
+    + '    if not offered:\n        offered = [(c, d) for c, d in STRATEGY_EXCHANGE_NAMES if c in _cn_allowed or (c not in _cn_codes and c in SUPPORTED_EXCHANGES)]\n',
   );
   // G15: broker/exchange constant tables.
   replaceOnce(
