@@ -140,7 +140,7 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 每次启动 MCP 前，`services-integrations/src/mcp/server/runtime_state.rs` 的 `start_process` 本地分支在 `config.id == "openalgo"` 时调用 `lvpa_edge::quant_eco::prepare_openalgo_mcp`：
 
 1. **释放根推导**：从 `args` 中的 `mcpserver.py` 路径上溯推出释放根 `<root>`（`args[0]` 为 `<root>/app/mcp/mcpserver.py`）。
-2. **Base URL 端口解析**：读取 `<root>/openalgo-runtime.json` 的真实键 **`port`**（种子 `openalgo_start.py:21,223-231` 写入的键就是 `port`，**不是** `proxy_port`；部分旧文档称 `proxy_port`，实际运行文件键名为 `port`），拼成 `http://127.0.0.1:<port>`。回退顺序为 `app/.env` 的 `FLASK_PORT`，再回退 `5000`，与 MiniApp `worker.js` 一致。
+2. **Base URL 端口解析**：读取 `<root>/openalgo-runtime.json` 的真实键 **`port`**（种子 `openalgo_start.py:21,223-231` 写入的键就是 `port`，**不是** `proxy_port`；部分旧文档称 `proxy_port`，实际运行文件键名为 `port`），拼成 `http://127.0.0.1:<port>`。MCP 端口只取该 `port`（有效范围 `1..=65535`）；若文件不存在、`port` 缺失或非法，MCP 启动直接报错并提示先在 NSH 启动 OpenAlgo MiniApp 后端再到 MCP 设置重连 `openalgo`，不回退 `app/.env` 的 `FLASK_PORT` 或 `5000`（`worker.js` 的候选端口回退只用于 MiniApp 前端自身请求代理，不参与 MCP 子进程端口注入）。
 3. **API Key 解密读取**：调用释放出的 `<root>/python/python.exe -B`（带 `CREATE_NO_WINDOW` 无黑窗，stdin/stderr 置空），在工作目录下执行 `load_dotenv(<root>/app/.env)`，再调 OpenAlgo 原生 `database.auth_db.decrypt_token`，从 sqlite 库 `<root>/app/db/openalgo.db` 的表 `api_keys` 解密现有 `api_key_encrypted`。密钥派生使用 `app/.env` 中的 `API_KEY_PEPPER` 与 `FERNET_SALT`（`auth_db.py:45-100,760-799`；`DATABASE_URL` 相对路径 `sqlite:///db/openalgo.db` 相对 `cwd=<root>/app` 解析）。
 4. **明文 Key 不落盘**：解析出的 API Key 与 base URL 只作为本次子进程启动参数传入，**绝不把明文 key 写回 `app.json` 或打进日志**。原生 MCP 进程链已有的 stderr 排空与无窗口进程树封装（`process.rs:199-215`）保持原样不动。
 

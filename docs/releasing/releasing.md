@@ -155,31 +155,27 @@ E:\openlvpa\.lvpa\target\desktop-nsh\OpenLVPA-Desktop-0.0.1-windows-x64.exe
 
 暂存目录为 `.lvpa/target/desktop-nsh/windows/<appName>`。若找不到安装包，先确认 `package-desktop-nsh-windows.mjs` 中的 `fileStem`/`outDir` 实际值，不要到上游 Tauri 的 `target/release/bundle` 目录找。
 
-### 3. 生成 `SHA256SUMS` 并本地核对（乙方可做）
+### 3. 核对自动生成的 `SHA256SUMS` 并本地预检（乙方可做）
 
-在 `.lvpa\target\desktop-nsh` 目录下用 PowerShell 生成 UTF-8 无 BOM 的标准 `SHA256SUMS`：
+打包链在产出 `E:\openlvpa\.lvpa\target\desktop-nsh\OpenLVPA-Desktop-0.0.1-windows-x64.exe` 时会自动在同一输出目录生成 `SHA256SUMS`（每行 `<64位小写十六进制哈希>  OpenLVPA-Desktop-0.0.1-windows-x64.exe`，UTF-8 无 BOM），无需也不应手工重写该文件。
+
+发布前先在输出目录核对 `SHA256SUMS` 已随安装包生成，并按 [verify-downloads.zh-CN.md](./verify-downloads.zh-CN.md) 第 3 节的自动比对脚本（匹配正则 `[0-9a-fA-F]{64}`）验证安装包与清单一致。
+
+随后准备仓外发布暂存目录 `E:\openlvpa-release-staging-0.0.1\`，只放入（安装包与 `SHA256SUMS` 必须从上述构建输出目录原样配对复制）：
 
 ```powershell
 $OutDir = "E:\openlvpa\.lvpa\target\desktop-nsh"
-Set-Location $OutDir
-$Asset = "OpenLVPA-Desktop-0.0.1-windows-x64.exe"
-if (-not (Test-Path ".\$Asset")) { throw "未找到安装包：$OutDir\$Asset" }
-
-$Hash = (Get-FileHash ".\$Asset" -Algorithm SHA256).Hash.ToLowerInvariant()
-$Content = "$Hash  $Asset`n"
-[IO.File]::WriteAllText((Join-Path $OutDir "SHA256SUMS"), $Content, [Text.UTF8Encoding]::new($false))
-
-# 本地自验：确认写出的清单可被核验脚本读回并匹配
-Get-Content .\SHA256SUMS
-Get-FileHash ".\$Asset" -Algorithm SHA256
+$Staging = "E:\openlvpa-release-staging-0.0.1"
+New-Item -ItemType Directory -Force $Staging | Out-Null
+Copy-Item "$OutDir\OpenLVPA-Desktop-0.0.1-windows-x64.exe" "$Staging\OpenLVPA-Desktop-0.0.1-windows-x64.exe" -Force
+Copy-Item "$OutDir\SHA256SUMS" "$Staging\SHA256SUMS" -Force
+Copy-Item "E:\openlvpa\scripts\release-notes\0.0.1.md" "$Staging\0.0.1.md" -Force
 ```
+1. `OpenLVPA-Desktop-0.0.1-windows-x64.exe`（从 `.lvpa\target\desktop-nsh\` 复制）
+2. `SHA256SUMS`（从 `.lvpa\target\desktop-nsh\` 原样复制，确保与安装包配对一致）
+3. 非空发行说明副本（`scripts\release-notes\0.0.1.md` 原样复制；发布时 `--notes-file` 读取 `E:\openlvpa\scripts\release-notes\0.0.1.md`）
 
-准备发布暂存目录（例如仓外 `E:\openlvpa-release-staging-0.0.1\`），只放入：
-1. `OpenLVPA-Desktop-0.0.1-windows-x64.exe`
-2. `SHA256SUMS`
-3. 非空发行说明副本（发布用 `--notes-file` 读取 `scripts/release-notes/0.0.1.md`，也可将 `scripts/release-notes/0.0.1.md` 原样作为 notes 来源）
-
-按 [verify-downloads.zh-CN.md](./verify-downloads.zh-CN.md) 中的自动比对脚本在暂存目录再跑一遍，确认交付给 L0 的两个文件互相匹配。核对完成后，把暂存目录绝对路径、文件大小、`SHA256` 值与 `scripts/release-notes/0.0.1.md` 路径报告给 L0。
+复制完成后，在暂存目录 `E:\openlvpa-release-staging-0.0.1` 下再跑一次 [verify-downloads.zh-CN.md](./verify-downloads.zh-CN.md) 中的同一自动比对脚本，确认交付给 L0 的安装包与 `SHA256SUMS` 互相匹配。核对完成后，把暂存目录绝对路径、文件大小、`SHA256` 值与 `scripts/release-notes/0.0.1.md` 路径报告给 L0。
 
 ## 五 L0 拍板发布命令模板（乙方禁执行）
 
@@ -204,6 +200,7 @@ gh release view v0.0.1 --repo 1688mengdie/openlvpa
 $Staging = "E:\openlvpa-release-staging-0.0.1"
 Test-Path "$Staging\OpenLVPA-Desktop-0.0.1-windows-x64.exe"
 Test-Path "$Staging\SHA256SUMS"
+Test-Path "$Staging\0.0.1.md"
 (Get-Item "scripts\release-notes\0.0.1.md").Length -gt 0
 ```
 
