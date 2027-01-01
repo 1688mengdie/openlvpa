@@ -394,6 +394,30 @@
           ]
         },
         {
+          "file": "ci/download-asset.mjs",
+          "head": "      '--disable', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',",
+          "replacement": "      '--disable', '--ssl-no-revoke', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',"
+        },
+        {
+          "file": "ci/download-asset.mjs",
+          "head": "      '--connect-timeout', '15', '--speed-limit', '1024', '--speed-time', '30', '--max-time', '300',",
+          "replacement": "      '--connect-timeout', '30', '--speed-limit', '1024', '--speed-time', '60', '--max-time', '1800', '-C', '-',"
+        },
+        {
+          "file": "ci/download-asset.mjs",
+          "head": "  env = process.env, signal, download = transferAsset, attempts = 3, delayMs = 1500,",
+          "replacement": "  env = process.env, signal, download = transferAsset, attempts = 5, delayMs = 5000,"
+        },
+        {
+          "file": "ci/download-asset.mjs",
+          "remove": "      rmSync(partial, { force: true });"
+        },
+        {
+          "file": "ci/download-asset.mjs",
+          "head": "      if (attempt >= attempts || error.retry === false || tls) {",
+          "replacement": "      const rangeRefused = error.message === 'HTTP 416';\n      if (rangeRefused) rmSync(partial, { force: true });\n      if (attempt >= attempts || (error.retry === false && !rangeRefused) || tls) {"
+        },
+        {
           "file": "desktop-nsh-dev.mjs",
           "head": "import { spawn } from 'node:child_process';",
           "replacement": "import { spawn, spawnSync } from 'node:child_process';"
