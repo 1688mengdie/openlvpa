@@ -127,6 +127,188 @@ export function miniappI18nPlugin(frontendDir, parserOverride) {
   };
 }
 
+const locationRewrites = {
+  '/src/api/admin.ts': [
+    ['window.location.href = `/admin/api/system/report?format=${fmt}`', 'globalThis.__openalgoNavigate(`/admin/api/system/report?format=${fmt}`)'],
+  ],
+  '/src/api/client.ts': [
+    ["window.location.href = '/login'", "globalThis.__openalgoNavigate('/login')"],
+  ],
+  '/src/components/auth/BrokerAuthSignOut.tsx': [
+    ["window.location.href = '/auth/logout'", "globalThis.__openalgoNavigate('/auth/logout')"],
+  ],
+  '/src/components/sandbox/ChargesReport.tsx': [
+    ['window.location.href = costReportExportUrl(range.from, range.to)', 'globalThis.__openalgoNavigate(costReportExportUrl(range.from, range.to))'],
+  ],
+  '/src/pages/Analyzer.tsx': [
+    ['window.location.href = url', 'globalThis.__openalgoNavigate(url)'],
+  ],
+  '/src/pages/BrokerSelect.tsx': [
+    ['window.location.href = started.url', 'globalThis.__openalgoNavigate(started.url)'],
+    ["window.location.href = '/dashboard'", "globalThis.__openalgoNavigate('/dashboard')"],
+  ],
+  '/src/pages/Historify.tsx': [
+    ["window.location.href = '/historify/api/export/bulk/download'", "globalThis.__openalgoNavigate('/historify/api/export/bulk/download')"],
+    ['window.location.href = `/historify/charts/${item.symbol}?exchange=${item.exchange}&interval=${int.interval}`', 'globalThis.__openalgoNavigate(`/historify/charts/${item.symbol}?exchange=${item.exchange}&interval=${int.interval}`)'],
+  ],
+  '/src/pages/RateLimited.tsx': [
+    ['window.location.href = referrer', 'globalThis.__openalgoNavigate(referrer)'],
+    ["window.location.href = '/dashboard'", "globalThis.__openalgoNavigate('/dashboard')"],
+  ],
+  '/src/pages/ResetPassword.tsx': [
+    ["window.location.href = '/login'", "globalThis.__openalgoNavigate('/login')"],
+  ],
+  '/src/pages/SandboxPnL.tsx': [
+    ['window.location.href = `/sandbox/mypnl/export/${type}`', 'globalThis.__openalgoNavigate(`/sandbox/mypnl/export/${type}`)'],
+  ],
+  '/src/pages/ServerError.tsx': [
+    ["window.location.href = '/login'", "globalThis.__openalgoNavigate('/login')"],
+  ],
+};
+
+const navBridgeCode = String.raw`function OpenAlgoNavBridge() {
+  const nav = useNavigate();
+  useEffect(() => {
+    let stopWatch = null;
+    let watchSeq = 0;
+    const stopAuthWatch = () => { watchSeq++; if (stopWatch) { stopWatch(); stopWatch = null; } };
+    const openExternal = (href) => {
+      if (globalThis.__openalgoOpenExternal) globalThis.__openalgoOpenExternal(href);
+      else if (window.open) window.open(href, '_blank', 'noopener,noreferrer');
+    };
+    const openOAuth = (href) => {
+      stopAuthWatch();
+      const seq = watchSeq;
+      openExternal(href);
+      let active = true;
+      const check = async () => {
+        if (!active || seq !== watchSeq) return;
+        try {
+          const r = await fetch('/auth/session-status', { credentials: 'include' });
+          const d = r.ok ? await r.json() : null;
+          if (!active || seq !== watchSeq || !d || !d.logged_in) return;
+          const ok = await syncBrokerSession();
+          if (!active || seq !== watchSeq || !ok) return;
+          stopAuthWatch();
+          nav('/dashboard');
+        } catch {}
+      };
+      const onWake = () => { if (document.visibilityState === 'visible') void check(); };
+      window.addEventListener('focus', onWake);
+      document.addEventListener('visibilitychange', onWake);
+      const timer = setTimeout(() => stopAuthWatch(), 600000);
+      stopWatch = () => {
+        active = false;
+        clearTimeout(timer);
+        window.removeEventListener('focus', onWake);
+        document.removeEventListener('visibilitychange', onWake);
+      };
+    };
+    globalThis.__openalgoNavigate = (t, download = false) => {
+      stopAuthWatch();
+      const raw = String(t || '/');
+      const u = new URL(raw, 'http://127.0.0.1/');
+      const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+      const internal = (raw.startsWith('/') && !raw.startsWith('//')) || loopback || u.origin === location.origin;
+      if (!internal) {
+        openExternal(u.href);
+        return;
+      }
+      const p = u.pathname + u.search;
+      const pn = u.pathname;
+      if (download || /^\/(?:admin\/api\/system\/report|analyzer\/export|historify\/api\/(?:export|sample)|sandbox\/commissions\/export|sandbox\/mypnl\/export\/)/.test(pn)) {
+        fetch(p).then((r) => r.blob()).then((b) => {
+          const a = document.createElement('a');
+          const bu = URL.createObjectURL(b);
+          a.href = bu;
+          a.download = pn.split('/').filter(Boolean).pop() || 'export';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(bu), 60000);
+        });
+        return;
+      }
+      if (pn === '/auth/logout') {
+        fetch(p, { credentials: 'include' }).finally(() => nav('/login'));
+        return;
+      }
+      const isCallback = pn.endsWith('/callback') && pn.length > 10 && pn.slice(1, -9).indexOf('/') < 0;
+      if (pn.startsWith('/auth/') || pn === '/dhan/initiate-oauth' || isCallback) {
+        const seq = watchSeq;
+        fetch(p, { credentials: 'include' }).then(async (r) => {
+          if (seq !== watchSeq) return;
+          const h = (k) => (r.headers && r.headers.get ? r.headers.get(k) || '' : '');
+          const loc = h('location');
+          const fp = h('x-openalgo-final-path') || '';
+          if (loc) {
+            const lu = new URL(loc, 'http://127.0.0.1/');
+            if (!['127.0.0.1', 'localhost', '[::1]'].includes(lu.hostname) && !loc.startsWith('/')) {
+              if (pn === '/dhan/initiate-oauth' || isCallback) openOAuth(lu.href);
+              else openExternal(lu.href);
+              return;
+            }
+          }
+          const ct = String(h('content-type') || '');
+          const text = ct.includes('text/html') ? await r.text() : '';
+          if (text && !text.includes('id="root"') && !text.includes("id='root'")) {
+            const m = text.match(/window\.location(?:\.href\s*=\s*|\.replace\s*\(\s*)["']([^"']+)["']/);
+            if (m) {
+              const tu = new URL(m[1], 'http://127.0.0.1/');
+              if (['127.0.0.1', 'localhost', '[::1]'].includes(tu.hostname)) globalThis.__openalgoNavigate(tu.pathname + tu.search);
+              else if (pn === '/dhan/initiate-oauth' || isCallback) openOAuth(tu.href);
+              else openExternal(tu.href);
+              return;
+            }
+          }
+          stopAuthWatch();
+          const target = fp || pn;
+          const pathnameOnly = target.split('?')[0];
+          const loggedIn = pathnameOnly !== '/login' ? await syncBrokerSession() : false;
+          let dest = target;
+          if (dest.split('?')[0] === pn && (pn === '/dhan/initiate-oauth' || isCallback)) dest = loggedIn ? '/dashboard' : '/broker';
+          nav(dest);
+        }).catch(() => { if (seq === watchSeq) nav('/broker'); });
+        return;
+      }
+      stopAuthWatch();
+      Promise.resolve(syncBrokerSession()).then(() => nav(p), () => nav(p));
+    };
+    return () => { stopAuthWatch(); delete globalThis.__openalgoNavigate; };
+  }, [nav]);
+  return null;
+}
+export default App`;
+
+function openAlgoRouterPlugin(rewrites, bridgeCode) {
+  const applyPairs = (code, pairs) => {
+    let out = code;
+    for (const [from, to] of pairs) {
+      if (!out.includes(from)) throw new Error('router rewrite anchor missing: ' + from);
+      out = out.split(from).join(to);
+    }
+    return out;
+  };
+  return {
+    name: 'openalgo-memory-router',
+    enforce: 'pre',
+    transform(code, id) {
+      const clean = id.split('?')[0].replace(/\\/g, '/');
+      const hit = Object.keys(rewrites).find((suffix) => clean.endsWith(suffix));
+      if (hit) return applyPairs(code, rewrites[hit]);
+      if (!clean.endsWith('/src/App.tsx')) return null;
+      return applyPairs(code, [
+        ["import { AuthSync } from '@/components/auth/AuthSync'", "import { AuthSync, syncBrokerSession } from '@/components/auth/AuthSync'"],
+        ["import { lazy, Suspense } from 'react'", "import { lazy, Suspense, useEffect } from 'react'"],
+        ['import { BrowserRouter,', 'import { MemoryRouter, useNavigate,'],
+        ['<BrowserRouter>', '<MemoryRouter><OpenAlgoNavBridge />'],
+        ['</BrowserRouter>', '</MemoryRouter>'],
+        ['export default App', bridgeCode],
+      ]);
+    },
+  };
+}
+
 export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
   const frontend = resolve(frontendDir);
   const req = createRequire(join(frontend, 'package.json'));
@@ -138,25 +320,12 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
     "import path from 'node:path';",
     "import { loadConfigFromFile, mergeConfig } from 'vite';",
     `import { miniappI18nPlugin } from ${JSON.stringify(pathToFileURL(selfPath).href)};`,
+    `const openAlgoRouterPlugin = ${openAlgoRouterPlugin.toString()};`,
     'export default async () => {',
     "  const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, path.resolve('vite.config.ts'));",
     '  const base = loaded.config;',
     `  const plugin = miniappI18nPlugin(${JSON.stringify(frontend)});`,
-    "  const routerPlugin = {",
-    "    name: 'openalgo-memory-router',",
-    "    enforce: 'pre',",
-    "    transform(code, id) {",
-    "      const clean = id.split('?')[0].replace(/\\\\/g, '/');",
-    "      if (!clean.endsWith('/src/App.tsx')) return null;",
-    "      return code",
-    "        .replace(\"import { AuthSync } from '@/components/auth/AuthSync'\", \"import { AuthSync, syncBrokerSession } from '@/components/auth/AuthSync'\")",
-    "        .replace(\"import { lazy, Suspense } from 'react'\", \"import { lazy, Suspense, useEffect } from 'react'\")",
-    "        .replace('import { BrowserRouter,', 'import { MemoryRouter, useNavigate,')",
-    "        .replace('<BrowserRouter>', '<MemoryRouter><OpenAlgoNavBridge />')",
-    "        .replace('</BrowserRouter>', '</MemoryRouter>')",
-    "        .replace('export default App', \"function OpenAlgoNavBridge(){const nav=useNavigate();useEffect(()=>{globalThis.__openalgoNavigate=(t)=>{const raw=String(t||'/');const u=new URL(raw,'http://127.0.0.1/');if(!raw.startsWith('/')&&!/^https?:\\\\/\\\\/(127\\\\.0\\\\.0\\\\.1|localhost)(:\\\\d+)?\\\\//i.test(raw)){if(globalThis.__openalgoOpenExternal){globalThis.__openalgoOpenExternal(u.href);}else if(globalThis.open){globalThis.open(u.href,'_blank','noopener,noreferrer');}return;}const p=u.pathname+u.search;if(u.pathname==='/auth/logout'){fetch(p).finally(()=>nav('/login'));return;}if(/^\\\\/(?:admin\\\\/api\\\\/system\\\\/report|analyzer\\\\/export|historify\\\\/api\\\\/export\\\\b|sandbox\\\\/commissions\\\\/export|sandbox\\\\/mypnl\\\\/export\\\\/)/.test(u.pathname)){fetch(p).then(r=>r.blob()).then(b=>{const a=document.createElement('a');const bu=URL.createObjectURL(b);a.href=bu;a.download=u.pathname.split('/').filter(Boolean).pop()||'export';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(bu),60000);});return;}const pn=u.pathname;if(pn.startsWith('/auth/')||(pn.endsWith('/callback')&&pn.length>10&&pn.slice(1,-9).indexOf('/')<0)){fetch(p,{credentials:'include'}).then(async r=>{const h=r.headers&&r.headers.get?r.headers.get.bind(r.headers):()=>'';const loc=h('location');const fp=h('x-openalgo-final-path')||'';if(loc&&!/^(?:https?:)?\\\\/\\\\/(?:127\\\\.0\\\\.0\\\\.1|localhost)(?::\\\\d+)?(?:\\\\/|$)/i.test(loc)&&!loc.startsWith('/')){globalThis.__openalgoNavigate(loc);return;}const path=fp.split('?')[0];if(path!=='/login')await syncBrokerSession();nav(path&&path!='/login'&&!path.endsWith('/callback')?fp:'/broker');}).catch(()=>nav('/broker'));return;}nav(p);};return()=>{delete globalThis.__openalgoNavigate;};},[nav]);return null;}\\nexport default App\");",
-    "    },",
-    "  };",
+    `  const routerPlugin = openAlgoRouterPlugin(${JSON.stringify(locationRewrites)}, ${JSON.stringify(navBridgeCode)});`,
     "  // Upstream frontend/src/lib/trading/customIndicators.ts:383 uses HTTP import(url), which cannot",
     "  // reach 127.0.0.1 from the MiniApp virtual origin and cannot run under CSP without blob:/data:.",
     "  const customIndicatorPlugin = {",

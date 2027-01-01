@@ -459,11 +459,21 @@ w.open = (url?: string, target?: string, features?: string) => {
 document.addEventListener('click', (e) => {
   if (e.defaultPrevented || e.button !== 0) return;
   const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-  const raw = a?.getAttribute('href') || '';
-  if (!isExternalUrl(raw)) return;
-  e.preventDefault();
-  e.stopPropagation();
-  openExternalUrl(parseUrl(raw).href);
+  if (!a) return;
+  const raw = a.getAttribute('href') || '';
+  if (!raw || raw.startsWith('#')) return;
+  if (isExternalUrl(raw)) {
+    e.preventDefault();
+    e.stopPropagation();
+    openExternalUrl(parseUrl(raw).href);
+    return;
+  }
+  const u = parseUrl(raw);
+  if ((u.protocol === 'http:' || u.protocol === 'https:') && ((raw.startsWith('/') && !raw.startsWith('//')) || isLoopback(u.hostname) || u.origin === location.origin)) {
+    e.preventDefault();
+    e.stopPropagation();
+    w.__openalgoNavigate?.(u.pathname + u.search, a.hasAttribute('download'));
+  }
 }, true);
 
 const normLang = (l: string) => {
