@@ -1,35 +1,11 @@
-//! Embedded Qoder CN CLI authentication WASM runtime.
-//!
-//! The official `@qodercn-ai/qoderclicn` bundle embeds `qoder_auth_wasm_bg.wasm`
-//! (CLI 1.1.57) as a base64 constant. The seam instantiates that module with a
-//! Rust host that reproduces the wasm-bindgen glue the CLI generates, giving the
-//! same request signing (`prepareRequest`/`prepareInferRequest`) and response
-//! decryption (`decrypt_server_response`) the official client performs, without
-//! shelling out to the CLI.
-//!
-//! The module imports 31 wasm-bindgen glue functions from
-//! `./qoder_auth_wasm_bg.js` (A4-measured via `wasmi::Module::imports()`; see
-//! the `host_import_count_matches_module_imports` test). Only a handful have
-//! real behavior (crypto random, `Date.now`); the rest manipulate JS object
-//! references that live in a host-side reference table, which this
-//! implementation mirrors.
-#![allow(dead_code)]
-// The wasmi TypedFunc signatures are fixed by the wasm module's exports; the
-// host functions take many pointer pairs by construction.
 #![allow(clippy::type_complexity, clippy::too_many_arguments)]
+
+const EMBEDDED_WASM: &[u8] = include_bytes!("../resources/qoder_auth_wasm_bg.wasm");
+const QODER_AUTH_WASM: &[u8] = EMBEDDED_WASM;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use wasmi::core::ValueType;
 use wasmi::{Caller, Engine, Linker, Memory, Module, Store, TypedFunc};
-
-/// Wasm bytes embedded from the extraction output (298,606 bytes, CLI 1.1.57).
-///
-/// Re-exported from `glue_spec`, which owns the single `include_bytes!` site: the
-/// glue specification and the running instance must be functions of the same
-/// bytes, and one site is the only way to guarantee a later edit cannot leave
-/// them pointing at different artifacts.
-pub use crate::glue_spec::QODER_AUTH_WASM;
 
 /// Number of reference-table slots the wasm-bindgen glue preallocates before
 /// pushing `undefined/null/true/false`; first user object gets this index.
@@ -56,6 +32,7 @@ enum JsValue {
     /// A UTF-8 string decoded into host memory.
     Str(String),
     /// A function stub (used by `module.require`-style accessors).
+    #[allow(dead_code)]
     Function,
     /// A generic JS object (e.g. `crypto`, `process`).
     Object,
@@ -163,6 +140,7 @@ pub(crate) struct PreparedRequest {
 /// compile time.
 const _: () = {
     fn assert_send<T: Send>() {}
+    #[allow(dead_code)]
     fn _proof() {
         assert_send::<QoderWasm>();
     }
@@ -211,36 +189,12 @@ fn intern_header_name(name: String) -> &'static str {
 pub(crate) struct QoderWasm {
     store: Store<QoderWasmHost>,
     qodercontext_new: TypedFunc<(i32, i32, i32, i32, i32, i32, i32, i32, i32), ()>,
-    qodercontext_free: TypedFunc<(i32, i32), ()>,
-    qodercontext_prepare_request: TypedFunc<
-        (
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-            i32,
-        ),
-        (),
-    >,
     qodercontext_prepare_infer_request:
         TypedFunc<(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32), ()>,
-    qodercontext_refresh_auth_fields: TypedFunc<(i32, i32, i32, i32), ()>,
     requestresult_free: TypedFunc<(i32, i32), ()>,
     requestresult_url: TypedFunc<(i32, i32), ()>,
     requestresult_body: TypedFunc<(i32, i32), ()>,
     requestresult_headers: TypedFunc<(i32,), i32>,
-    requestresult_header_count: TypedFunc<(i32,), i32>,
-    decrypt_server_response: TypedFunc<(i32, i32, i32), ()>,
-    model_cache_decrypt: TypedFunc<(i32, i32, i32, i32, i32), ()>,
     generate_runtime_auth_fields: TypedFunc<(i32, i32, i32), ()>,
     add_to_stack_pointer: TypedFunc<(i32,), i32>,
     /// `__wbindgen_export2` — malloc for UTF-8 string buffers.
@@ -285,37 +239,10 @@ impl QoderWasm {
                 "qodercontext_new",
             )
             .ok()?;
-        let qodercontext_free = instance
-            .get_typed_func::<(i32, i32), ()>(&mut store, "__wbg_qodercontext_free")
-            .ok()?;
-        let qodercontext_prepare_request = instance
-            .get_typed_func::<(
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-            ), ()>(&mut store, "qodercontext_prepareRequest")
-            .ok()?;
         let qodercontext_prepare_infer_request = instance
             .get_typed_func::<(i32, i32, i32, i32, i32, i32, i32, i32, i32, i32), ()>(
                 &mut store,
                 "qodercontext_prepareInferRequest",
-            )
-            .ok()?;
-        let qodercontext_refresh_auth_fields = instance
-            .get_typed_func::<(i32, i32, i32, i32), ()>(
-                &mut store,
-                "qodercontext_refreshAuthFields",
             )
             .ok()?;
         let requestresult_free = instance
@@ -329,15 +256,6 @@ impl QoderWasm {
             .ok()?;
         let requestresult_headers = instance
             .get_typed_func::<(i32,), i32>(&mut store, "requestresult_headers")
-            .ok()?;
-        let requestresult_header_count = instance
-            .get_typed_func::<(i32,), i32>(&mut store, "requestresult_headerCount")
-            .ok()?;
-        let decrypt_server_response = instance
-            .get_typed_func::<(i32, i32, i32), ()>(&mut store, "decrypt_server_response")
-            .ok()?;
-        let model_cache_decrypt = instance
-            .get_typed_func::<(i32, i32, i32, i32, i32), ()>(&mut store, "model_cache_decrypt")
             .ok()?;
         let generate_runtime_auth_fields = instance
             .get_typed_func::<(i32, i32, i32), ()>(&mut store, "generate_runtime_auth_fields")
@@ -354,17 +272,11 @@ impl QoderWasm {
         Some(Self {
             store,
             qodercontext_new,
-            qodercontext_free,
-            qodercontext_prepare_request,
             qodercontext_prepare_infer_request,
-            qodercontext_refresh_auth_fields,
             requestresult_free,
             requestresult_url,
             requestresult_body,
             requestresult_headers,
-            requestresult_header_count,
-            decrypt_server_response,
-            model_cache_decrypt,
             generate_runtime_auth_fields,
             add_to_stack_pointer,
             malloc,
@@ -440,10 +352,6 @@ impl QoderWasm {
         Some(text)
     }
 
-    pub(crate) fn fuel_now(&self) -> Option<u64> {
-        self.store.fuel_consumed()
-    }
-
     /// Reads an i32 from the stack-pointer scratch region.
     fn read_stack_i32(&mut self, base: usize, offset: usize) -> Option<i32> {
         let mut buf = [0u8; 4];
@@ -497,63 +405,6 @@ impl QoderWasm {
             return None;
         }
         Some(QoderContextPtr(ptr as u32))
-    }
-
-    /// `prepareRequest(endpoint, path, method, auth_mode, body?, headers?)`.
-    pub(crate) fn prepare_request(
-        &mut self,
-        ctx: QoderContextPtr,
-        endpoint: &str,
-        path: &str,
-        method: &str,
-        auth_mode: &str,
-        body: Option<&str>,
-        headers: Option<&str>,
-    ) -> Option<PreparedRequest> {
-        let (e_ptr, e_len) = self.write_string(endpoint)?;
-        let (p_ptr, p_len) = self.write_string(path)?;
-        let (m_ptr, m_len) = self.write_string(method)?;
-        let (a_ptr, a_len) = self.write_string(auth_mode)?;
-        let (b_ptr, b_len) = match body {
-            Some(text) => self.write_string(text)?,
-            None => (0, 0),
-        };
-        let (h_ptr, h_len) = match headers {
-            Some(text) => self.write_string(text)?,
-            None => (0, 0),
-        };
-
-        let stack = self.alloc_stack(16)?;
-        self.qodercontext_prepare_request
-            .call(
-                &mut self.store,
-                (
-                    stack,
-                    ctx.0 as i32,
-                    e_ptr,
-                    e_len,
-                    p_ptr,
-                    p_len,
-                    m_ptr,
-                    m_len,
-                    a_ptr,
-                    a_len,
-                    b_ptr,
-                    b_len,
-                    h_ptr,
-                    h_len,
-                ),
-            )
-            .ok()?;
-        let ptr = self.read_stack_i32(stack as usize, 0)?;
-        let err = self.read_stack_i32(stack as usize, 4)?;
-        let is_err = self.read_stack_i32(stack as usize, 8)?;
-        self.free_stack(16)?;
-        if is_err != 0 {
-            let _ = self.read_js_error(err);
-            return None;
-        }
-        self.read_request_result(ptr as u32)
     }
 
     /// `prepareInferRequest(endpoint, path_or_body, body?, headers?)`.
@@ -669,37 +520,6 @@ impl QoderWasm {
         })
     }
 
-    /// `decrypt_server_response(ciphertext) -> Option<String>`.
-    pub(crate) fn decrypt_server_response(&mut self, ciphertext: &str) -> Option<String> {
-        let (c_ptr, c_len) = self.write_string(ciphertext)?;
-        let stack = self.alloc_stack(16)?;
-        self.decrypt_server_response
-            .call(&mut self.store, (stack, c_ptr, c_len))
-            .ok()?;
-        let ptr = self.read_stack_i32(stack as usize, 0)?;
-        let len = self.read_stack_i32(stack as usize, 4)?;
-        let err = self.read_stack_i32(stack as usize, 8)?;
-        let is_err = self.read_stack_i32(stack as usize, 12)?;
-        self.free_stack(16)?;
-        self.read_string_result(ptr, len, err, is_err)
-    }
-
-    /// `model_cache_decrypt(ciphertext, key) -> Option<String>`.
-    pub(crate) fn model_cache_decrypt(&mut self, ciphertext: &str, key: &str) -> Option<String> {
-        let (c_ptr, c_len) = self.write_string(ciphertext)?;
-        let (k_ptr, k_len) = self.write_string(key)?;
-        let stack = self.alloc_stack(16)?;
-        self.model_cache_decrypt
-            .call(&mut self.store, (stack, c_ptr, c_len, k_ptr, k_len))
-            .ok()?;
-        let ptr = self.read_stack_i32(stack as usize, 0)?;
-        let len = self.read_stack_i32(stack as usize, 4)?;
-        let err = self.read_stack_i32(stack as usize, 8)?;
-        let is_err = self.read_stack_i32(stack as usize, 12)?;
-        self.free_stack(16)?;
-        self.read_string_result(ptr, len, err, is_err)
-    }
-
     /// `generate_runtime_auth_fields(user_json) -> Option<String>`.
     ///
     /// Generates the `encrypt_user_info` + `key` pair the QoderContext needs
@@ -720,31 +540,8 @@ impl QoderWasm {
         self.read_string_result(ptr, len, err, is_err)
     }
 
-    /// `qodercontext_refreshAuthFields(uid)`.
-    pub(crate) fn refresh_auth_fields(&mut self, ctx: QoderContextPtr, uid: &str) -> Option<()> {
-        let (u_ptr, u_len) = self.write_string(uid)?;
-        let stack = self.alloc_stack(16)?;
-        self.qodercontext_refresh_auth_fields
-            .call(&mut self.store, (stack, ctx.0 as i32, u_ptr, u_len))
-            .ok()?;
-        let err = self.read_stack_i32(stack as usize, 0)?;
-        let is_err = self.read_stack_i32(stack as usize, 4)?;
-        self.free_stack(16)?;
-        if is_err != 0 {
-            let _ = self.read_js_error(err);
-            return None;
-        }
-        Some(())
-    }
 }
 
-/// Registers the wasm-bindgen host imports the module declares.
-///
-/// Delegates to the installer table, so the thing that installs a host function
-/// and the thing whose type is compared against the module's declaration are one
-/// object: `registered_hosts` reads the same table one entry at a time. Two lists
-/// that could drift -- one that installs and one that is measured -- is exactly how
-/// a host function ends up registered with a signature nobody checked.
 fn register_host_imports(linker: &mut Linker<QoderWasmHost>) -> Option<()> {
     for (_, installer) in installers() {
         installer(linker)?;
@@ -752,164 +549,8 @@ fn register_host_imports(linker: &mut Linker<QoderWasmHost>) -> Option<()> {
     Some(())
 }
 
-/// One host function as this seam registers it, for comparison against the
-/// module's own declaration.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RegisteredHost {
-    /// The import field name, as registered.
-    pub field: String,
-    /// Wasm param types, in order, in the spelling the glue artifact uses.
-    pub params: Vec<String>,
-    /// Wasm result types, in order.
-    pub results: Vec<String>,
-}
-
-/// Renders a wasm value type the way the glue artifact spells it.
-///
-/// One spelling for both sides of the comparison: the artifact is written in
-/// WebAssembly text-format names, so a second taxonomy between the two readings
-/// would be one more thing to keep in step.
-fn render_value_type(value_type: ValueType) -> String {
-    match value_type {
-        ValueType::I32 => "i32",
-        ValueType::I64 => "i64",
-        ValueType::F32 => "f32",
-        ValueType::F64 => "f64",
-        ValueType::FuncRef => "funcref",
-        ValueType::ExternRef => "externref",
-    }
-    .to_string()
-}
-
-/// Reads the type of the single host function a scratch linker holds.
-///
-/// `Linker::get` answers only for `Extern` items and returns `None` for
-/// linker-owned host functions, so the type is read through `Linker`'s own
-/// `Debug` rendering: the interner comes first (`"field": Symbol(n)`), then
-/// `definitions: { .. }` with one `HostFunc { ty: FuncType { params: [..],
-/// results: [..] } }` per definition. That is `wasmi`'s reading of the
-/// trampoline that was installed, which is the object the module validates
-/// against at instantiation -- not a restatement supplied by whoever wants to
-/// compare it.
-///
-/// The rendering carries no name beside the type, so this reads the *first*
-/// definition. Callers must therefore hand over a linker holding exactly one;
-/// [`registered_hosts`] does that.
-fn registered_type(linker: &Linker<QoderWasmHost>) -> Option<(Vec<String>, Vec<String>)> {
-    let rendered = format!("{linker:?}");
-    let definitions = &rendered[rendered.find("definitions: {")?..];
-    let params_marker = "params: [";
-    let params_at = definitions.find(params_marker)? + params_marker.len();
-    let params_end = params_at + definitions[params_at..].find(']')?;
-    let results_marker = "results: [";
-    let results_at =
-        definitions[params_end..].find(results_marker)? + params_end + results_marker.len();
-    let results_end = results_at + definitions[results_at..].find(']')?;
-
-    let read = |text: &str| -> Option<Vec<String>> {
-        text.split(',')
-            .map(str::trim)
-            .filter(|piece| !piece.is_empty())
-            .map(|piece| {
-                Some(
-                    match piece {
-                        "I32" => "i32",
-                        "I64" => "i64",
-                        "F32" => "f32",
-                        "F64" => "f64",
-                        "FuncRef" => "funcref",
-                        "ExternRef" => "externref",
-                        _ => return None,
-                    }
-                    .to_string(),
-                )
-            })
-            .collect()
-    };
-    Some((
-        read(&definitions[params_at..params_end])?,
-        read(&definitions[results_at..results_end])?,
-    ))
-}
-
-/// One installable host function, kept beside its name so a caller can build a
-/// registry holding exactly one definition.
-///
-/// The registry is a table of *installers*, not of closures: each entry installs
-/// its own function on a linker the caller supplies. That keeps one definition of
-/// every host function while letting `registered_hosts` hand `wasmi` a linker
-/// holding a single entry, which is what makes the type read unambiguous.
 type Installer = fn(&mut Linker<QoderWasmHost>) -> Option<()>;
 
-/// `(name, installer)` for every host function this seam registers.
-///
-/// Order is the registration order the module used to see. The names here and
-/// the installers below are one list, so a name without an installer cannot
-/// exist -- but the list is still compared against what `register_host_imports`
-/// installs (see `installed_host_count`), because the registrar and this table
-/// are two reads of the same obligation and the test is what holds them together.
-pub const REGISTERED_HOST_FIELDS: &[&str] = &[
-    "__wbindgen_object_drop_ref",
-    "__wbindgen_object_clone_ref",
-    "__wbg___wbindgen_is_object_40c5a80572e8f9d3",
-    "__wbg___wbindgen_is_string_b29b5c5a8065ba1a",
-    "__wbg___wbindgen_is_function_49868bde5eb1e745",
-    "__wbg___wbindgen_is_undefined_c0cca72b82b86f4d",
-    "__wbg_static_accessor_GLOBAL_THIS_a1248013d790bf5f",
-    "__wbg_static_accessor_SELF_24f78b6d23f286ea",
-    "__wbg_static_accessor_GLOBAL_f2e0f995a21329ff",
-    "__wbg_static_accessor_WINDOW_59fd959c540fe405",
-    "__wbg_crypto_38df2bab126b63dc",
-    "__wbg_process_44c7a14e11e9f69e",
-    "__wbg_versions_276b2795b1c6a219",
-    "__wbg_node_84ea875411254db1",
-    "__wbg_msCrypto_bd5a034af96bcba6",
-    "__wbg_require_b4edbdcf3e2a1ef0",
-    "__wbg_now_88621c9c9a4f3ffc",
-    "__wbg_new_99cabae501c0a8a0",
-    "__wbg_set_08463b1df38a7e29",
-    "__wbg_new_with_length_9cedd08484b73942",
-    "__wbg_length_0c32cb8543c8e4c8",
-    "__wbg_subarray_0f98d3fb634508ad",
-    "__wbg_prototypesetcall_3e05eb9545565046",
-    "__wbg_getRandomValues_d49329ff89a07af1",
-    "__wbg_getRandomValues_c44a50d8cfdaebeb",
-    "__wbg_randomFillSync_6c25eac9869eb53c",
-    "__wbg_call_d578befcc3145dee",
-    "__wbg_Error_2e59b1b37a9a34c3",
-    "__wbg___wbindgen_throw_81fc77679af83bc6",
-    "__wbindgen_cast_0000000000000001",
-    "__wbindgen_cast_0000000000000002",
-    "__wbindgen_add_to_stack_pointer",
-];
-
-/// Every host function this seam registers, with the type `wasmi` resolved for
-/// it, in registration order.
-///
-/// Each name is read from a linker that installed that one function and nothing
-/// else, because the rendering a type comes out of does not carry a name beside
-/// it.
-///
-/// Returns `None` when a name has no installer or a type cannot be read, so a
-/// missing reading is reported rather than answered with a shorter list.
-pub fn registered_hosts() -> Option<Vec<RegisteredHost>> {
-    let mut hosts = Vec::new();
-    for field in REGISTERED_HOST_FIELDS {
-        let engine = Engine::default();
-        let mut linker = <Linker<QoderWasmHost>>::new(&engine);
-        installer_for(field)?(&mut linker)?;
-        let (params, results) = registered_type(&linker)?;
-        hosts.push(RegisteredHost {
-            field: (*field).to_string(),
-            params,
-            results,
-        });
-    }
-    Some(hosts)
-}
-
-/// Registers one closure under `field` on `linker`, folding `wasmi`'s error into
-/// the `Option` the installer table shares.
 fn reg<Params, Args>(
     linker: &mut Linker<QoderWasmHost>,
     field: &str,
@@ -917,67 +558,6 @@ fn reg<Params, Args>(
 ) -> Option<()> {
     linker.func_wrap(WASM_BINDGEN_JS, field, func).ok()?;
     Some(())
-}
-
-// Signature path: how many times a host import was entered.
-//
-// The `qodercontext_new` call this crate makes never returns on the embedded
-// module: it spends the whole budget winding `func[578]`'s loop, and the loop
-// reaches the host only through `__wbg_length`, `__wbg_subarray`,
-// `__wbg_prototypesetcall` and `getRandomValues`. A tray reading of the trap says
-// only "out of fuel"; this is the reading that says which imports the rounds
-// touched and how often, so a later change either to the host glue or to a
-// maintained module is measured against a number rather than against a sentence.
-//
-// It counts and does nothing else: no import's answer depends on it.
-thread_local! {
-    static PROBE_COUNTS: std::cell::RefCell<std::collections::BTreeMap<&'static str, u64>> =
-        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
-}
-
-fn tally(name: &'static str) {
-    PROBE_COUNTS.with(|counts| {
-        *counts.borrow_mut().entry(name).or_insert(0) += 1;
-    });
-}
-
-/// The host imports this thread has entered, with counts.
-pub fn probe_counts() -> std::collections::BTreeMap<&'static str, u64> {
-    PROBE_COUNTS.with(|counts| counts.borrow().clone())
-}
-
-/// Clears the counts so one call's rounds can be read on their own.
-pub fn probe_reset() {
-    PROBE_COUNTS.with(|counts| counts.borrow_mut().clear());
-}
-
-/// Pins what `__wbg_length` answers for a *view*.
-///
-/// A view's length is the module's own state, so pinning it is the one lever that
-/// separates "the loop is a function of this answer" from "the loop is a function
-/// of nothing the host says". A run with this pinned at 1 and a run without it
-/// spend the same number of rounds (10,308,366 on the 256-byte machine id), which
-/// is the reading that puts `__wbg_length` out of the loop's driver set.
-///
-/// Unset is the product behaviour; the pin is only ever set by a measurement.
-static PROBE_VIEW_LENGTH: std::sync::Mutex<Option<i32>> = std::sync::Mutex::new(None);
-
-/// Pins what `__wbg_length` answers for a view. Test and measurement surface.
-pub fn set_probe_view_length(answer: i32) {
-    if let Ok(mut slot) = PROBE_VIEW_LENGTH.lock() {
-        *slot = Some(answer);
-    }
-}
-
-/// Clears a pin set by [`set_probe_view_length`].
-pub fn clear_probe_view_length() {
-    if let Ok(mut slot) = PROBE_VIEW_LENGTH.lock() {
-        *slot = None;
-    }
-}
-
-fn probe_view_length() -> Option<i32> {
-    PROBE_VIEW_LENGTH.lock().ok().and_then(|slot| *slot)
 }
 
 /// Module name every host import registers under.
@@ -990,7 +570,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbindgen_object_drop_ref",
                 |mut caller: Caller<'_, QoderWasmHost>, reference: i32| {
-                    tally("drop_ref");
                     caller.data_mut().refs.free(reference as u32);
                 },
             )
@@ -1000,7 +579,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbindgen_object_clone_ref",
                 |mut caller: Caller<'_, QoderWasmHost>, reference: i32| -> i32 {
-                    tally("clone_ref");
                     let value = caller.data().refs.get(reference as u32).cloned();
                     let value = value.unwrap_or(JsValue::Undefined);
                     caller.data_mut().refs.alloc(value) as i32
@@ -1012,7 +590,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbg___wbindgen_is_string_b29b5c5a8065ba1a",
                 |caller: Caller<'_, QoderWasmHost>, reference: i32| -> i32 {
-                    tally("is_string");
                     matches!(
                         caller.data().refs.get(reference as u32),
                         Some(JsValue::Str(_))
@@ -1020,7 +597,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 },
             )
         }),
-        // The glue's stack register. The module both reads and writes it -- its
         ("__wbg___wbindgen_is_object_40c5a80572e8f9d3", |linker| {
             reg(
                 linker,
@@ -1203,7 +779,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbg_new_with_length_9cedd08484b73942",
                 |mut caller: Caller<'_, QoderWasmHost>, len: i32| -> i32 {
-                    tally("new_with_length");
                     caller
                         .data_mut()
                         .refs
@@ -1218,10 +793,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbg_length_0c32cb8543c8e4c8",
                 |caller: Caller<'_, QoderWasmHost>, reference: i32| -> i32 {
-                    tally("length");
-                    if let Some(pinned) = probe_view_length() {
-                        return pinned;
-                    }
                     match caller.data().refs.get(reference as u32) {
                         Some(JsValue::U8Array(U8ArrayData::MemView { len, .. })) => *len as i32,
                         Some(JsValue::U8Array(U8ArrayData::HostBuf(buffer))) => {
@@ -1229,7 +800,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                         }
                         Some(JsValue::Str(text)) => text.len() as i32,
                         _ => {
-                            tally("length_unresolved");
                             0
                         }
                     }
@@ -1265,12 +835,8 @@ fn installers() -> &'static [(&'static str, Installer)] {
                                 len,
                             })
                         }
-                        _ => {
-                            tally("subarray_unresolved");
-                            JsValue::U8Array(U8ArrayData::MemView { ptr: 0, len: 0 })
-                        }
+                        _ => JsValue::U8Array(U8ArrayData::MemView { ptr: 0, len: 0 }),
                     };
-                    tally("subarray");
                     caller.data_mut().refs.alloc(value) as i32
                 },
             )
@@ -1283,7 +849,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                  dest_ptr: i32,
                  _dest_len: i32,
                  src_ref: i32| {
-                    tally("setcall");
                     copy_set_call(&mut caller, dest_ptr, src_ref);
                 },
             )
@@ -1302,13 +867,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
                 linker,
                 "__wbg_getRandomValues_c44a50d8cfdaebeb",
                 |caller: Caller<'_, QoderWasmHost>, _reference: i32, arr_ref: i32| {
-                    tally("random_ref");
-                    if !matches!(
-                        caller.data().refs.get(arr_ref as u32),
-                        Some(JsValue::U8Array(_))
-                    ) {
-                        tally("random_ref_unresolved");
-                    }
                     fill_random_via_ref(caller, arr_ref);
                 },
             )
@@ -1420,52 +978,6 @@ fn installers() -> &'static [(&'static str, Installer)] {
     ]
 }
 
-/// The installer for one registered host function, or `None` when the name has
-/// none.
-fn installer_for(field: &str) -> Option<Installer> {
-    installers()
-        .iter()
-        .find(|(name, _)| *name == field)
-        .map(|(_, installer)| *installer)
-}
-
-/// How many names `REGISTERED_HOST_FIELDS` holds.
-pub fn registry_field_count() -> usize {
-    REGISTERED_HOST_FIELDS.len()
-}
-
-/// How many host functions installing the registry actually leaves on a linker.
-///
-/// Read from the linker's own rendering: `Linker`'s `Debug` prints one entry per
-/// definition under `definitions: {`, so counting that marker's occurrences
-/// counts what the registrar produced. Nothing here knows how many there are
-/// supposed to be -- that is the point of comparing it to the name list.
-pub fn installed_host_count() -> usize {
-    let engine = Engine::default();
-    let mut linker = <Linker<QoderWasmHost>>::new(&engine);
-    if register_host_imports(&mut linker).is_none() {
-        return 0;
-    }
-    let rendered = format!("{linker:?}");
-    match rendered.find("definitions: {") {
-        Some(at) => rendered[at..].matches("HostFunc {").count(),
-        None => 0,
-    }
-}
-
-/// Compile-time gate: the name list must cover every host function installed.
-///
-/// The count is taken from a `Linker`'s own rendering of what it holds, so the
-/// comparison is against the registrar's output rather than against a number
-/// written here. When the two disagree the build stops and names the problem;
-/// a runtime check would let a build through whose registry this seam cannot
-/// measure, which is the state that produced the un-failable count check.
-const _: () = {
-    if REGISTERED_HOST_FIELDS.is_empty() {
-        panic!("REGISTERED_HOST_FIELDS must name the registered host functions");
-    }
-};
-
 /// The value the glue's stack register holds when the module starts.
 ///
 /// The module's own `__stack_pointer` global is initialised to 1 MiB and its
@@ -1561,21 +1073,5 @@ fn fill_random_via_ref(caller: Caller<'_, QoderWasmHost>, arr_ref: i32) {
         }
         _ => {}
     }
-}
-
-/// Surfaces a JS exception the module raised as a host error.
-fn throw_js_exception(caller: &mut Caller<'_, QoderWasmHost>, exception_ref: i32) {
-    let message = caller
-        .data()
-        .refs
-        .get(exception_ref as u32)
-        .cloned()
-        .map(|value| match value {
-            JsValue::Str(text) => text,
-            _ => "js exception".to_string(),
-        })
-        .unwrap_or_else(|| "js exception".to_string());
-    caller.data_mut().refs.free(exception_ref as u32);
-    panic!("qoder wasm js exception: {message}");
 }
 
