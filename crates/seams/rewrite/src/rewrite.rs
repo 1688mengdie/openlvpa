@@ -14,12 +14,6 @@ pub struct Removal {
     pub head: String,
 }
 
-fn removed(text: &str, at: Range<usize>) -> String {
-    let start = text[..at.start].rfind('\n').map_or(0, |line| line + 1);
-    let end = text[at.end..].find('\n').map_or(text.len(), |line| at.end + line + 1);
-    format!("{}{}", &text[..start], &text[end..])
-}
-
 pub fn apply_removals(root: &Path, removals: &[Removal]) -> Result<(), String> {
     let mut opened: Vec<(std::path::PathBuf, String)> = Vec::new();
     for one in removals {
@@ -38,7 +32,7 @@ pub fn apply_removals(root: &Path, removals: &[Removal]) -> Result<(), String> {
         let cut = locate(&opened[at].1, None, &one.head)
             .map_err(|error| format!("{}: {error}", file.display()))?
             .0;
-        opened[at].1 = removed(&opened[at].1, cut);
+        opened[at].1.replace_range(cut, "");
     }
     for (file, text) in &opened {
         let standing =
@@ -75,12 +69,13 @@ fn apply_seams<T>(
         };
         let standing = &texts[at];
         let (range, carry) = edit(standing, seam).map_err(|error| format!("{}: {error}", file.display()))?;
-        let written = reindent(written_of(seam), &carry);
-        let mut out = String::with_capacity(standing.len() + written.len());
+        let eol = line_ending(standing, &range);
+        let written = with_ending(&reindent(written_of(seam), &carry), eol);
+        let mut out = String::with_capacity(standing.len() + written.len() + eol.len());
         out.push_str(&standing[..range.start]);
-        out.push_str(&written);
-        if !written.is_empty() && !written.ends_with('\n') && range.end > range.start {
-            out.push('\n');
+        if !written.trim().is_empty() {
+            out.push_str(&written);
+            out.push_str(eol);
         }
         out.push_str(&standing[range.end..]);
         texts[at] = out;
@@ -112,26 +107,24 @@ fn trimmed_lines(text: &str) -> Vec<&str> {
 struct Line<'a> {
     body: &'a str,
     start: usize,
-    close: usize,
+    next: usize,
 }
 
 fn seated_lines(text: &str) -> Vec<Line<'_>> {
     let mut held = Vec::new();
     let mut at = 0;
-    for line in text.split('\n') {
+    for line in text.split_inclusive('\n') {
         let body = line.trim();
         if !body.is_empty() {
-            let start = at + line.len() - line.trim_start().len();
-            let close = (start + body.len() + 1).min(text.len());
-            held.push(Line { body, start, close });
+            held.push(Line { body, start: at, next: at + line.len() });
         }
-        at += line.len() + 1;
+        at += line.len();
     }
     held
 }
 
 fn span(held: &[Line<'_>], index: usize, many: usize) -> Range<usize> {
-    held[index].start..held[index + many - 1].close
+    held[index].start..held[index + many - 1].next
 }
 
 fn only(held: &[Line<'_>], head: &str) -> Result<usize, String> {
@@ -170,13 +163,25 @@ pub fn locate(text: &str, function: Option<&str>, head: &str) -> Result<(Range<u
         Some(function) => format!("`fn {function}` {said}"),
         None => format!("this file {said}"),
     })?;
-    Ok(indented(text, span(&held, index, wanted.len())))
+    let range = span(&held, index, wanted.len());
+    let spaces = indent(&text[range.clone()]);
+    Ok((range, spaces))
 }
 
-fn indented(text: &str, range: Range<usize>) -> (Range<usize>, String) {
-    let at = text[..range.start].rfind('\n').map_or(0, |at| at + 1);
-    let spaces = indent(&text[at..]);
-    (at..range.end, spaces)
+pub fn line_ending(text: &str, range: &Range<usize>) -> &'static str {
+    if text[range.clone()].ends_with("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    }
+}
+
+pub fn with_ending(text: &str, eol: &str) -> String {
+    if eol == "\r\n" {
+        text.replace('\n', "\r\n")
+    } else {
+        text.to_string()
+    }
 }
 
 pub fn reindent(replacement: &str, spaces: &str) -> String {
