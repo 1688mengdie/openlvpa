@@ -1,3 +1,4 @@
+<!-- 来源：翻译/整理自 OpenAlgo .claude/skills/backtesting 及相关参考文档；Copyright OpenAlgo contributors；Translated by OpenLVPA contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo；完整对应源码 https://github.com/1688mengdie/openlvpa） -->
 # OpenAlgo 回测 SDK 与引擎口径（中文整理）
 
 本文整理自 OpenAlgo 2.4.x 回测文档 `reference/sdk/`。带 `api(...)` 与 `bt.backtest(...)` 的整段写法用于本地或自有 Python 环境完整脚本；交给受管回测沙箱的代码只保留导入与 `bt.Strategy` 子类。

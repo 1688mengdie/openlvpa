@@ -1,3 +1,4 @@
+<!-- 来源：翻译/整理自 OpenAlgo .claude/skills/openscript 及相关参考文档；Copyright OpenAlgo contributors；Translated by OpenLVPA contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo；完整对应源码 https://github.com/1688mengdie/openlvpa） -->
 # OpenScript 常见陷阱与编译诊断码
 
 按危害排序：前半部分是「编译能过、能出报告，但跑的是另一个策略」的静默错误；后半部分是警告与编译器直接拒绝的错误码。排查时以诊断码为准，提示文案可能随小版本微调。

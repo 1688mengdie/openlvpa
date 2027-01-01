@@ -1,3 +1,4 @@
+<!-- 来源：翻译/整理自 OpenAlgo .claude/skills/backtesting 及相关参考文档；Copyright OpenAlgo contributors；Translated by OpenLVPA contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo；完整对应源码 https://github.com/1688mengdie/openlvpa） -->
 # `openalgo.ta` 指标库中文速查
 
 导入：`from openalgo import ta`。在 `bt.Strategy` 中通过 `self.I(ta.<名称>, ...)` 调用；`self.I` 自动对齐价格序列视图与索引。

@@ -1,3 +1,4 @@
+<!-- 来源：翻译/整理自 OpenAlgo .claude/skills/chart-indicator 及相关参考文档；Copyright OpenAlgo contributors；Translated by OpenLVPA contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo；完整对应源码 https://github.com/1688mengdie/openlvpa） -->
 # 自定义指标完整契约（`/charts` 终端）
 
 本文件整理 OpenAlgo 图表指标描述对象的全部字段、钩子签名与边界行为。在 OpenBitFun 中可用原生 `Read` 读取本文件（释放位置通常在用户配置目录 `skills/.system/chart-indicator/references/contract.md`），无需也不应寻找 `.claude/` 目录。

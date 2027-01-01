@@ -1,3 +1,4 @@
+<!-- 来源：翻译/整理自 OpenAlgo .claude/skills/python-strategy 及相关参考文档；Copyright OpenAlgo contributors；Translated by OpenLVPA contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo；完整对应源码 https://github.com/1688mengdie/openlvpa） -->
 # Python 策略托管契约、下单安全与纯分析模板
 
 ## 1. Kit 引擎块约定（当用户以带 kit 的模板为底时）

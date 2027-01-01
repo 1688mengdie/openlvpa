@@ -1,3 +1,4 @@
+<!-- 来源：翻译/整理自 OpenAlgo .claude/skills/chart-indicator 及相关参考文档；Copyright OpenAlgo contributors；Translated by OpenLVPA contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo；完整对应源码 https://github.com/1688mengdie/openlvpa） -->
 # 自定义指标 25 条高频坑（写前必读）
 
 几乎每一份初稿都会踩中下面至少一条。逐条对照可避免「装上了但空白」「前半段有线后半段消失」「刷新后数值变了」等静默故障。在 OpenBitFun 中用原生 `Read` 读取本文件即可，不依赖任何外部路径。

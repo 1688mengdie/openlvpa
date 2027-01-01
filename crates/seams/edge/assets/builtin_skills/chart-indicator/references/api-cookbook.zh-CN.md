@@ -1,3 +1,4 @@
+<!-- 来源：翻译/整理自 OpenAlgo .claude/skills/chart-indicator 及相关参考文档；Copyright OpenAlgo contributors；Translated by OpenLVPA contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo；完整对应源码 https://github.com/1688mengdie/openlvpa） -->
 # 指标助手函数与 API 速查（cookbook 精编）
 
 以下 helper 均来自 OpenAlgo 图表指标库模块导出（在 `/charts` 自定义指标模块作用域内可直接解构导入或全局使用，具体导出以运行环境为准）。所有周期参数在传给 helper 前先取整：`Math.max(2, Math.floor(Number(settings.length) || 20))`（若要与 2.6.0+ 内置指标完全一致，内置对周期用 `Math.round` 处理 14.5 这类小数）。写自定义指标前用原生 `Read` 读本文件核对函数签名，不要凭记忆猜列名与参数顺序。

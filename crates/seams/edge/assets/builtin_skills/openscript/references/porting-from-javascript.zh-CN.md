@@ -1,3 +1,4 @@
+<!-- 来源：翻译/整理自 OpenAlgo .claude/skills/openscript 及相关参考文档；Copyright OpenAlgo contributors；Translated by OpenLVPA contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo；完整对应源码 https://github.com/1688mengdie/openlvpa） -->
 # 把 JavaScript 图表指标移植为 OpenScript Study
 
 本文适用于把 `openalgo-charts` 自定义 JS 指标（`registerIndicator` 描述对象，见 `chart-indicator` 技能）或同类图表脚本逐语句翻译为 OpenScript `study()`。**原实现就是规格**：逐语句照搬它的算式与状态，不要按指标名称套「标准教科书公式」——两边不一致时以原实现语义为准修正移植版。

@@ -1,3 +1,4 @@
+<!-- 来源：翻译/整理自 OpenAlgo .claude/skills/openscript 及相关参考文档；Copyright OpenAlgo contributors；Translated by OpenLVPA contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo；完整对应源码 https://github.com/1688mengdie/openlvpa） -->
 # OpenScript 内建库完整名录（对齐 `openalgo-script@0.9.0`）
 
 来源编译器共定义 **350 个名称、分 13 组，另有 19 种颜色常量**。其中 **95 个在本版本标记为 planned（未实现）**，在下方明确列出——调用它们一律报 `OS2020`，即使自动补全或文档里能看到名字。名字出现在本清单不代表已实现，写代码前核对本页的「未实现」清单。

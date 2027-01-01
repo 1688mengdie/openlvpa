@@ -1,3 +1,4 @@
+<!-- 来源：翻译/整理自 OpenAlgo .claude/skills/openscript 及相关参考文档；Copyright OpenAlgo contributors；Translated by OpenLVPA contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo；完整对应源码 https://github.com/1688mengdie/openlvpa） -->
 # OpenScript 七个已验证示例（中文注释合辑）
 
 以下 7 个完整脚本对应上游 `openalgo-script@0.9.0` 已验证可编译的示例，注释已中文化并精简。**全部都需要在 OpenAlgo `/charts` 的 OpenScript 编辑器中粘贴并按 `Ctrl+S` 编译保存**，才会生成运行所需的 `<name>.oscript.program.json`。

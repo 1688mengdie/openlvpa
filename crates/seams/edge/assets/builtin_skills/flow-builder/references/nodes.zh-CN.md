@@ -1,3 +1,4 @@
+<!-- 来源：翻译/整理自 OpenAlgo .claude/skills/flow-builder 及相关参考文档；Copyright OpenAlgo contributors；Translated by OpenLVPA contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo；完整对应源码 https://github.com/1688mengdie/openlvpa） -->
 # Flow 节点完整参考（63 个节点类型）
 
 整理自 OpenAlgo `services/flow_workflow_validator.py` 与 `services/flow_executor_service.py` 的上游节点表。

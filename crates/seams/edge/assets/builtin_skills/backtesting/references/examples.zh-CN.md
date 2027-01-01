@@ -1,3 +1,4 @@
+<!-- 来源：翻译/整理自 OpenAlgo .claude/skills/backtesting 及相关参考文档；Copyright OpenAlgo contributors；Translated by OpenLVPA contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo；完整对应源码 https://github.com/1688mengdie/openlvpa） -->
 # 回测策略示例合辑（中文注释版）
 
 以下 5 个示例均遵循受管回测沙箱约束（只含规定导入与单个 `bt.Strategy` 子类，无类型注解、无 `with`/装饰器/`getattr`）。标的与交易所请按实际交易品种修改，并用 `mcp__openalgo__search_instruments` 核实。
