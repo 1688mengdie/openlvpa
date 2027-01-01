@@ -1,3 +1,4 @@
+import hashlib
 import logging
 import math
 import os
@@ -16,7 +17,10 @@ except Exception as exc:
 _LOCK = threading.RLock()
 _RESUME_LOCK = threading.Lock()
 _SESSIONS = {}
-_WATCHED = set()
+_SESSION_CREDS = {}
+_WATCHED = {}
+_WATCHED_LOCK = threading.Lock()
+_WATCH_TTL = 60.0
 logger = logging.getLogger(__name__)
 
 
@@ -33,16 +37,22 @@ class Session:
             self.last_used = time.time()
             return fn(*args, **kwargs)
 
-    def pump(self, seconds=0.2):
-        deadline = time.time() + seconds
-        with self.lock:
-            self.last_used = time.time()
-            while time.time() < deadline:
-                self.api.wait_update(deadline=min(deadline, time.time() + 0.1))
+def _cred_fp(username, password):
+    return hashlib.sha256(f"{username}\0{password}".encode("utf-8")).hexdigest()
 
 
 def watch(symbol, exchange):
-    _WATCHED.add((str(symbol or "").strip(), str(exchange or "").strip().upper()))
+    key = (str(symbol or "").strip(), str(exchange or "").strip().upper())
+    if not all(key):
+        return
+    with _WATCHED_LOCK:
+        _WATCHED[key] = time.time()
+
+
+def unwatch(symbol, exchange):
+    key = (str(symbol or "").strip(), str(exchange or "").strip().upper())
+    with _WATCHED_LOCK:
+        _WATCHED.pop(key, None)
 
 
 def active_token():
@@ -54,14 +64,27 @@ def _sample_loop(sess, token):
     from broker._shared import delta_est
     from broker._shared.symbol_map import to_tq_symbol as _to_tq
 
+    from broker.cntqsdk.api.data import _quote_ts_ms
+
     def _tick():
         sess.api.wait_update(deadline=time.time() + 1.0)
-        snaps = []
-        for s, e in list(_WATCHED):
-            if not s or not e:
-                continue
+        now = time.time()
+        with _WATCHED_LOCK:
+            expired = [k for k, ts in _WATCHED.items() if now - ts > _WATCH_TTL]
+            for k in expired:
+                _WATCHED.pop(k, None)
+            active = [(s, e) for (s, e) in _WATCHED if s and e]
+        api = sess.api
+        tq_map = {}
+        for s, e in active:
             try:
-                q = sess.api.get_quote(_to_tq(s, e))
+                tq_map[_to_tq(s, e)] = (s, e)
+            except Exception:
+                continue
+        snaps = []
+        for tq_sym, (s, e) in tq_map.items():
+            try:
+                q = api.get_quote(tq_sym)
             except Exception:
                 continue
             snaps.append((s, e, {
@@ -69,6 +92,7 @@ def _sample_loop(sess, token):
                 "bid": getattr(q, "bid_price1", None),
                 "ask": getattr(q, "ask_price1", None),
                 "volume": getattr(q, "volume", None),
+                "timestamp": _quote_ts_ms(q),
             }))
         return snaps
 
@@ -117,6 +141,11 @@ def _resume(auth_token):
                 return None
             username, password = _credentials()
             if not username or not password:
+                return None
+            with _LOCK:
+                bound_fp = _SESSION_CREDS.get(auth_token)
+            if bound_fp is not None and bound_fp != _cred_fp(username, password):
+                logger.warning("TqSdk session token belongs to different credentials; refusing to resume")
                 return None
             logger.info("Resuming TqSdk session from stored broker credentials")
             return _open_session_key(username, password, auth_token, timeout=15)
@@ -171,6 +200,7 @@ def _open_session_key(username, password, token, timeout=20):
         sess = Session(api, mode)
         with _LOCK:
             _SESSIONS[token] = sess
+            _SESSION_CREDS[token] = _cred_fp(username, password)
         _start_sampler(sess, token)
         return sess
     except Exception:
@@ -185,6 +215,7 @@ def _open_session_key(username, password, token, timeout=20):
 def close_session(auth_token):
     with _LOCK:
         session = _SESSIONS.pop(auth_token, None)
+        _SESSION_CREDS.pop(auth_token, None)
     if session is not None:
         with session.lock:
             session.api.close()

@@ -26,7 +26,9 @@ def _default_root():
 
 
 def _bucket_ms(interval):
-    return BUCKET_MS.get(interval, 60_000)
+    if interval not in BUCKET_MS:
+        raise ValueError(f"Delta estimation does not support interval: {interval}")
+    return BUCKET_MS[interval]
 
 SCHEMA = (
     "CREATE TABLE IF NOT EXISTS bars("
@@ -63,22 +65,18 @@ def is_futures_request(symbol, exchange=None):
         return False
 
 def classify(dv, price, prev_price, bid1, ask1):
-    if price >= ask1 > 0:
+    if ask1 and price >= ask1:
         return dv, 0.0
-    if price <= bid1 > 0:
+    if bid1 and price <= bid1:
         return 0.0, dv
-    if prev_price is not None:
-        if price > prev_price:
-            return dv, 0.0
-        if price < prev_price:
-            return 0.0, dv
-    return dv / 2.0, dv / 2.0
+    return dv, 0.0
 
 def read_buckets(symbol, exchange, start_ms=None, end_ms=None, interval="1m", root=None):
     try:
         _, canon_sym, canon_ex = resolve_contract(symbol, exchange)
     except Exception:
         canon_sym, canon_ex = str(symbol).strip().upper(), str(exchange or "").strip().upper()
+    step = _bucket_ms(interval)
     base = Path(root) if root is not None else _default_root()
     db_file = base / "cn_delta_est.db"
     if not db_file.is_file():
@@ -100,7 +98,6 @@ def read_buckets(symbol, exchange, start_ms=None, end_ms=None, interval="1m", ro
         rows = []
     finally:
         conn.close()
-    step = _bucket_ms(interval)
     out = {}
     first_bucket = ((int(start_ms) + SH_OFFSET_MS) // step * step - SH_OFFSET_MS) if start_ms is not None else None
     for ts, b, s in rows:
@@ -146,29 +143,29 @@ def record_quote(symbol, exchange, quote, root=None):
         with _STATE_LOCK:
             prev_vol = _LAST_VOL.get(key)
             prev_price = _LAST_PRICE.get(key)
+            dv = vol - prev_vol if prev_vol is not None else 0.0
+            buy, sell = classify(dv, ltp, prev_price, bid, ask) if dv > 0 else (0.0, 0.0)
+            try:
+                with conn:
+                    cur = conn.execute(
+                        "INSERT OR IGNORE INTO snaps(symbol, exchange, ts_ms) VALUES (?,?,?)",
+                        (canon_sym, canon_ex, ts_ms),
+                    )
+                    if cur.rowcount == 0:
+                        return False
+                    if buy or sell:
+                        conn.execute(
+                            "INSERT INTO bars(symbol, exchange, ts, buy, sell) VALUES (?,?,?,?,?) "
+                            "ON CONFLICT(symbol, exchange, ts) DO UPDATE SET buy = buy + excluded.buy, sell = sell + excluded.sell",
+                            (canon_sym, canon_ex, bucket, buy, sell),
+                        )
+            except sqlite3.Error:
+                return False
             _LAST_VOL[key] = vol
             _LAST_PRICE[key] = ltp
-            if prev_vol is None:
-                return False
-            dv = vol - prev_vol
-            if dv <= 0:
-                return False
-            cur = conn.execute(
-                "INSERT OR IGNORE INTO snaps(symbol, exchange, ts_ms) VALUES (?,?,?)",
-                (canon_sym, canon_ex, ts_ms),
-            )
-            if cur.rowcount == 0:
-                return False
-            buy, sell = classify(dv, ltp, prev_price, bid, ask)
-            with conn:
-                conn.execute(
-                    "INSERT INTO bars(symbol, exchange, ts, buy, sell) VALUES (?,?,?,?,?) "
-                    "ON CONFLICT(symbol, exchange, ts) DO UPDATE SET buy = buy + excluded.buy, sell = sell + excluded.sell",
-                    (canon_sym, canon_ex, bucket, buy, sell),
-                )
     finally:
         conn.close()
-    return True
+    return prev_vol is not None and dv > 0
 
 def record_tq_quotes(snapshots, root=None):
     written = 0

@@ -1,8 +1,16 @@
+import re
 import time
 
 from utils.httpx_client import get_httpx_client
 
-from broker._shared.cn_common import FUT_PRODUCT_EXCHANGE, INDICES, fetch_cn_future_months
+from broker._shared.cn_common import (
+    FUT_PRODUCT_EXCHANGE,
+    INDICES,
+    fetch_cn_future_months,
+    fetch_fut_expiry_map,
+    fetch_fut_product_multipliers,
+    normalize_fut_oa_symbol,
+)
 from broker._shared.contract_store import contract_row, upsert_contracts
 
 
@@ -45,9 +53,17 @@ def master_contract_download(*args, **kwargs):
         rows[(code, ex)] = contract_row(code, ex, name, code, 100, "INDEX")
     for code, ex, name in shares:
         rows[(code, ex)] = contract_row(code, ex, name, code, 100, "EQUITY")
+    mult_map = fetch_fut_product_multipliers()
+    exp_map = fetch_fut_expiry_map()
     for prod, ex in FUT_PRODUCT_EXCHANGE.items():
-        sym = f"{str(prod).upper()}0"
-        rows[(sym, ex)] = contract_row(sym, ex, prod, sym, 1, "FUT")
+        prod = str(prod).upper()
+        sym = f"{prod}0"
+        mult = mult_map.get(prod)
+        rows[(sym, ex)] = contract_row(sym, ex, prod, sym, mult, "FUT", expiry="", contract_value=mult)
     for oa_sym, ex, name in fetch_cn_future_months():
-        rows[(oa_sym, ex)] = contract_row(oa_sym, ex, name, oa_sym, 1, "FUT")
+        oa_sym = normalize_fut_oa_symbol(oa_sym, ex)
+        prod_m = re.match(r"[A-Za-z]+", oa_sym)
+        mult = mult_map.get(prod_m.group(0).upper()) if prod_m else None
+        exp = exp_map.get(oa_sym.upper())
+        rows[(oa_sym, ex)] = contract_row(oa_sym, ex, name, oa_sym, mult, "FUT", expiry=exp, contract_value=mult)
     return upsert_contracts(rows.values())

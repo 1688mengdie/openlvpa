@@ -1,5 +1,13 @@
+def _rows(payload):
+    if isinstance(payload, dict):
+        if payload.get("status") == "error":
+            return []
+        payload = payload.get("data", [])
+    return [r for r in (payload or []) if isinstance(r, dict)]
+
+
 def map_order_data(order_data):
-    return order_data.get("data", []) if isinstance(order_data, dict) else []
+    return _rows(order_data)
 
 
 def calculate_order_statistics(order_data):
@@ -18,7 +26,7 @@ def transform_order_data(orders):
 
 
 def map_position_data(position_data):
-    return position_data.get("data", []) if isinstance(position_data, dict) else []
+    return _rows(position_data)
 
 
 def transform_positions_data(positions_data):

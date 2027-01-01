@@ -2,7 +2,7 @@ import os
 import threading
 import time
 
-from broker.cnhistory.api.data import fetch_snapshots
+from broker._shared.cn_common import fetch_snapshots
 from websocket_proxy.base_adapter import BaseBrokerWebSocketAdapter
 
 _MODE_NAMES = {1: "LTP", 2: "QUOTE", 3: "DEPTH"}
@@ -16,7 +16,7 @@ class CnhistoryWebSocketAdapter(BaseBrokerWebSocketAdapter):
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
         self._thread = None
-        self._poll_interval = float(os.getenv("CN_QUOTES_POLL_INTERVAL", "2"))
+        self._poll_interval = float(os.getenv("CN_HISTORY_POLL_INTERVAL", "2"))
 
     def initialize(self, broker_name, user_id, auth_data=None):
         self.broker_name = broker_name
@@ -57,7 +57,7 @@ class CnhistoryWebSocketAdapter(BaseBrokerWebSocketAdapter):
         with self._lock:
             if self._thread is None or not self._thread.is_alive():
                 self._stop_event.clear()
-                self._thread = threading.Thread(target=self._poll_loop, daemon=True, name="CNQuotesPoll")
+                self._thread = threading.Thread(target=self._poll_loop, daemon=True, name="CNHistoryPoll")
                 self._thread.start()
 
     def _poll_loop(self):
@@ -76,29 +76,37 @@ class CnhistoryWebSocketAdapter(BaseBrokerWebSocketAdapter):
                     raw = snaps.get((symbol, exchange))
                     if not raw:
                         continue
+                    buys = [b for b in (raw.get("bids") or []) if b.get("price")]
+                    sells = [a for a in (raw.get("asks") or []) if a.get("price")]
+                    bqtys = [b["quantity"] for b in buys if b.get("quantity") is not None]
+                    aqtys = [a["quantity"] for a in sells if a.get("quantity") is not None]
+                    frame_ts = raw.get("timestamp") or now_ms
                     data = {
                         "symbol": symbol,
                         "exchange": exchange,
                         "mode": mode,
-                        "timestamp": now_ms,
-                        "ltp": raw["ltp"],
-                        "ltt": now_ms,
-                        "volume": raw["volume"],
-                        "open": raw["open"],
-                        "high": raw["high"],
-                        "low": raw["low"],
-                        "close": raw["prev_close"],
-                        "last_trade_quantity": raw.get("last_trade_quantity", 0),
-                        "last_quantity": raw.get("last_trade_quantity", 0),
-                        "average_price": 0,
-                        "total_buy_quantity": 0,
-                        "total_sell_quantity": 0,
+                        "timestamp": frame_ts,
+                        "ltp": raw.get("ltp"),
+                        "ltt": frame_ts,
+                        "volume": raw.get("volume"),
+                        "open": raw.get("open"),
+                        "high": raw.get("high"),
+                        "low": raw.get("low"),
+                        "close": raw.get("prev_close"),
+                        "last_trade_quantity": raw.get("last_trade_quantity"),
+                        "last_quantity": raw.get("last_trade_quantity"),
+                        "average_price": raw.get("average_price"),
+                        "total_buy_quantity": sum(bqtys) if bqtys else None,
+                        "total_sell_quantity": sum(aqtys) if aqtys else None,
                     }
+                    if mode in (2, 3):
+                        data["oi"] = raw.get("oi")
                     if mode == 3:
-                        data["oi"] = raw["oi"]
-                        data["upper_circuit"] = raw.get("upper_circuit", 0)
-                        data["lower_circuit"] = raw.get("lower_circuit", 0)
-                        data["depth"] = {"buy": raw["bids"], "sell": raw["asks"]}
+                        if raw.get("upper_circuit") is not None:
+                            data["upper_circuit"] = raw["upper_circuit"]
+                        if raw.get("lower_circuit") is not None:
+                            data["lower_circuit"] = raw["lower_circuit"]
+                        data["depth"] = {"buy": buys, "sell": sells}
                     topic = f"{exchange}_{symbol}_{_MODE_NAMES[mode]}"
                     self.publish_market_data(topic, data)
             self._stop_event.wait(self._poll_interval)

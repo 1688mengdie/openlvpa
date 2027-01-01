@@ -18,12 +18,15 @@ def master_contract_download(*args, **kwargs):
                 s = item["symbol"]
                 lot = item.get("lotSizeFilter") or {}
                 price = item.get("priceFilter") or {}
-                step = float(lot.get("qtyStep") or 1) or 1
-                tick = float(price.get("tickSize") or 0.01) or 0.01
-                pairs.append((s, s, max(1, int(step)), tick))
+                step = float(lot["qtyStep"]) if lot.get("qtyStep") not in (None, "") else None
+                tick = float(price["tickSize"]) if price.get("tickSize") not in (None, "") else None
+                pairs.append((s, step, tick))
         cursor = res.get("nextPageCursor")
         if not cursor:
             break
     if not pairs:
         raise RuntimeError("Bybit instruments-info returned no Trading USDT symbols")
-    return upsert_contracts([contract_row(s, "CRYPTO", s, s, lotsize, "PERPFUT", token=s, tick_size=tick) for s, _, lotsize, tick in pairs])
+    return upsert_contracts(
+        [contract_row(s, "CRYPTO", s, s, step, "PERPFUT", token=s, tick_size=tick or 0.01, brexchange="BYBIT") for s, step, tick in pairs],
+        prune_crypto=True, brexchange="BYBIT",
+    )

@@ -19,9 +19,14 @@ import requests
 
 if __package__:
     from . import store
+    from broker._shared.cn_common import FUT_PRODUCT_EXCHANGE
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import store
+    _brokers_root = str(Path(__file__).resolve().parents[3])
+    if _brokers_root not in sys.path:
+        sys.path.insert(0, _brokers_root)
+    from broker._shared.cn_common import FUT_PRODUCT_EXCHANGE
 
 S3 = "https://s3.ap-northeast-1.amazonaws.com/data.binance.vision"
 DATA = "https://data.binance.vision/data/futures/um"
@@ -42,15 +47,7 @@ FUTURES_SYMBOLS = [
     "PP0", "L0", "V0", "EG0", "EB0", "PG0", "RR0", "LG0", "NR0", "BC0",
     "CY0", "AD0",
 ]
-_FUT_EX_MAP = {
-    "SHFE": "RB HC CU AL ZN PB NI SN AU AG BU RU FU SP SS AO BR AD",
-    "INE": "SC LU EC NR BC",
-    "DCE": "I J JM M Y P C CS A B JD LH PP L V EG EB PG RR LG",
-    "CZCE": "SF SM CF SR TA MA SA FG UR SH PF PX OI RM PK CJ AP CY",
-    "GFEX": "LC SI PS",
-    "CFFEX": "IF IC IH IM T TF TS TL",
-}
-FUT_EXCHANGE = {p: ex for ex, plist in _FUT_EX_MAP.items() for p in plist.split()}
+FUT_EXCHANGE = dict(FUT_PRODUCT_EXCHANGE)
 LOCAL_TZ = timezone(timedelta(hours=8))
 _TL = threading.local()
 
@@ -58,24 +55,26 @@ _TL = threading.local()
 def _session():
     if not hasattr(_TL, "s"):
         s = requests.Session()
-        s.trust_env = bool(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy"))
+        s.trust_env = True
         _TL.s = s
     return _TL.s
 
 
-def _get(url, timeout=(8, 25), retries=3):
+def _get(url, timeout=(8, 25), retries=3, with_status=False):
+    last_status = None
     for attempt in range(retries):
         try:
             r = _session().get(url, timeout=timeout)
+            last_status = r.status_code
             if r.status_code == 404:
-                return None
+                return (404, None) if with_status else None
             r.raise_for_status()
-            return r.content
+            return (200, r.content) if with_status else r.content
         except Exception:
             if attempt == retries - 1:
-                return None
+                return (last_status, None) if with_status else None
             time.sleep(2 ** attempt)
-    return None
+    return (last_status, None) if with_status else None
 
 
 def _s3_list(prefix, delimiter=None):
@@ -131,7 +130,7 @@ def parse_month_zip(content, symbol):
                     ts //= 1000
                 elif ts < 10 ** 11:
                     ts *= 1000
-                out.append((symbol, "BINANCE", ts, float(row[1]), float(row[2]), float(row[3]), float(row[4]), float(row[5]), float(row[9]), None))
+                out.append((symbol, store.CRYPTO_EXCHANGE, ts, float(row[1]), float(row[2]), float(row[3]), float(row[4]), float(row[5]), float(row[9]), None))
     return out
 
 
@@ -353,10 +352,10 @@ def download_crypto(root, months=24, all_history=False, max_symbols=None, log=pr
         def fetch_one(item):
             kind, sym, label, url = item
             if kind == "sym_start":
-                return item, None
-            raw = _get(url)
+                return item, 200, []
+            status, raw = _get(url, with_status=True)
             rows = parse_month_zip(raw, sym) if raw else []
-            return item, rows
+            return item, status, rows
 
         pending = set()
         idx = 0
@@ -367,11 +366,17 @@ def download_crypto(root, months=24, all_history=False, max_symbols=None, log=pr
             while pending:
                 finished, pending = wait(pending, return_when=FIRST_COMPLETED)
                 for fut in finished:
-                    item, rows = fut.result()
-                    kind, sym, label, _ = item
+                    try:
+                        item, status, rows = fut.result()
+                    except Exception as exc:
+                        log(f"crypto zip task failed: {exc}")
+                        continue
+                    kind, sym, label, url = item
                     if kind == "sym_start":
                         done_syms += 1
                         log(f"crypto symbols_completed={done_syms}/{len(syms)} zips={done_zips} new_bars={total_bars} rate={total_bars / max(time.time() - t0, 1):.0f}/s last={sym}")
+                    elif status != 200:
+                        log(f"crypto zip missing/failed status={status} label={label} url={url}")
                     elif rows:
                         store.insert_bars(conn, rows)
                         total_bars += len(rows)
@@ -414,11 +419,14 @@ def incremental_crypto(root, days=3, log=lambda *_: None):
     conn = store.open_db(root, "crypto")
     try:
         with ThreadPoolExecutor(max_workers=8) as pool:
-            for (sym, _), raw in zip(tasks, pool.map(lambda t: _get(t[1]), tasks)):
-                rows = parse_month_zip(raw, sym) if raw else []
+            for (sym, url), res in zip(tasks, pool.map(lambda t: _get(t[1], with_status=True), tasks)):
+                status, raw = res
+                rows = parse_month_zip(raw, sym) if (status == 200 and raw) else []
                 if rows:
                     store.insert_bars(conn, rows)
                     total += len(rows)
+                elif status != 200:
+                    log(f"incremental crypto zip failed status={status} url={url}")
     finally:
         conn.close()
     log(f"incremental crypto symbols={len(syms)} bars_seen={total}")

@@ -1,5 +1,5 @@
 import pandas as pd
-from broker._shared.http_feed import _ts, align_oi, cached_history, merge_oi, persist_oi
+from broker._shared.http_feed import _ts, cached_history, merge_oi, persist_oi
 from broker._shared.http_feed import COLUMNS, depth_from_quote, http_get, make_quote, multiquotes
 
 TIMEFRAME_MAP = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "2h": "2H", "4h": "4H", "D": "1D", "W": "1W"}
@@ -21,11 +21,12 @@ def inst_id(symbol):
     raise ValueError(f"Unsupported OKX linear swap symbol: {symbol}")
 
 
-OI_PERIODS = {"5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "2h": "2H", "4h": "4H", "D": "1D"}
+OI_PERIODS = {"1m": "5m", "3m": "5m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "2h": "2H", "4h": "4H", "D": "1D", "W": "1D"}
+OI_PERIOD_SEC = {"5m": 300, "15m": 900, "30m": 1800, "1H": 3600, "2H": 7200, "4H": 14400, "1D": 86400}
 
 
 def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
-    period = OI_PERIODS.get("5m" if interval == "1m" else interval)
+    period = OI_PERIODS.get(interval)
     if not period:
         return {}
     iid = inst_id(symbol)
@@ -116,9 +117,8 @@ class BrokerData:
         if df is None or df.empty:
             raise ValueError(f"No okx history data for {exchange}:{symbol}")
         oi_map = fetch_oi_map(symbol, _ts(start_date) * 1000 - 3_600_000, _ts(end_date, True) * 1000 + 999, interval)
-        if interval == "1m":
-            oi_map = align_oi(oi_map, df["timestamp"])
-        merged = merge_oi(df, oi_map)
+        oi_period = OI_PERIODS.get(interval)
+        merged = merge_oi(df, oi_map, tolerance=OI_PERIOD_SEC.get(oi_period, 300))
         persist_oi("okx_swap", symbol, exchange, interval, merged)
         return merged
 

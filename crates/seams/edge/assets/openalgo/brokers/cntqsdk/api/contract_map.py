@@ -59,6 +59,6 @@ def resolve_order_spec(data, position=None):
 def clean_float(value):
     try:
         f = float(value)
-        return 0.0 if math.isnan(f) or math.isinf(f) else f
+        return None if math.isnan(f) or math.isinf(f) else f
     except (TypeError, ValueError):
-        return 0.0
+        return None

@@ -1,5 +1,7 @@
 import re
 
+from broker._shared.cn_common import FUT_PRODUCT_EXCHANGE
+
 TQ_EXCHANGES = ("SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE")
 
 INTERVAL_SECONDS = {
@@ -8,27 +10,9 @@ INTERVAL_SECONDS = {
     "D": 86400, "W": 604800,
 }
 
-CZCE_PRODS = {
-    "AP", "CF", "CJ", "CY", "FG", "JR", "LR", "MA", "OI", "PF", "PK", "PM",
-    "RI", "RM", "RS", "SA", "SF", "SM", "SR", "TA", "UR", "WH", "ZC", "PX", "PR", "SH", "PL",
-}
+CZCE_PRODS = {p for p, e in FUT_PRODUCT_EXCHANGE.items() if e == "CZCE"}
+_PROD_EXCHANGE = dict(FUT_PRODUCT_EXCHANGE)
 
-_PROD_EXCHANGE = {p: "CZCE" for p in CZCE_PRODS}
-
-for _p in ("CU", "AL", "ZN", "PB", "NI", "SN", "AU", "AG", "RB", "WR", "HC", "SS", "FU", "BU", "RU", "SP", "BR", "AO", "AD", "OP"):
-    _PROD_EXCHANGE[_p] = "SHFE"
-
-for _p in ("A", "B", "M", "Y", "P", "C", "CS", "JD", "LH", "RR", "J", "JM", "I", "FB", "BB", "LG", "PP", "L", "V", "EG", "EB", "PG"):
-    _PROD_EXCHANGE[_p] = "DCE"
-
-for _p in ("IF", "IH", "IC", "IM", "T", "TF", "TS", "TL"):
-    _PROD_EXCHANGE[_p] = "CFFEX"
-
-for _p in ("SC", "LU", "NR", "BC", "EC"):
-    _PROD_EXCHANGE[_p] = "INE"
-
-for _p in ("LC", "SI", "PS"):
-    _PROD_EXCHANGE[_p] = "GFEX"
 
 def _tq_prod_case(prod, ex):
     up = prod.upper()

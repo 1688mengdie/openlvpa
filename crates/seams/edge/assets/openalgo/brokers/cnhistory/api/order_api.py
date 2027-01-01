@@ -1,45 +1,14 @@
-from types import SimpleNamespace
+from broker._shared.http_feed import make_order_api
 
-_MESSAGE = "cnhistory is a public market-data broker without counter trading; order operations are not supported"
+_API = make_order_api("cnhistory", "CNHistory")
 
-
-def _unsupported_order(data, auth):
-    return SimpleNamespace(status=400), {"status": "error", "message": _MESSAGE}, None
-
-
-def _unsupported_pair(*args):
-    return {"status": "error", "message": _MESSAGE}, 400
-
-
-def place_order_api(data, auth):
-    return _unsupported_order(data, auth)
-
-
-def place_smartorder_api(data, auth):
-    return _unsupported_order(data, auth)
-
-
-cancel_order = _unsupported_pair
-modify_order = _unsupported_pair
-
-
-def cancel_all_orders_api(order_data, auth_token):
-    orders = (order_data or {}).get("orders", []) if isinstance(order_data, dict) else []
-    return [], [{"orderid": o.get("orderid"), "message": _MESSAGE} for o in orders]
-
-
-def close_all_positions(*args, **kwargs):
-    return {"status": "error", "message": _MESSAGE}, 400
-
-
-def _unsupported_book(auth_token):
-    return {"status": "error", "message": _MESSAGE}
-
-
-get_order_book = _unsupported_book
-get_positions = _unsupported_book
-get_trade_book = _unsupported_book
-
-
-def get_holdings(auth_token):
-    return {"status": "error", "message": _MESSAGE}
+place_order_api = _API["place_order_api"]
+place_smartorder_api = _API["place_smartorder_api"]
+cancel_order = _API["cancel_order"]
+modify_order = _API["modify_order"]
+cancel_all_orders_api = _API["cancel_all_orders_api"]
+close_all_positions = _API["close_all_positions"]
+get_order_book = _API["get_order_book"]
+get_positions = _API["get_positions"]
+get_trade_book = _API["get_trade_book"]
+get_holdings = _API["get_holdings"]

@@ -14,7 +14,7 @@ from pathlib import Path
 from . import download, store
 
 FAPI = "https://fapi.binance.com"
-FAPI_BASES = ("https://fapi.binance.com", "https://www.binance.com")
+FAPI_BASES = ("https://fapi.binance.com",)
 ARCHIVE_UM = "https://data.binance.vision/data/futures/um"
 ARCHIVE_UM_MIRRORS = (
     "https://data.binance.vision/data/futures/um",
@@ -59,7 +59,7 @@ def _zip_rows(content, symbol, start_ms, now_ms):
                     ts *= 1000
                 if ts < start_ms or ts + 60_000 > now_ms:
                     continue
-                out.append((symbol, "CRYPTO", ts, float(row[1]), float(row[2]), float(row[3]), float(row[4]), float(row[5]), float(row[9]), None))
+                out.append((symbol, store.CRYPTO_EXCHANGE, ts, float(row[1]), float(row[2]), float(row[3]), float(row[4]), float(row[5]), float(row[9]), None))
     return out
 
 
@@ -72,7 +72,7 @@ def fetch_klines(symbol, start_ms, limit=1500):
         }, timeout=10)
         if isinstance(raw, list):
             return [
-                (sym, "CRYPTO", int(k[0]), float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5]), float(k[9]), None)
+                (sym, store.CRYPTO_EXCHANGE, int(k[0]), float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5]), float(k[9]) if k[9] is not None else None, None)
                 for k in raw
                 if int(k[6]) < now_ms
             ]
@@ -93,22 +93,30 @@ def fetch_klines(symbol, start_ms, limit=1500):
         got_month = False
         for mbase in ARCHIVE_UM_MIRRORS:
             url = f"{mbase}/monthly/klines/{sym}/1m/{sym}-1m-{ym}.zip"
-            r = download._session().get(url, timeout=30)
-            if r.status_code == 404:
-                continue
-            r.raise_for_status()
-            for b in _zip_rows(r.content, sym, max(int(start_ms), cur), now_ms):
-                by_ts[b[2]] = b
-            got_month = True
-            break
+            try:
+                r = download._session().get(url, timeout=30)
+                if r.status_code == 404:
+                    continue
+                r.raise_for_status()
+                for b in _zip_rows(r.content, sym, max(int(start_ms), cur), now_ms):
+                    by_ts[b[2]] = b
+                got_month = True
+                break
+            except Exception as exc:
+                logger.warning("monthly zip unavailable %s: %s", url, exc)
         if not got_month and next_month_start > now_ms:
             ds = datetime.fromtimestamp(cur / 1000, timezone.utc).strftime("%Y-%m-%d")
             for mbase in ARCHIVE_UM_MIRRORS:
-                r = download._session().get(f"{mbase}/daily/klines/{sym}/1m/{sym}-1m-{ds}.zip", timeout=20)
-                if r.status_code == 200:
-                    for b in _zip_rows(r.content, sym, max(int(start_ms), cur), now_ms):
-                        by_ts[b[2]] = b
-                    break
+                url = f"{mbase}/daily/klines/{sym}/1m/{sym}-1m-{ds}.zip"
+                try:
+                    r = download._session().get(url, timeout=20)
+                    if r.status_code == 200:
+                        for b in _zip_rows(r.content, sym, max(int(start_ms), cur), now_ms):
+                            by_ts[b[2]] = b
+                        break
+                    r.raise_for_status()
+                except Exception as exc:
+                    logger.warning("daily zip unavailable %s: %s", url, exc)
         cur = next_month_start
     return [by_ts[k] for k in sorted(by_ts)][:int(limit)]
 
@@ -118,8 +126,8 @@ def _apply_oi(conn, symbol, pairs):
         for ts_ms, oi_val in pairs:
             ts = int(ts_ms) // 60_000 * 60_000
             conn.execute(
-                "UPDATE bars SET open_interest=? WHERE symbol=? AND ts=? AND open_interest IS NULL",
-                (float(oi_val), symbol, ts),
+                "UPDATE bars SET open_interest=? WHERE symbol=? AND exchange=? AND ts=? AND open_interest IS NULL",
+                (float(oi_val), symbol, store.CRYPTO_EXCHANGE, ts),
             )
 
 
@@ -139,17 +147,17 @@ def _fill_oi_for_range(conn, symbol, start_ms, end_ms, oi_map):
     keys = sorted(oi_map)
     vals = [oi_map[k] for k in keys]
     rows = conn.execute(
-        "SELECT DISTINCT ts FROM bars WHERE symbol=? AND open_interest IS NULL AND ts>=? AND ts<=?",
-        (symbol, int(start_ms), int(end_ms)),
+        "SELECT DISTINCT ts FROM bars WHERE symbol=? AND exchange=? AND open_interest IS NULL AND ts>=? AND ts<=?",
+        (symbol, store.CRYPTO_EXCHANGE, int(start_ms), int(end_ms)),
     ).fetchall()
     updates = []
     for (ts,) in rows:
-        idx = bisect.bisect_right(keys, ts + 60_000) - 1
-        if idx >= 0 and keys[idx] >= ts - 1_800_000:
-            updates.append((vals[idx], symbol, ts))
+        idx = bisect.bisect_right(keys, ts) - 1
+        if idx >= 0 and 0 <= ts - keys[idx] <= 300_000:
+            updates.append((vals[idx], symbol, store.CRYPTO_EXCHANGE, ts))
     with conn:
         conn.executemany(
-            "UPDATE bars SET open_interest=? WHERE symbol=? AND ts=? AND open_interest IS NULL",
+            "UPDATE bars SET open_interest=? WHERE symbol=? AND exchange=? AND ts=? AND open_interest IS NULL",
             updates,
         )
 
@@ -167,8 +175,8 @@ def _sync_oi(conn, symbol):
         logger.warning("openInterestHist incremental fill failed for %s: %s", symbol, exc)
     try:
         lo_row = conn.execute(
-            "SELECT MIN(ts), MAX(ts) FROM bars WHERE symbol=? AND open_interest IS NULL",
-            (symbol,),
+            "SELECT MIN(ts), MAX(ts) FROM bars WHERE symbol=? AND exchange=? AND open_interest IS NULL",
+            (symbol, store.CRYPTO_EXCHANGE),
         ).fetchone()
         if lo_row and lo_row[0] is not None:
             oi_map = fetch_oi_history(symbol, int(lo_row[0]), min(int(lo_row[1]) + 60_000, now_ms), "5m")
@@ -177,9 +185,9 @@ def _sync_oi(conn, symbol):
         logger.warning("openInterest NULL backfill failed for %s: %s", symbol, exc)
     try:
         snap = _fapi_get("/fapi/v1/openInterest", {"symbol": symbol})
-        last_closed = (now_ms // 60_000 - 1) * 60_000
+        cur_bucket = (now_ms // 60_000) * 60_000
         if snap and snap.get("openInterest") is not None:
-            _apply_oi(conn, symbol, [(last_closed, float(snap["openInterest"]))])
+            _apply_oi(conn, symbol, [(cur_bucket, float(snap["openInterest"]))])
     except Exception as exc:
         logger.warning("openInterest snapshot %s unavailable: %s", symbol, exc)
 
@@ -434,14 +442,14 @@ def archive_agg_trades_range(symbol, start_ms, end_ms, root=None, conn=None):
 def sync_crypto_once(root):
     conn = store.open_db(root, "crypto")
     try:
-        existing = [r[0] for r in conn.execute("SELECT DISTINCT symbol FROM bars").fetchall()]
+        existing = [r[0] for r in conn.execute("SELECT DISTINCT symbol FROM bars WHERE exchange=?", (store.CRYPTO_EXCHANGE,)).fetchall()]
         syms = list(dict.fromkeys(list(CORE_SYMBOLS) + existing))
         now_ms = int(time.time() * 1000)
         for sym in syms:
             if not disk_ok(root):
                 return
             try:
-                row = conn.execute("SELECT MAX(ts) FROM bars WHERE symbol=? AND exchange='CRYPTO'", (sym,)).fetchone()
+                row = conn.execute("SELECT MAX(ts) FROM bars WHERE symbol=? AND exchange=?", (sym, store.CRYPTO_EXCHANGE)).fetchone()
                 cur_ms = int(row[0]) + 60_000 if row and row[0] else now_ms - 3 * 86_400_000
                 for _ in range(3):
                     if cur_ms >= now_ms - 60_000 or not disk_ok(root):
@@ -538,18 +546,24 @@ def backfill_1m_range(symbol, start_ms, end_ms, root=None):
     now_ms = int(time.time() * 1000)
     conn = store.open_db(base, "crypto")
     try:
-        bounds = conn.execute(
-            "SELECT MIN(ts), MAX(ts) FROM bars WHERE symbol=? AND ts>=? AND ts<=?",
-            (sym, s_ms, min(e_ms, now_ms - 60_000)),
-        ).fetchone()
-        segments = [(s_ms, min(e_ms, now_ms - 60_000))]
-        if bounds and bounds[0] is not None:
-            segments = []
-            if int(bounds[0]) - 60_000 >= s_ms:
-                segments.append((s_ms, min(e_ms, int(bounds[0]) - 60_000)))
-            tail_s = max(s_ms, int(bounds[1]) + 60_000)
-            if tail_s <= min(e_ms, now_ms - 60_000):
-                segments.append((tail_s, min(e_ms, now_ms - 60_000)))
+        limit_end = min(e_ms, now_ms - 60_000)
+        ts_rows = conn.execute(
+            "SELECT ts FROM bars WHERE symbol=? AND exchange=? AND ts>=? AND ts<=? ORDER BY ts",
+            (sym, store.CRYPTO_EXCHANGE, s_ms, limit_end),
+        ).fetchall()
+        ts_list = [int(r[0]) for r in ts_rows]
+        segments = []
+        if limit_end >= s_ms:
+            if not ts_list:
+                segments = [(s_ms, limit_end)]
+            else:
+                if ts_list[0] > s_ms:
+                    segments.append((s_ms, ts_list[0] - 60_000))
+                for prev_ts, next_ts in zip(ts_list, ts_list[1:]):
+                    if next_ts - prev_ts > 60_000:
+                        segments.append((prev_ts + 60_000, next_ts - 60_000))
+                if ts_list[-1] < limit_end:
+                    segments.append((ts_list[-1] + 60_000, limit_end))
         for seg_s, seg_e in segments:
             cur = seg_s
             for _ in range(10_000):
@@ -569,16 +583,16 @@ def backfill_1m_range(symbol, start_ms, end_ms, root=None):
         try:
             oi_map = fetch_oi_history(sym, s_ms, e_ms, "5m")
             _fill_oi_for_range(conn, sym, s_ms, min(e_ms, now_ms), oi_map)
-            last_closed = (now_ms // 60_000 - 1) * 60_000
-            if s_ms <= last_closed <= e_ms:
+            cur_bucket = (now_ms // 60_000) * 60_000
+            if s_ms <= cur_bucket <= e_ms:
                 snap = _fapi_get("/fapi/v1/openInterest", {"symbol": sym})
                 if snap and snap.get("openInterest") is not None:
-                    _apply_oi(conn, sym, [(last_closed, float(snap["openInterest"]))])
+                    _apply_oi(conn, sym, [(cur_bucket, float(snap["openInterest"]))])
         except Exception as exc:
             logger.warning("backfill OI fill failed for %s (klines already saved): %s", sym, exc)
         row = conn.execute(
-            "SELECT COUNT(DISTINCT ts) FROM bars WHERE symbol=? AND ts>=? AND ts<=?",
-            (sym, s_ms, e_ms),
+            "SELECT COUNT(DISTINCT ts) FROM bars WHERE symbol=? AND exchange=? AND ts>=? AND ts<=?",
+            (sym, store.CRYPTO_EXCHANGE, s_ms, e_ms),
         ).fetchone()
         return int(row[0] or 0) if row else 0
     finally:

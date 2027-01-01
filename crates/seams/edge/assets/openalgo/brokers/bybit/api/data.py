@@ -1,5 +1,7 @@
+import time
+
 import pandas as pd
-from broker._shared.http_feed import _ts, align_oi, cached_history, merge_oi, persist_oi
+from broker._shared.http_feed import _ts, cached_history, merge_oi, persist_oi
 from broker._shared.http_feed import COLUMNS, depth_from_quote, http_get, make_quote, multiquotes
 from broker._shared.contract_store import native_perp_symbol
 
@@ -8,11 +10,13 @@ timeframe_map = TIMEFRAME_MAP
 BASE = "https://api.bybit.com"
 
 
-OI_PERIODS = {"5m": "5min", "15m": "15min", "30m": "30min", "1h": "1h", "2h": "2h", "4h": "4h", "D": "1d"}
+OI_PERIODS = {"1m": "5min", "3m": "5min", "5m": "5min", "15m": "15min", "30m": "30min", "1h": "1h", "2h": "2h", "4h": "4h", "D": "1d", "W": "1d"}
+OI_PERIOD_SEC = {"5min": 300, "15min": 900, "30min": 1800, "1h": 3600, "2h": 7200, "4h": 14400, "1d": 86400}
+_BAR_MS = {"1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000, "30m": 1_800_000, "1h": 3_600_000, "2h": 7_200_000, "4h": 14_400_000, "D": 86_400_000, "W": 604_800_000}
 
 
 def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
-    oi_iv = OI_PERIODS.get("5m" if interval == "1m" else interval)
+    oi_iv = OI_PERIODS.get(interval)
     if not oi_iv:
         return {}
     sym = native_perp_symbol(symbol)
@@ -50,6 +54,8 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
     out = []
     s_ms = _ts(start_date) * 1000
     end_cursor = _ts(end_date, True) * 1000 + 999
+    now_ms = int(time.time() * 1000)
+    bar_ms = _BAR_MS.get(interval, 60_000)
     for _ in range(10_000):
         payload = http_get(f"{BASE}/v5/market/kline", {
             "category": "linear", "symbol": native_perp_symbol(symbol), "interval": iv,
@@ -62,7 +68,7 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
             break
         for r in rows:
             t = int(r[0])
-            if s_ms <= t <= end_cursor:
+            if s_ms <= t <= end_cursor and t + bar_ms <= now_ms:
                 out.append((t // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), None))
         earliest = min(int(r[0]) for r in rows)
         if earliest <= s_ms or len(rows) < 1000:
@@ -99,9 +105,8 @@ class BrokerData:
         if df is None or df.empty:
             raise ValueError(f"No bybit history data for {exchange}:{symbol}")
         oi_map = fetch_oi_map(symbol, _ts(start_date) * 1000 - 3_600_000, _ts(end_date, True) * 1000 + 999, interval)
-        if interval == "1m":
-            oi_map = align_oi(oi_map, df["timestamp"])
-        merged = merge_oi(df, oi_map)
+        oi_iv = OI_PERIODS.get(interval)
+        merged = merge_oi(df, oi_map, tolerance=OI_PERIOD_SEC.get(oi_iv, 300))
         persist_oi("bybit_linear", symbol, exchange, interval, merged)
         return merged
 

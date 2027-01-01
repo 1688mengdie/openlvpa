@@ -1,9 +1,9 @@
 import time
 
 import pandas as pd
-from broker._shared.http_feed import _ts, align_oi, cached_history, merge_oi, persist_oi
+from broker._shared.http_feed import _ts, cached_history, merge_oi, persist_oi
 from broker._shared.http_feed import COLUMNS, depth_from_quote, make_quote, multiquotes
-from broker._shared.binance_um import fetch_oi_history, fapi_get as _um_get
+from broker._shared.binance_um import OI_PERIOD_MAP, OI_PERIOD_SECONDS, fetch_oi_history, fapi_get as _um_get
 from broker._shared.contract_store import native_perp_symbol
 
 TIMEFRAME_MAP = {"1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1h", "2h": "2h", "4h": "4h", "6h": "6h", "12h": "12h", "D": "1d", "W": "1w", "M": "1M"}
@@ -11,7 +11,9 @@ timeframe_map = TIMEFRAME_MAP
 
 
 def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
-    period = "5m" if interval == "1m" else ("1d" if interval == "D" else interval)
+    period = OI_PERIOD_MAP.get(interval, interval)
+    if period not in OI_PERIOD_SECONDS:
+        return {}
     return {t // 1000: v for t, v in fetch_oi_history(native_perp_symbol(symbol), start_ms, end_ms, period).items()
             if int(start_ms) <= t <= int(end_ms)}
 
@@ -72,9 +74,9 @@ class BrokerData:
         if df is None or df.empty:
             raise ValueError(f"No binance history data for {exchange}:{symbol}")
         oi_map = fetch_oi_map(symbol, _ts(start_date) * 1000 - 3_600_000, _ts(end_date, True) * 1000 + 999, interval)
-        if interval == "1m":
-            oi_map = align_oi(oi_map, df["timestamp"])
-        merged = merge_oi(df, oi_map)
+        period = OI_PERIOD_MAP.get(interval)
+        tol = OI_PERIOD_SECONDS[period] if period in OI_PERIOD_SECONDS else 300
+        merged = merge_oi(df, oi_map, tolerance=tol)
         persist_oi("binance_um", symbol, exchange, interval, merged)
         return merged
 

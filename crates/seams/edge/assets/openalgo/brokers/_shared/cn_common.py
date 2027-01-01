@@ -5,7 +5,7 @@ import sqlite3
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, time as dtime, timedelta
+from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -24,15 +24,17 @@ FUT_PRODUCT_EXCHANGE = {
     "RB": "SHFE", "HC": "SHFE", "CU": "SHFE", "AL": "SHFE", "ZN": "SHFE",
     "PB": "SHFE", "NI": "SHFE", "SN": "SHFE", "AU": "SHFE", "AG": "SHFE",
     "RU": "SHFE", "FU": "SHFE", "BU": "SHFE", "SP": "SHFE", "SS": "SHFE",
-    "WR": "SHFE", "BR": "SHFE", "AO": "SHFE",
+    "WR": "SHFE", "BR": "SHFE", "AO": "SHFE", "AD": "SHFE", "OP": "SHFE",
     "I": "DCE", "J": "DCE", "JM": "DCE", "M": "DCE", "Y": "DCE",
     "P": "DCE", "C": "DCE", "A": "DCE", "B": "DCE", "CS": "DCE",
     "JD": "DCE", "LH": "DCE", "EG": "DCE", "EB": "DCE", "PG": "DCE",
-    "L": "DCE", "V": "DCE", "PP": "DCE", "LG": "DCE", "RR": "DCE",
+    "L": "DCE", "V": "DCE", "PP": "DCE", "LG": "DCE", "RR": "DCE", "FB": "DCE", "BB": "DCE",
     "CF": "CZCE", "SR": "CZCE", "TA": "CZCE", "MA": "CZCE", "OI": "CZCE",
     "FG": "CZCE", "RM": "CZCE", "ZC": "CZCE", "AP": "CZCE", "CJ": "CZCE",
     "UR": "CZCE", "SA": "CZCE", "PF": "CZCE", "PK": "CZCE", "SF": "CZCE",
     "SM": "CZCE", "CY": "CZCE", "SH": "CZCE", "PX": "CZCE",
+    "JR": "CZCE", "LR": "CZCE", "PM": "CZCE", "RI": "CZCE", "RS": "CZCE", "WH": "CZCE",
+    "PR": "CZCE", "PL": "CZCE",
     "IF": "CFFEX", "IH": "CFFEX", "IC": "CFFEX", "IM": "CFFEX",
     "T": "CFFEX", "TF": "CFFEX", "TS": "CFFEX", "TL": "CFFEX",
     "LC": "GFEX", "SI": "GFEX", "PS": "GFEX",
@@ -135,11 +137,6 @@ def eastmoney_secid(symbol, exchange):
     code, ex0 = normalize_stock_symbol(symbol)
     ex = exchange.upper() if exchange else ex0
     return f"{'1' if ex == 'SH' else '0'}.{code}"
-
-
-def fut_prefix(symbol):
-    m = re.match(r"^([A-Za-z]+)", str(symbol).strip())
-    return m.group(1).upper() if m else ""
 
 
 def _to_ts(dt_str, is_day):
@@ -436,9 +433,14 @@ def get_cached_history(symbol, exchange, interval, start_date, end_date, db_name
         return df
     if interval not in TIMEFRAME_MAP:
         raise ValueError(f"Unsupported cnhistory interval: {interval}")
+    bar_sec = {
+        "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600,
+        "D": 86400, "W": 604800, "M": 2592000,
+    }.get(interval, 60)
+    fresh_tail = end_ts >= int(time.time()) - bar_sec
     with _WRITE_LOCK:
         with _db_conn(db_name) as conn:
-            if not _is_covered(conn, symbol, exchange, interval, start_ts, end_ts):
+            if (not _is_covered(conn, symbol, exchange, interval, start_ts, end_ts)) or fresh_tail:
                 fetched = fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts)
                 if fetched:
                     rows_in = sorted({r[0]: r for r in fetched}.values(), key=lambda r: r[0])
@@ -446,7 +448,8 @@ def get_cached_history(symbol, exchange, interval, start_date, end_date, db_name
                         "INSERT OR REPLACE INTO klines (symbol, exchange, interval, ts, open, high, low, close, volume, oi) VALUES (?,?,?,?,?,?,?,?,?,?)",
                         [(symbol, exchange, interval, *r) for r in rows_in],
                     )
-                    _merge_ranges(conn, symbol, exchange, interval, max(start_ts, rows_in[0][0]), end_ts)
+                    r_end = min(end_ts, rows_in[-1][0] + bar_sec - 1)
+                    _merge_ranges(conn, symbol, exchange, interval, max(start_ts, rows_in[0][0]), r_end)
             rows = conn.execute(
                 "SELECT ts, open, high, low, close, volume, oi FROM klines WHERE symbol=? AND exchange=? AND interval=? AND ts>=? AND ts<=? ORDER BY ts ASC",
                 (symbol, exchange, interval, start_ts, end_ts),
@@ -496,12 +499,20 @@ def fetch_snapshots(pairs):
             f = body.split("~")
             if len(f) < 35 or not f[3]:
                 continue
-            bids = [{"price": _float(f[9 + 2 * k]), "quantity": int(_float(f[10 + 2 * k]) * 100), } for k in range(5)]
-            asks = [{"price": _float(f[19 + 2 * k]), "quantity": int(_float(f[20 + 2 * k]) * 100), } for k in range(5)]
+            def _book_side(p_idx, q_idx):
+                out = []
+                for k in range(5):
+                    px, qv = _opt_float(f[p_idx + 2 * k]), _opt_float(f[q_idx + 2 * k])
+                    if px and px > 0:
+                        out.append({"price": px, "quantity": int(qv) if qv is not None else 0})
+                return out
+            bids = _book_side(9, 10)
+            asks = _book_side(19, 20)
+            vol_sh = _opt_float(f[6])
             item = {
-                "open": _float(f[5]), "high": _float(f[33]), "low": _float(f[34]),
-                "ltp": _float(f[3]), "prev_close": _float(f[4]), "volume": int(_float(f[6]) * 100),
-                "oi": None, "bid": bids[0]["price"], "ask": asks[0]["price"],
+                "open": _opt_float(f[5]), "high": _opt_float(f[33]), "low": _opt_float(f[34]),
+                "ltp": _opt_float(f[3]), "prev_close": _opt_float(f[4]), "volume": (vol_sh * 100) if vol_sh is not None else None,
+                "oi": None, "bid": (bids[0]["price"] if bids else None), "ask": (asks[0]["price"] if asks else None),
                 "bids": bids, "asks": asks,
                 "upper_circuit": _opt_float(f[47]) if len(f) > 48 else None,
                 "lower_circuit": _opt_float(f[48]) if len(f) > 48 else None,
@@ -529,29 +540,27 @@ def fetch_snapshots(pairs):
                 continue
             cffex = len(f) >= 50 and f[0][:1].isdigit()
             if cffex:
-                op, hi, lo, ltp, vol, prev, oi = f[0], f[1], f[2], f[3], f[4], f[13], f[15] or f[6]
+                op, hi, lo, ltp, vol, prev, oi = f[0], f[1], f[2], f[3], f[4], f[13], f[15]
                 b0, a0 = 16, 26
             else:
                 op, hi, lo, ltp, prev, bid, ask, oi, vol = f[2], f[3], f[4], f[8], f[5], f[6], f[7], f[13], f[14]
                 b0, a0 = 28, 36
-            bids = [{"price": _float(f[b0 + 2 * k]), "quantity": int(_float(f[b0 + 2 * k + 1])), } for k in range(4)]
-            asks = [{"price": _float(f[a0 + 2 * k]), "quantity": int(_float(f[a0 + 2 * k + 1])), } for k in range(4)]
-            bids.append({"price": 0, "quantity": 0, })
-            asks.append({"price": 0, "quantity": 0, })
-            op_v, hi_v, lo_v, ltp_v, prev_v = _float(op), _float(hi), _float(lo), _float(ltp), _float(prev)
-            prev_v = prev_v or _float(f[10]) or op_v
-            ltp_v = ltp_v or prev_v
-            hi_v = max(hi_v, op_v, ltp_v)
-            pos_lows = [x for x in (lo_v, op_v, ltp_v) if x > 0]
-            lo_v = min(pos_lows) if pos_lows else 0
-            bid_v = bids[0]["price"] or _float(bid)
-            ask_v = asks[0]["price"] or _float(ask)
+            bids, asks = [], []
+            for k in range(4):
+                bp, bq = _opt_float(f[b0 + 2 * k]), _opt_float(f[b0 + 2 * k + 1])
+                ap, aq = _opt_float(f[a0 + 2 * k]), _opt_float(f[a0 + 2 * k + 1])
+                if bp and bp > 0:
+                    bids.append({"price": bp, "quantity": bq if bq is not None else 0})
+                if ap and ap > 0:
+                    asks.append({"price": ap, "quantity": aq if aq is not None else 0})
+            bid_fb, ask_fb = _opt_float(bid if not cffex else None), _opt_float(ask if not cffex else None)
             by_sym[scode] = {
-                "open": op_v, "high": hi_v, "low": lo_v,
-                "ltp": ltp_v, "prev_close": prev_v, "volume": int(_float(vol)),
-                "oi": _opt_float(oi), "bid": bid_v, "ask": ask_v,
+                "open": _opt_float(op), "high": _opt_float(hi), "low": _opt_float(lo),
+                "ltp": _opt_float(ltp), "prev_close": _opt_float(prev), "volume": _opt_float(vol),
+                "oi": _opt_float(oi),
+                "bid": bids[0]["price"] if bids else (bid_fb if bid_fb and bid_fb > 0 else None),
+                "ask": asks[0]["price"] if asks else (ask_fb if ask_fb and ask_fb > 0 else None),
                 "bids": bids, "asks": asks, "upper_circuit": None, "lower_circuit": None,
-                "last_trade_quantity": 0,
             }
         for s, e in fut_pairs:
             item = by_sym.get(_sina_fut_query(s))
@@ -582,91 +591,15 @@ def fetch_snapshots(pairs):
                 if not bids or not asks:
                     continue
                 result[(s, e.upper())] = {
-                    "open": _float(t.get("openPrice")), "high": _float(t.get("highPrice")),
-                    "low": _float(t.get("lowPrice")), "ltp": _float(t.get("lastPrice")),
-                    "prev_close": _float(t.get("openPrice")), "volume": _float(t.get("volume")),
+                    "open": _opt_float(t.get("openPrice")), "high": _opt_float(t.get("highPrice")),
+                    "low": _opt_float(t.get("lowPrice")), "ltp": _opt_float(t.get("lastPrice")),
+                    "prev_close": _opt_float(t.get("prevClosePrice")), "volume": _opt_float(t.get("volume")),
                     "oi": oi_val, "bid": bids[0]["price"], "ask": asks[0]["price"],
                     "bids": bids, "asks": asks, "upper_circuit": None, "lower_circuit": None,
                 }
             except Exception as exc:
                 logger.warning("crypto snapshot failed for %s: %s", sym, exc)
     return result
-
-
-def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), days_daily=365, days_min=90, workers=8, db_name=DEFAULT_DB_NAME):
-    t0 = time.monotonic()
-    if symbols is None:
-        pool = [(c, e) for c, e, _, _ in INDICES] + list(EXTRA_ETFS)
-        try:
-            from database.symbol import SymToken, db_session
-            sess = db_session()
-            try:
-                stocks = sess.query(SymToken.symbol, SymToken.exchange, SymToken.name).filter(
-                    SymToken.exchange.in_(('SH', 'SZ')), SymToken.instrumenttype == 'EQUITY'
-                ).all()
-            finally:
-                sess.close()
-            seen = set()
-            picks = []
-            for target_ex, quota in (('SH', 68), ('SZ', 70)):
-                cnt = 0
-                for c, e, n in sorted(stocks, key=lambda r: (r[0], r[1])):
-                    name = str(n or '').upper()
-                    if e != target_ex or 'ST' in name or '\u9000' in name or (c, e) in seen:
-                        continue
-                    seen.add((c, e))
-                    picks.append((c, e))
-                    cnt += 1
-                    if cnt >= quota:
-                        break
-            pool += picks
-        except Exception as exc:
-            logger.warning("Failed to load stock pool from SymToken: %s", exc)
-        pool += [(f"{str(prod).upper()}0", ex) for prod, ex in FUT_PRODUCT_EXCHANGE.items()]
-        pool = list(dict.fromkeys(pool))[:260]
-    else:
-        pool = list(dict.fromkeys(symbols))
-    end_dt = datetime.now(TZ_SH)
-    windows = {
-        iv: ((end_dt - timedelta(days=days_daily if iv == 'D' else days_min)).strftime('%Y-%m-%d'), end_dt.strftime('%Y-%m-%d'))
-        for iv in intervals
-    }
-    stats = {iv: 0 for iv in intervals}
-    first_ts, last_ts = None, None
-
-    def run_one(item):
-        nonlocal first_ts, last_ts
-        sym, ex, iv = item
-        start_s, end_s = windows[iv]
-        df = pd.DataFrame()
-        last_err = None
-        for attempt in range(3):
-            try:
-                df = get_cached_history(sym, ex, iv, start_s, end_s, db_name=db_name)
-                last_err = None
-            except Exception as exc:
-                last_err = exc
-                logger.warning("preload %s.%s %s attempt %d failed: %s", sym, ex, iv, attempt + 1, exc)
-            if not df.empty or last_err is None:
-                break
-            if attempt < 2:
-                time.sleep(0.5)
-        if last_err is not None:
-            raise last_err
-        if df.empty:
-            return iv, 0, None, None
-        return iv, len(df), int(df["timestamp"].min()), int(df["timestamp"].max())
-
-    ordered_iv = [iv for iv in (['D'] if 'D' in intervals else [])] + [iv for iv in intervals if iv != 'D']
-    for iv in ordered_iv:
-        with ThreadPoolExecutor(max_workers=workers) as ex_pool:
-            for piv, cnt, lo, hi in ex_pool.map(run_one, [(s, e, iv) for s, e in pool]):
-                stats[piv] += cnt
-                if lo is not None:
-                    first_ts = lo if first_ts is None else min(first_ts, lo)
-                    last_ts = hi if last_ts is None else max(last_ts, hi)
-        time.sleep(0.3)
-    return {"symbols": len(pool), "bars": stats, "first_ts": first_ts, "last_ts": last_ts, "elapsed": round(time.monotonic() - t0, 2)}
 
 
 def fetch_cn_future_months():
@@ -727,3 +660,133 @@ def fetch_cn_future_months():
     if not found and errors:
         raise RuntimeError(f"Sina futures month contract quote probe failed: {errors[0]}")
     return found
+
+def _parse_lotsize_text(text):
+    s = str(text or "")
+    if not s or "面值" in s:
+        return None
+    m = re.search(r"(\d+(?:\.\d+)?)", s)
+    if not m:
+        return None
+    val = float(m.group(1))
+    return val if val > 0 else None
+
+
+def fetch_fut_product_multipliers():
+    from concurrent.futures import as_completed
+    prods = sorted(FUT_PRODUCT_EXCHANGE)
+    out = {p: None for p in prods}
+    headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}
+    pat = re.compile(r"<t[hd][^>]*>(.*?)</t[hd]>\s*<td[^>]*>(.*?)</td>", re.S)
+
+    def fetch_one(prod):
+        try:
+            r = get_httpx_client().get(f"https://finance.sina.com.cn/futures/quotes/{prod}0.shtml", headers=headers, timeout=8)
+            r.raise_for_status()
+            text = r.content.decode("gb18030", errors="replace")
+            kv = {}
+            for k, v in pat.findall(text):
+                key = re.sub(r"<[^>]+>", "", k).strip()
+                val = re.sub(r"<[^>]+>", "", v).strip()
+                kv[key] = val
+            return prod, _parse_lotsize_text(kv.get("交易单位"))
+        except Exception as exc:
+            logger.warning("Futures multiplier lookup failed for %s: %s", prod, exc)
+            return prod, None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for fut in as_completed([pool.submit(fetch_one, p) for p in prods]):
+            prod, val = fut.result()
+            out[prod] = val
+    return out
+
+
+def _fmt_expiry_yyyymmdd(raw):
+    s = re.sub(r"\D", "", str(raw or ""))
+    if len(s) != 8:
+        return None
+    try:
+        dt = datetime.strptime(s, "%Y%m%d").date()
+    except ValueError:
+        return None
+    return dt.strftime("%d-%b-%y").upper()
+
+
+def _past_dates(max_days=7):
+    today = datetime.now().date()
+    return [(today - timedelta(days=i)).strftime("%Y%m%d") for i in range(max_days)]
+
+
+def fetch_fut_expiry_map():
+    out = {}
+    headers = {"User-Agent": "Mozilla/5.0"}
+
+    def collect_shfe_like(ex, base_url):
+        for d in _past_dates(5):
+            try:
+                r = get_httpx_client().get(f"{base_url}/data/busiparamdata/future/ContractBaseInfo{d}.dat", headers=headers, timeout=8)
+                if r.status_code == 404:
+                    continue
+                r.raise_for_status()
+                items = r.json().get("o_curinstrument") or r.json().get("data") or []
+                if not items:
+                    continue
+                for it in items:
+                    inst = str(it.get("INSTRUMENTID") or it.get("instrumentid") or "").strip()
+                    exp = _fmt_expiry_yyyymmdd(it.get("EXPIREDATE") or it.get("expiredate"))
+                    if inst and exp:
+                        try:
+                            key = normalize_fut_oa_symbol(inst, ex).upper()
+                        except Exception:
+                            key = inst.upper()
+                        out[key] = exp
+                if items:
+                    return
+            except Exception as exc:
+                logger.warning("%s expiry source %s failed: %s", ex, d, exc)
+
+    collect_shfe_like("SHFE", "https://www.shfe.com.cn")
+    collect_shfe_like("INE", "https://www.ine.cn")
+
+    try:
+        s = get_httpx_client()
+        s.get("http://www.gfex.com.cn/gfex/hyxx/ywcs.shtml", headers=headers, timeout=8)
+        r = s.post(
+            "http://www.gfex.com.cn/u/interfacesWebTtQueryContractInfo/loadList",
+            params={"variety": "", "trade_type": "0"}, headers=headers, timeout=8,
+        )
+        r.raise_for_status()
+        for it in r.json().get("data") or []:
+            inst = str(it.get("contractId") or "").strip()
+            exp = _fmt_expiry_yyyymmdd(it.get("endTradeDate"))
+            if inst and exp:
+                out[normalize_fut_oa_symbol(inst, "GFEX").upper()] = exp
+    except Exception as exc:
+        logger.warning("GFEX expiry source failed: %s", exc)
+
+    for d in _past_dates(5):
+        try:
+            from xml.etree import ElementTree
+            r = get_httpx_client().get(f"http://www.cffex.com.cn/sj/jycs/{d[:6]}/{d[6:]}/index.xml", headers=headers, timeout=8)
+            if r.status_code == 404:
+                continue
+            r.raise_for_status()
+            root = ElementTree.fromstring(r.content)
+            found = 0
+            for row in root.iter("data"):
+                inst = None
+                exp = None
+                for ch in row:
+                    tag = ch.tag.split("}")[-1].upper()
+                    if tag == "INSTRUMENT_ID":
+                        inst = (ch.text or "").strip()
+                    elif tag == "END_TRADING_DAY":
+                        exp = _fmt_expiry_yyyymmdd(ch.text)
+                if inst and exp:
+                    out[normalize_fut_oa_symbol(inst, "CFFEX").upper()] = exp
+                    found += 1
+            if found:
+                break
+        except Exception as exc:
+            logger.warning("CFFEX expiry source %s failed: %s", d, exc)
+    return out

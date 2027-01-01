@@ -20,20 +20,43 @@ def _oi_float(value):
     except (TypeError, ValueError):
         return None
 
+
+def _quote_ts_ms(quote):
+    raw = getattr(quote, "datetime", None)
+    if not raw:
+        return None
+    if isinstance(raw, (int, float)):
+        v = float(raw)
+        if math.isnan(v) or math.isinf(v) or v <= 0:
+            return None
+        return int(v // 10**6) if v > 10**15 else int(v * 1000)
+    try:
+        dt = datetime.fromisoformat(str(raw).strip())
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=SH_TZ)
+        return int(dt.timestamp() * 1000)
+    except ValueError:
+        return None
+
+
 timeframe_map = INTERVAL_SECONDS
 
 
 def _quote_dict(quote):
+    prev_close = _oi_float(getattr(quote, "pre_close", None))
+    if prev_close is None:
+        prev_close = _oi_float(getattr(quote, "pre_settlement", None))
     return {
-        "bid": clean_float(getattr(quote, "bid_price1", 0)),
-        "ask": clean_float(getattr(quote, "ask_price1", 0)),
-        "open": clean_float(getattr(quote, "open", 0)),
-        "high": clean_float(getattr(quote, "highest", 0)),
-        "low": clean_float(getattr(quote, "lowest", 0)),
-        "ltp": clean_float(getattr(quote, "last_price", 0)),
-        "prev_close": clean_float(getattr(quote, "pre_close", 0)) or clean_float(getattr(quote, "pre_settlement", 0)),
-        "volume": int(clean_float(getattr(quote, "volume", 0))),
+        "bid": _oi_float(getattr(quote, "bid_price1", None)),
+        "ask": _oi_float(getattr(quote, "ask_price1", None)),
+        "open": _oi_float(getattr(quote, "open", None)),
+        "high": _oi_float(getattr(quote, "highest", None)),
+        "low": _oi_float(getattr(quote, "lowest", None)),
+        "ltp": _oi_float(getattr(quote, "last_price", None)),
+        "prev_close": prev_close,
+        "volume": _oi_float(getattr(quote, "volume", None)),
         "oi": _oi_float(getattr(quote, "open_interest", None)),
+        "timestamp": _quote_ts_ms(quote),
     }
 
 
@@ -44,12 +67,15 @@ def fetch_tq_quote(auth_token, symbol, exchange):
 
     def _fetch():
         api = session.api
-        api.wait_update(deadline=time.time() + 0.3)
         quote = api.get_quote(tq_symbol)
         deadline = time.time() + 5
-        while clean_float(getattr(quote, "last_price", 0)) == 0 and time.time() < deadline:
-            api.wait_update(deadline=time.time() + 0.3)
-        return _quote_dict(quote)
+        while time.time() < deadline:
+            if _oi_float(getattr(quote, "last_price", None)):
+                return _quote_dict(quote)
+            api.wait_update(deadline=min(deadline, time.time() + 0.3))
+        if _oi_float(getattr(quote, "last_price", None)):
+            return _quote_dict(quote)
+        raise TqTimeoutError(f"Timed out waiting for TqSdk quote of {tq_symbol}")
 
     return session.call(_fetch)
 
@@ -71,6 +97,11 @@ class BrokerData:
         tq_symbol = to_tq_symbol(symbol, exchange)
         start_ns = start_ts * 10**9
         end_ns = end_ts * 10**9
+
+        def _is_ready(api, chart_id, pack):
+            chart = api._data.get("charts", {}).get(chart_id, {})
+            state = chart.get("state") or {}
+            return bool(chart.get("ready", False)) and all(state.get(k) == v for k, v in pack.items())
 
         def _fetch():
             api = session.api
@@ -101,15 +132,14 @@ class BrokerData:
                     deadline = time.time() + 10
                     ready = False
                     while time.time() < deadline:
-                        chart = api._data.get("charts", {}).get(chart_id, {})
-                        state = chart.get("state") or {}
-                        if chart.get("ready", False) and all(state.get(k) == v for k, v in pack.items()):
+                        if _is_ready(api, chart_id, pack):
                             ready = True
                             break
-                        if not api.wait_update(deadline=deadline):
-                            raise TqTimeoutError(f"获取 {tq_symbol} ({secs}s) K线超时，请检查客户端及网络是否正常")
+                        api.wait_update(deadline=deadline)
+                    if not ready and _is_ready(api, chart_id, pack):
+                        ready = True
                     if not ready:
-                        raise TqTimeoutError(f"获取 {tq_symbol} ({secs}s) K线超时，请检查客户端及网络是否正常")
+                        raise TqTimeoutError(f"Timed out fetching TqSdk klines for {tq_symbol} ({secs}s)")
                     chart = api._data.get("charts", {}).get(chart_id, {})
                     left_id, right_id = int(chart.get("left_id", -1)), int(chart.get("right_id", -1))
                     data = api._data.get("klines", {}).get(tq_symbol, {}).get(str(dur_ns), {}).get("data", {})
@@ -125,11 +155,11 @@ class BrokerData:
                         if start_ns <= dt <= end_ns:
                             collected[dt] = {
                                 "datetime": dt,
-                                "open": clean_float(item.get("open")),
-                                "high": clean_float(item.get("high")),
-                                "low": clean_float(item.get("low")),
-                                "close": clean_float(item.get("close")),
-                                "volume": clean_float(item.get("volume")),
+                                "open": _oi_float(item.get("open")),
+                                "high": _oi_float(item.get("high")),
+                                "low": _oi_float(item.get("low")),
+                                "close": _oi_float(item.get("close")),
+                                "volume": _oi_float(item.get("volume")),
                                 "close_oi": _oi_float(item.get("close_oi")),
                             }
                     if not dts:
@@ -154,24 +184,28 @@ class BrokerData:
         if df is None or df.empty or "datetime" not in df.columns:
             return pd.DataFrame(columns=cols)
         oi_s = df["close_oi"].map(_oi_float) if "close_oi" in df.columns else pd.Series([None] * len(df), index=df.index)
-        vol_s = df["volume"].map(clean_float)
+        vol_s = df["volume"].map(_oi_float)
         out = pd.DataFrame({
             "timestamp": (df["datetime"].astype("int64") // 10**9).astype("int64"),
-            "open": df["open"].map(clean_float),
-            "high": df["high"].map(clean_float),
-            "low": df["low"].map(clean_float),
-            "close": df["close"].map(clean_float),
-            "volume": vol_s.astype("int64"),
+            "open": df["open"].map(_oi_float),
+            "high": df["high"].map(_oi_float),
+            "low": df["low"].map(_oi_float),
+            "close": df["close"].map(_oi_float),
+            "volume": vol_s,
             "oi": oi_s,
         })
-        out = out[out["open"] > 0]
+        out = out[out["open"].notna() & (out["open"] > 0)]
         out = out[(out["timestamp"] >= start_ts) & (out["timestamp"] <= end_ts)].reset_index(drop=True)
-        buckets = delta_est.read_buckets(symbol, exchange, start_ts * 1000, end_ts * 1000, interval)
+        out["volume"] = out["volume"].astype("Int64")
+        try:
+            buckets = delta_est.read_buckets(symbol, exchange, start_ts * 1000, end_ts * 1000, interval)
+        except ValueError:
+            buckets = None
         step_ms = secs * 1000
         deltas, sources = [], []
         for ts in out["timestamp"]:
             bt = (int(ts) * 1000 + delta_est.SH_OFFSET_MS) // step_ms * step_ms - delta_est.SH_OFFSET_MS
-            seg = buckets.get(bt)
+            seg = buckets.get(bt) if buckets is not None else None
             deltas.append(float(seg[0] - seg[1]) if seg is not None else None)
             sources.append("quote_rule_estimated" if seg is not None else None)
         out["oi"] = pd.Series([None if v is None or (isinstance(v, float) and math.isnan(v)) else v for v in out["oi"]], index=out.index, dtype=object)
@@ -198,18 +232,32 @@ class BrokerData:
 
         def _fetch():
             api = session.api
-            api.wait_update(deadline=time.time() + 0.3)
             q = api.get_quote(tq_symbol)
-            bids = [{"price": clean_float(getattr(q, f"bid_price{i}", 0)), "quantity": int(getattr(q, f"bid_volume{i}", 0) or 0)} for i in range(1, 6)]
-            asks = [{"price": clean_float(getattr(q, f"ask_price{i}", 0)), "quantity": int(getattr(q, f"ask_volume{i}", 0) or 0)} for i in range(1, 6)]
+            deadline = time.time() + 5
+            while time.time() < deadline and _oi_float(getattr(q, "bid_price1", None)) is None:
+                api.wait_update(deadline=min(deadline, time.time() + 0.3))
+            bids, asks = [], []
+            for i in range(1, 6):
+                bp = _oi_float(getattr(q, f"bid_price{i}", None))
+                ap = _oi_float(getattr(q, f"ask_price{i}", None))
+                bv = _oi_float(getattr(q, f"bid_volume{i}", None))
+                av = _oi_float(getattr(q, f"ask_volume{i}", None))
+                if bp is not None or bv is not None:
+                    bids.append({"price": bp, "quantity": bv})
+                if ap is not None or av is not None:
+                    asks.append({"price": ap, "quantity": av})
+            if not bids and not asks:
+                raise TqTimeoutError(f"Timed out waiting for TqSdk depth of {tq_symbol}")
             snap = _quote_dict(q)
+            buy_qtys = [b["quantity"] for b in bids if b["quantity"] is not None]
+            sell_qtys = [a["quantity"] for a in asks if a["quantity"] is not None]
             return {
                 "bids": bids, "asks": asks,
                 "high": snap["high"], "low": snap["low"], "ltp": snap["ltp"],
                 "open": snap["open"], "prev_close": snap["prev_close"],
                 "volume": snap["volume"], "oi": snap["oi"],
-                "totalbuyqty": sum(b["quantity"] for b in bids),
-                "totalsellqty": sum(a["quantity"] for a in asks),
+                "totalbuyqty": sum(buy_qtys) if buy_qtys else None,
+                "totalsellqty": sum(sell_qtys) if sell_qtys else None,
             }
 
         return session.call(_fetch)
