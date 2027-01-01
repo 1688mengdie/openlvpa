@@ -65,7 +65,7 @@ if ($actual -eq $expected) { "SHA256 OK" } else { throw "SHA256 mismatch" }
    - 登录后打开 **`/apikey`** 创建/复制 API Key。此 Key 用于 OpenAlgo 原生接口鉴权与 MCP 配置，**只保存在本地，勿泄露给他人**。
    - 数据库文件：`<MiniApp根>\app\db\openalgo.db`（由 `app\.env` 的 `DATABASE_URL = 'sqlite:///db/openalgo.db'` 与后端 cwd `app/` 决定）。
    - 密钥文件：`<MiniApp根>\app\.env`（首次启动自动生成 `APP_KEY`、`API_KEY_PEPPER`、`FERNET_SALT` 等）。**`app/.env` 与 `app/db/openalgo.db` 必须配对备份**，手工修改 `API_KEY_PEPPER` 或 `FERNET_SALT` 会导致库内加密的券商凭据与 API Key 无法解密。代码中不存在 `data/.env` 镜像或自动迁移到 `data/openalgo.db` 的机制。
-5. **切换三语**：在 NSH 原生「设置 → 语言」中切换 **简体中文（zh-CN）/ 繁体中文（zh-TW）/ English（en-US）**。宿主通过 `onLocaleChange` 实时通知 MiniApp，界面显示文本在构建期已按种子 `locales.json` 词表编译为 `window.app.t` 调用并把三语词条内联进 `ui.js`，经 `useSyncExternalStore` 订阅实时切换（原地重渲染、不重启后端；用户释放目录根无 `locales.json`）。界面使用原生窗口最小化/最大化按钮，无悬浮控制窗。
+5. **切换三语**：在 NSH 原生「设置 → 语言」中切换 **简体中文（zh-CN）/ 繁体中文（zh-TW）/ English（en-US）**。宿主通过 `onLocaleChange` 实时通知 MiniApp，MiniApp 壳层入口直接导入由种子 `locales.json`（14,423 键，含 `zh-CN`/`zh-TW`/`en-US`）生成的 `.miniapp-locales-data` 词表对象并内联进单文件 `ui.js`，壳层文案经原生 `window.app.t(ROWS[key], key)` 查词（回退顺序：当前 locale 精确命中 → `zh*` 回退 `zh-CN` → `en-US` → `zh-CN` → 词表行首值 → fallback key），根组件 `Host` 用一次 `useEffect` 订阅 `window.app.onLocaleChange` 更新 state 触发壳层原地重渲染（不重启后端；用户释放目录根不写入也不读取 `locales.json`）。多语覆盖壳层文案（文档/免责声明入口与状态横幅等），上游业务页面硬编码英文字面量保持上游原文。界面使用原生窗口最小化/最大化按钮，无悬浮控制窗。
 
 ## 四、选择券商与数据源接入
 
@@ -75,9 +75,9 @@ if ($actual -eq $expected) { "SHA256 OK" } else { throw "SHA256 mismatch" }
 |:--|:--|:--|
 | `cngm`（掘金） | 自建国内期货/行情插件 | **必须先在本机启动并登录掘金终端 `gmterm-serv`**，插件支持自动读取本地 token，修复死桥复用。主连与普通合约历史带真实 `oi`。未运行 `gmterm-serv` 时登录/行情会失败，不会伪造数据。 |
 | `cntqsdk`（天勤） | 自建期货/行情插件 | 使用天勤快期账号密码独立登录（支持 `TqAccount` 实盘账户 / `TqKq` 快期模拟账户配置，按插件配置页字段填写），**不需要掘金终端，也不依赖天勤免费版额度上限**。主动买卖 `delta` 由实时盘口价差法在独立 WAL 库估算累积（成交价≥卖一归主动买、≤买一归主动卖），界面与文档标明估算来源，不伪造启动前更早历史。 |
-| `cnhistory` | 公共历史数据源 | 提供国内期货历史/1m K 线与逐笔归档支持（含 `interval="aggTrades"` 原生历史路由），按数据源规则受外网/接口可达性约束。 |
+| `cnhistory` | 公共历史数据源 | 提供国内期货常规周期历史与本地 1m K 线归档；其 `hist1m` 模块同时承担加密 1m/OI 后台同步与逐笔 `aggTrades` 本地归档。`aggTrades` 不是 `POST /api/v1/history` 的 `interval` 周期（原生 `SUPPORTED_INTERVALS` 不含 `aggTrades`），逐笔数据通过该接口传 `data_type="aggTrades"` 获取。 |
 | `cnquotes` | 公共实时行情源 | 提供实时行情承接；与历史/OI 数据按同源连续原则供原生接口使用。 |
-| `binance` / `okx` / `bybit` | 加密官方公开源/券商源 | 1m 历史与最新 K 线、OI 历史与快照、按需 `aggTrades` 走原生接口；只拉公共行情不需要账户 API 密钥，查询私有账户/下单才需配置 API Key。某所外网不可达时数据路由切到可达的官方公开源承接，不生成假数据；历史与实时 OI 保持同源，不跨所差分。 |
+| `binance` / `okx` / `bybit` | 加密官方公开源/券商源 | 1m 历史与最新 K 线、OI 历史与快照走原生链路与本地 1m 库；逐笔 `aggTrades` 由 `cnhistory` `hist1m` 后台同步（`archive_agg_trades`）落本地 `app/db/history_1m/crypto_1m.db` 的 `agg_trades` 表，并由本地 Python 函数 `get_agg_trades`/`query_agg_trades` 读取，也可经原生 `POST /api/v1/history` 传 `data_type="aggTrades"`（`interval` 仍须为 `"5m"` 等合法 K 线周期并携带有效 `apikey` 与 `start_date`/`end_date`）获取；只拉公共行情不需要账户 API 密钥，查询私有账户/下单才需配置 API Key。Binance UM 共享取数层（`_shared/binance_um.py`）在 Binance 连接异常、超时或 401/403/429/451/5xx 源故障时自动回退 Bybit（及 OI 快照再备 OKX）公共端点，回退失败抛错；OI 历史在 Binance 源数据不足时整段窗口切单一备源（Bybit 优先、OKX 备），不与部分 Binance OI 拼接、不跨所差分、不补零；独立 `okx`/`bybit` 插件仍固定使用各自官方域名。 |
 | 其他上游原生券商 | 上游 OpenAlgo 继承插件 | 插件地位与路由完全继承原生。**上游原生继承插件，以各券商官方接口与凭据可用性为准**（本发行未逐一用实盘凭据实测全部上游券商）。 |
 
 所有自建与继承券商均通过原生 `/api/v1/*` 接口提供服务（上游限制自建交易所的 `VALID_EXCHANGES`、schema `OneOf`、service 白名单与前端交易所下拉限制在合成阶段放开），**不存在 `/api/v1/orderflow` 私有旁路接口**。
@@ -97,18 +97,16 @@ MiniApp 释放根目录为 `%APPDATA%\openbitfun\data\miniapps\openalgo`（若�
 
 | 相对路径 | 用途 | 内置重释放时行为 |
 |:--|:--|:--|
-| `app/.env` | 数据库 URL、`API_KEY_PEPPER`、`FERNET_SALT`、券商配置 | **保留并合并**：删除 `FLASK_PORT`、更新 `VALID_BROKERS`，其余密钥行保留 |
+| `app/.env` | 数据库 URL、`API_KEY_PEPPER`、`FERNET_SALT`、券商配置 | **已存在即原样保留**（`openalgo_user_path` 跳过同步且仅在文件不存在时写入初始模板，重释放不删除 `FLASK_PORT`、不重新合并 `VALID_BROKERS`；运行期 `openalgo_start.py` 的 `align_host_env` 只对齐 `HOST_SERVER` 并按规则移除占位、本机或端口不匹配的 `REDIRECT_URL`） |
 | `app/db/`（含 `openalgo.db` 与 `history_1m/`） | 主数据库与本地 1m/OI/逐笔库（`crypto_1m.db`、`cn_futures_1m.db`） | **整目录保留** |
-| `app/data/` | 用户持久数据目录 | **整目录保留（建议存放自写策略权威母本）** |
-| `app/keys/`、`app/storage.json`、根 `storage.json` | 密钥/状态文件 | **保留** |
-| `app/strategies/indicators/` | 自定义指标 `.js` | **目录豁免清理**，但同名 `sixiang.js`、`qiankun.js` 会被内置新版覆写 |
-| `app/strategies/scripts/` | Python 策略运行位（`/python` 页面读取处） | **会被清理不在新版源中的文件** |
-| `app/strategies/strategy_configs.json` | Python 策略配置 | **会被清理**（新版源不带此运行期文件时） |
-| `app/strategies/openscript/` | OpenScript 源码 `.oscript` | **会被清理** |
+| `app/data/` | 用户持久数据目录 | **整目录保留** |
+| `app/keys/`、`app/storage.json`、任意层级 `storage.json` | 密钥/状态文件 | **保留** |
+| `app/strategies/`（含 `scripts/`、`openscript/`、自写 `indicators/`） | Python 策略、OpenScript 源码与自定义指标 | **整棵第一层子树跳过同步覆盖并保留多余文件**（`openalgo_user_path` 命中 `strategies` 且 `openalgo_sync_tree` 不删除目标多余文件）；唯一例外是 `sixiang.js`、`qiankun.js` 每次重释放由 `seed_openalgo_runtime` 强制写入内置新版 |
+| `strategy_configs.json`（任意层级，含 `app/strategies/`） | Python 策略配置 | **保留**（`openalgo_user_path` 按文件名保护） |
 
-**备份规范**：自写 Python 策略、策略配置与 OpenScript 的权威母本放在 `<MiniApp根>\app\data\`（或仓库外的自有目录）并定期备份；重释放后从母本同步回 `app/strategies/` 运行位。`app/.env` 与 `app/db/openalgo.db` 始终成对备份。
+**备份规范**：上述自写 Python 策略、策略配置与 OpenScript 源码在正常重释放中均原地保留；仍建议把自写策略、配置与源码定期备份到 MiniApp 释放目录之外的独立目录，用于防范手工误删、磁盘故障或执行整目录重置（删除整个 MiniApp 落点）后的恢复。`app/.env` 与 `app/db/openalgo.db` 始终成对备份。
 
-**1m 本地库补充说明**：默认位于 `<MiniApp根>\app\db\history_1m\`（由 `DATABASE_URL` 推导 `db/history_1m` 加 cwd `app/`；若需自定义可用环境变量 `OPENALGO_1M_DIR` 指定）。`openalgo_start.py` 启动后端时直接调用 `broker.cnhistory.hist1m.sync_1m.start_background()` 启动后台同步守护线程：首轮延迟约 5 秒，之后每轮间隔约 60 秒，带磁盘安全闸 `disk_ok`。手动补历史需在 `<MiniApp根>\app` 目录作为工作目录运行 `python\python.exe -m broker.cnhistory.hist1m.download`（且 `--root` 若显式传入须与上述默认目录一致）。
+**1m 本地库补充说明**：默认位于 `<MiniApp根>\app\db\history_1m\`（由 `DATABASE_URL` 推导 `db/history_1m` 加 cwd `app/`；若需自定义可用环境变量 `OPENALGO_1M_DIR` 指定）。`openalgo_start.py` 启动后端时直接调用 `broker.cnhistory.hist1m.sync_1m.start_background()` 启动后台同步守护线程：首轮延迟约 5 秒，之后每轮间隔约 60 秒，带磁盘安全闸 `disk_ok`。手动补历史需在 `<MiniApp根>\app` 目录作为工作目录运行 `python\python.exe -m broker.cnhistory.hist1m.download`（且 `--root` 若显式传入须与上述默认目录一致）。逐笔 `aggTrades` 除后台按游标增量归档（`archive_agg_trades`）外，也可调用 `archive_agg_trades_range(symbol, start_ms, end_ms, ...)` 归档指定时间区间，用 `broker.cnhistory.hist1m.read.get_agg_trades(symbol, start_ms, end_ms, root=None)` 按需归档区间后读取（或 `query_agg_trades(symbol, start_ms=None, end_ms=None, root=None, limit=None)` 仅读本地已归档数据）；HTTP 侧可调用原生 `POST /api/v1/history` 并在请求体传 `apikey`、`symbol`、`interval`（如 `"5m"`）、`start_date`、`end_date` 与 `data_type: "aggTrades"` 获取同一归档数据（`interval` 不作逐笔分桶周期）。
 
 ## 七、开发者：冷启动源码构建与分叉命令
 
@@ -145,6 +143,6 @@ pnpm run desktop:dev
 
 - **MCP 连接失败或修改配置不生效**：预置 `command` 为 `<MiniApp根>/python/python.exe`，预置 `args` 为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]`（第 1 项为启动包装器脚本，第 2 项为 `--mcp` 子命令，第 3 项为传给 `run_mcp` 的原生脚本路径，不是 base URL）。`run_mcp` 启动时读取 `openalgo-runtime.json` 的 `port` 探活后端、从数据库解密平台 API Key，再在同进程内以 `sys.argv = [mcpserver_path, api_key, "http://127.0.0.1:<port>"]` 执行未修改的原生 `mcpserver.py`（重启后端端口会变，需重连 MCP 刷新）。外部修改 `%APPDATA%\openbitfun\config\app.json` 不会自动启动新 MCP 子进程，需在 NSH MCP 设置界面卡片点启动/重连或经界面 JSON 视图保存。详见 [docs/agent/openalgo-mcp.md](docs/agent/openalgo-mcp.md)。
 - **调度时间差 2.5 小时**：OpenAlgo 的 Python 策略与 OpenScript 调度硬编码使用 IST（`Asia/Kolkata`，UTC+5:30），比北京时间（UTC+8）晚 2.5 小时且不可配置。例如北京时间 09:00 对应页面填写 `06:30`。
-- **升级后自写策略消失**：`scripts/`、`strategy_configs.json`、`openscript/` 不在重释放保留清单中。从 `app/data/` 的权威母本恢复。
+- **升级后自写策略消失**：`app/strategies/`（含 `scripts/`、`openscript/`）、`strategy_configs.json` 均在 `openalgo_user_path` 保护范围内，且 `openalgo_sync_tree` 不删除目标目录多余文件，正常重释放不会删除它们。丢失通常源于手工误删、外部清理或整目录重置（删除整个 MiniApp 落点），可从外部备份恢复；内置 `sixiang.js` 与 `qiankun.js` 会在每次重释放时被内置新版覆写。
 
 - [免责声明](DISCLAIMER.md)（非官方整合与商标声明、金融与 AI 风险揭示、许可分层与源码义务）

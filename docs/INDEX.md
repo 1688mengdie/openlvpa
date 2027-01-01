@@ -30,7 +30,7 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包（基于 O
 | [agent/multi-agent-trading-workflow.md](agent/multi-agent-trading-workflow.md) | 单级别量价时空分析到跨级别收敛、风控复核与人工呈报的端到端会话流程 |
 | [crates/seams/edge/assets/agents/](../crates/seams/edge/assets/agents/) | 5 个内置量化军团角色 `.md` 唯一来源目录（自动释放到用户级 `agents/`） |
 
-本地中文新手入门资料库：随内置技能 `quant-onboarding` 释放到 `%APPDATA%\openbitfun\skills\.system\quant-onboarding\references\`（24 篇中文教程 + `index.json`，离线可读），也可在 NSH「关于」弹窗点击「本地中文资料」「OpenAlgo 官方文档」「OpenVarsity 官方教程」三个按钮进入；逐篇清单与许可说明见 [agent/openalgo-native-conversion.md](agent/openalgo-native-conversion.md) 第 5.4 节。
+本地中文新手入门资料库：随内置技能 `quant-onboarding` 释放到 `%APPDATA%\openbitfun\skills\.system\quant-onboarding\references\`（24 篇中文教程 + `index.json`，离线可读），也可在 NSH「关于」弹窗点击「本地量化新手资料（打开目录）」（`about.quantGuideLocal`，经 `openLocalGuideFolder` 调 `get_skill_configs` 定位 `quant-onboarding` 技能目录后，用原生命令 `reveal_in_explorer` 打开其 `references` 目录）、「OpenAlgo 官方文档」（`about.openalgoDocs`，经原生 `openUrl` 打开 `https://docs.openalgo.in`）与「OpenVarsity 官方教程」（`about.openalgoLearn`，经原生 `openUrl` 打开 `https://www.openalgo.in/learn`）三个按钮进入；逐篇清单与许可说明见 [agent/openalgo-native-conversion.md](agent/openalgo-native-conversion.md) 第 5.4 节。
 
 ## 策略与指标
 

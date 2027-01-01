@@ -87,7 +87,7 @@ OpenAlgo 原生提供 `/python` 策略托管功能：把 Python 脚本交给后�
 2. **跨级别收敛与交易决策归多 Agent 会话军团**：不应将多周期共振决策、仓位审批或交易决策写入单个托管 Python 脚本。脚本可把自己的单级别状态摘要写到 `app/data/` 下的状态文件供会话军团读取，由军团分析席/收敛席汇总研判。
 3. **NULL 传播与 `data_status` 纪律**：沿用《策略实现指南》的统一信封思想（`meta.params` 回显参数、`data_status: list[str]` 记录缺失与异常原因）：
    - `oi` 非有限或非正（`<= 0`）视为缺失，`P`/`JD`/`JK` 输出 `None`（JSON `null`），不补 `0`；
-   - `delta` 缺失时输出 `null`，并在 `data_status` 写明原因；若是天勤盘口价差估算值，标注 `delta_source: "tick_rule_estimate"`，真实逐笔标注 `"taker"`/`"real"`；
+   - `delta` 缺失时输出 `null`，并在 `data_status` 写明原因；若是天勤盘口价差估算值，标注 `delta_source: "quote_rule_estimated"`，真实逐笔标注 `"taker"`/`"real"`；
    - 严禁跨交易所/跨合约 OI 差分制造假 `P`。
 4. **接口边界**：只调本实例 OpenAlgo 原生 `/api/v1/*`（例如 `/api/v1/history`），端口用托管环境变量 `FLASK_PORT` 动态拼接，**绝不写死端口、绝不使用已拆除的旧 orderflow 旁路或旧本地代理端口**。
 

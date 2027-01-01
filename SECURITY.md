@@ -4,6 +4,12 @@
 
 OpenLVPA is an open-source Chinese localization and integration distribution package for multi-agent collaborative quantitative trading, integrating and localizing OpenBitFun (desktop AI agent runtime, NSH 2.0 kernel) and OpenAlgo (quantitative trading MiniApp and local backend). It is an unofficial community integration distribution, not an official release of OpenBitFun or OpenAlgo. It runs on the user's machine with broad capabilities: filesystem, terminal, Git, MCP child processes, remote control, and access to broker accounts and market/trading APIs. Because of these permissions, security reports are prioritized.
 
+## 中文导读
+
+OpenLVPA 的安全政策只覆盖最新发布的 `0.0.x` 版本（当前首版为 `0.0.1` beta 预发布版），旧版本不单独回补安全修复。发现漏洞时请通过 GitHub 私密安全公告渠道 **[提交安全报告](https://github.com/1688mengdie/openlvpa/security/advisories/new)** 私下报告，切勿公开开 Issue、Discussion 或 PR 披露漏洞细节；若无法使用 Security Advisories，可只发一条不含任何技术细节与凭据的简短公开 Issue 请求维护者建立私下沟通渠道。
+
+必须严格保密的对象包括：OpenAlgo 平台 API Key 与券商凭据、MiniApp 密钥文件 `app/.env`（含 `APP_KEY`、`API_KEY_PEPPER`、`FERNET_SALT`）、主数据库 `app/db/openalgo.db` 与本地历史库目录 `app/db/history_1m/`。数据库密文由 `app/.env` 派生密钥解密，两者必须配对保密、配对备份；严禁把真实 API Key、`.env`、`openalgo.db`、会话 Cookie 或账户对账单贴进任何公开报告。完整中文安全说明见 **[SECURITY_CN.md](./SECURITY_CN.md)**。
+
 ## Supported Versions
 
 OpenLVPA starts its release line at **`0.0.1`** beta prerelease (published with `--prerelease`, not marked Latest) and ships as a rolling release. Security fixes land on the latest release; older versions are not patched separately.
@@ -44,7 +50,7 @@ OpenLVPA stores sensitive material locally. Treat the following as highly confid
 
 Operational guidance:
 
-- **Back up `app/.env` and `app/db/openalgo.db` together**, and store backups encrypted or offline. Never modify `API_KEY_PEPPER` or `FERNET_SALT` by hand (doing so makes existing encrypted columns undecryptable). `app/.env` is preserved and merged across built-in MiniApp re-seeding, and `app/db/` is preserved whole.
+- **Back up `app/.env` and `app/db/openalgo.db` together**, and store backups encrypted or offline. Never modify `API_KEY_PEPPER` or `FERNET_SALT` by hand (doing so makes existing encrypted columns undecryptable). An existing `app/.env` is preserved verbatim across built-in MiniApp re-seeding (written from the initial template only when missing, without merging `VALID_BROKERS` or removing `FLASK_PORT`), and `app/db/` is preserved whole.
 - Do not share cloud-synced or publicly accessible folders containing these files. Restrict Windows NTFS permissions to your own user account.
 - `openalgo-runtime.json` contains runtime PIDs and the local `port` of the Flask-SocketIO backend on `127.0.0.1`. It is not a password file, but never expose the loopback backend port directly to the public internet.
 

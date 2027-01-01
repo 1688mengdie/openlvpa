@@ -45,7 +45,7 @@ OpenLVPA 从 **`0.0.1`** beta 预发布版本起步（以 `--prerelease` 发布�
 防护与备份规范：
 
 - **`app/.env` 与 `app/db/openalgo.db` 必须配对备份**：数据库密文依赖 `app/.env` 中的密钥派生解密；若只泄露数据库文件而无 `.env` 相对安全，但**两者一起泄露等于泄露全部券商密钥**。请将备份放在加密或离线介质中，不要把含这两者的目录放进公开网盘或提交进 Git。
-- **严禁手工修改 `API_KEY_PEPPER` 或 `FERNET_SALT`**，否则库内已有密文将无法解密。重释放内置 MiniApp 时 `app/.env`（删除 `FLASK_PORT`、合并 `VALID_BROKERS`）与 `app/db/` 目录会被自动保留。
+- **严禁手工修改 `API_KEY_PEPPER` 或 `FERNET_SALT`**，否则库内已有密文将无法解密。重释放内置 MiniApp 时 `app/db/` 目录会被自动保留；`app/.env` 已存在即原样保留（不删除 `FLASK_PORT`、不重新合并 `VALID_BROKERS`），仅在文件缺失时写入初始模板。
 - 限制 Windows NTFS 访问权限仅本人账户可读；`openalgo-runtime.json` 记录本地动态 `port`（仅监听 `127.0.0.1`），不要把该回环后端端口直接暴露到公网或路由器端口映射。
 
 ## MCP 权限风险与安全默认配置

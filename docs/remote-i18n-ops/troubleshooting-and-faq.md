@@ -38,7 +38,7 @@
 | 10 | 天勤 `cntqsdk` 登录失败或模式不对 | 快期用户名密码错，或 `TqKq`/`TqAccount` 环境变量理解反了 | [FAQ-10](#faq-10) |
 | 11 | 券商每天/隔段时间要重新登录 | 券商 Token 生命周期、日切规则或单会话互斥 | [FAQ-11](#faq-11) |
 | 12 | 四象/乾坤指标不出线、显示「无主动买卖量数据」 | 缺真实 `oi`/`delta`，天勤历史估算未在线累积 | [FAQ-12](#faq-12) |
-| 13 | 持仓量出现假 `P` 跳变，或需要读取本地 `aggTrades` 逐笔归档 | 跨所混接 OI，或误把 `aggTrades` 当 `/api/v1/history` 周期 | [FAQ-13](#faq-13) |
+| 13 | 持仓量出现假 `P` 跳变，或需要读取本地 `aggTrades` 逐笔归档 | 跨所混接 OI，或误把 `aggTrades` 填进 `/api/v1/history` 的 `interval` 参数 | [FAQ-13](#faq-13) |
 | 14 | 1m 本地库数据没更新 | 磁盘安全闸低于阈值暂停同步，或 cwd/目录写错 | [FAQ-14](#faq-14) |
 | 15 | 下单超时返回 `retry_safe: false` | 写操作超时无幂等键，券商可能已收到单 | [FAQ-15](#faq-15) |
 | 16 | 桌面或远控界面点了外链打不开 | 浏览器弹窗拦截或宿主 `openExternal` 权限受限 | [FAQ-16](#faq-16) |
@@ -288,13 +288,13 @@ Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWrit
 **底层原因**：
 
 - **假 `P` 跳变**：把不同交易所或不同合约的 OI 序列拼在一起做差分（例如 A 段用币安 OI、B 段切到 OKX 或本地空档补 0）会算出虚假的巨额增减仓 `P`。OpenLVPA 的 OI 历史与实时快照来自同一交易所同一接口体系：三家原生历史 OI 端点最小粒度均为 `5m`（无原生 `1m` OI 端点），查询 `1m` K 线时用**同所 `5m` OI 最近真实观测**在 30 分钟陈旧上界内步进对齐（不插值、不补零、不跨所，超界或早于首个观测处为 `null`），合并后非空 OI 回写本地 `feed_klines`（写库前过磁盘安全闸）。外部脚本拼接数据时须保证 `symbol`、合约月份与交易所来源一致。
-- **`/api/v1/orderflow` 404**：OpenAlgo 不存在名为 `/api/v1/orderflow` 的原生路由。取 K 线与持仓量统一走原生 `POST /api/v1/history`，取逐笔成交读本地 SQLite 归档，不要请求或新增私有旁路路由。
-- **`interval` 传 `aggTrades` 报周期校验失败**：上游 `SUPPORTED_INTERVALS` 为原生 23 项（`1s`/`5s`/`10s`/`15s`/`30s`/`45s`/`1m`/`2m`/`3m`/`5m`/`10m`/`15m`/`20m`/`30m`/`1h`/`2h`/`3h`/`4h`/`D`/`W`/`M`/`Q`/`Y`），`HistorySchema` 与 `/api/v1/history` **不接受 `aggTrades` 周期**。
+- **`/api/v1/orderflow` 404**：OpenAlgo 不存在名为 `/api/v1/orderflow` 的原生路由。取 K 线与持仓量统一走原生 `POST /api/v1/history`（默认 `data_type` 为 K 线模式），取逐笔成交用同接口传 `data_type="aggTrades"` 或读本地 SQLite 归档函数 `get_agg_trades`/`query_agg_trades`，不要请求或新增私有旁路路由。
+- **`interval` 传 `aggTrades` 报周期校验失败**：上游 `SUPPORTED_INTERVALS` 为原生 23 项（`1s`/`5s`/`10s`/`15s`/`30s`/`45s`/`1m`/`2m`/`3m`/`5m`/`10m`/`15m`/`20m`/`30m`/`1h`/`2h`/`3h`/`4h`/`D`/`W`/`M`/`Q`/`Y`），`HistorySchema` 与 `/api/v1/history` **不接受 `interval="aggTrades"` 周期**。查逐笔成交应传 `interval: "5m"`（任一合法 K 线周期，用于通过 schema 校验但不参与逐笔分桶）并加 `"data_type": "aggTrades"`。
 
 **正确做法**：
 
 - **查 K 线与 OI**：调用原生 **`POST /api/v1/history`**（MiniApp 页面内由 `window.app.call('http')` 桥转发），参数带 `symbol`、`exchange`、`interval`、`start_date`、`end_date`，`interval` 传 `"1m"`、`"5m"`、`"1h"`、`"D"` 等上述原生周期；缺真实 `oi` 时返回 `null` 而非补 `0`。
-- **读逐笔 `aggTrades` 归档**：逐笔数据落本地 SQLite 库 `<1m数据目录>/crypto_1m.db` 的 `agg_trades(symbol, trade_id, ts, price, qty, is_buyer_maker)` 表（`<1m数据目录>` 默认 `<MiniApp根>/app/db/history_1m/`，设了 `OPENALGO_1M_DIR` 时以其为准）。本地 Python 读取用 `broker.cnhistory.hist1m.read.query_agg_trades(symbol, start_ms=None, end_ms=None, root=None, limit=None)`：`symbol` 传 Binance 原生格式如 `"BTCUSDT"`，`start_ms`/`end_ms` 传毫秒时间戳；返回 DataFrame 的 `timestamp` 为秒级、OHLC 同为该笔成交价、`volume` 为成交量 `qty`、`oi` 为 `None`、`side` 按 `is_buyer_maker` 推出 `buy`/`sell`，无记录时返回带完整列的空 DataFrame。归档由后台 `sync_1m` 在磁盘安全闸 `disk_ok`（默认至少保留 20 GiB，由 `OPENALGO_MIN_FREE_GB` 调整）内持续同步，数据不足时先保持后端在线让归档累积，不伪造更早逐笔。
+- **读逐笔 `aggTrades` 归档**：逐笔数据落本地 SQLite 库 `<1m数据目录>/crypto_1m.db` 的 `agg_trades(symbol, trade_id, ts, price, qty, is_buyer_maker)` 表（`<1m数据目录>` 默认 `<MiniApp根>/app/db/history_1m/`，设了 `OPENALGO_1M_DIR` 时以其为准）。HTTP 读取调 `POST /api/v1/history`，body 携带有效 `apikey`、`symbol`、`interval: "5m"`、`start_date`/`end_date` 与 `"data_type": "aggTrades"`（触发 `services/history_service.py` 逐笔分支调 `get_agg_trades` 按需归档并返回 JSON）。本地 Python 读取用 `broker.cnhistory.hist1m.read.get_agg_trades(symbol, start_ms, end_ms, root=None)`（先归档区间再读）或 `query_agg_trades(symbol, start_ms=None, end_ms=None, root=None, limit=None)`（仅读已归档）：`symbol` 传 Binance 原生格式如 `"BTCUSDT"`，`start_ms`/`end_ms` 传毫秒时间戳；返回 DataFrame 的 `timestamp` 为秒级、OHLC 同为该笔成交价、`volume` 为成交量 `qty`、`oi` 为 `None`、`side` 按 `is_buyer_maker` 推出 `buy`/`sell`，无记录时返回带完整列的空 DataFrame。归档由后台 `sync_1m` 在磁盘安全闸 `disk_ok`（默认至少保留 20 GiB，由 `OPENALGO_MIN_FREE_GB` 调整）内持续同步，数据不足时先保持后端在线让归档累积，不伪造更早逐笔。
 
 ### FAQ-14：本地 1m 历史库很久没新增 K 线 {#faq-14}
 

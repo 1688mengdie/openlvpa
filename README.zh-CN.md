@@ -42,10 +42,10 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于
 | OpenBitFun 全量继承 | 继承上游 NSH 原生桌面运行时、会话、Git/终端/文件工具、Skills、MCP 与远控；另含 CodeBuddy 与 Qoder 适配器 wrapper（公开接口不裁剪、WASM 运行时不省） |
 | 扩展强化 | 工具级搜索硬超时（搜索单次超过 10 秒立即中止底层搜索并失败返回，提示缩小路径/文件类型/模式范围后重试）；LNFU 派发枚举移植（`SessionControl`/`SessionMessage` 与 `AgentSpawn` 放开自定义 mode/subagent 类型限制） |
 | 国内期货与券商插件 | 自建插件 `cngm`（掘金，依赖本机 `gmterm-serv` 并自动取本地 token）、`cntqsdk`（天勤，账号密码独立登录）、`cnhistory`、`cnquotes` 与上游原生券商插件走同一原生 `/api/v1/*` 链路与路由 |
-| 数据底座 | 掘金主连与普通合约历史带真实 `oi`；天勤 `delta` 采用实时盘口价差法在独立 WAL 库真实累积估算（标注估算来源、买卖量与成交量守恒、不伪造更早历史）；加密 1m 历史、OI 与按需逐笔 `aggTrades` 落 `app/db/history_1m/`（带磁盘空间闸、同源连续 OI、外网不可达切可达官方公开源） |
+| 数据底座 | 掘金主连与普通合约历史带真实 `oi`；天勤 `delta` 采用实时盘口价差法在独立 WAL 库真实累积估算（标注估算来源、买卖量与成交量守恒、不伪造更早历史）；加密 1m 历史、OI 与按需逐笔 `aggTrades` 落 `app/db/history_1m/`（带磁盘空间闸、同源连续 OI；逐笔可经原生 `POST /api/v1/history` 传 `data_type: "aggTrades"` 读取；Binance 源故障时共享取数层回退 Bybit/OKX 公共端点，OI 历史整段切单一备源、不跨源差分、不补零） |
 | 四象与乾坤指标 | 内置原生自定义指标 `sixiang.js`（副图 `pane`）与 `qiankun.js`（主图 `onchart` 八色 K 线替换），固定常量参数、走原生 `POST /api/v1/history`，缺 `oi`/`delta` 置 `null` 不补零 |
 | OpenAlgo 内置 MiniApp | 释放至 `%APPDATA%\openbitfun\data\miniapps\openalgo`，自带托管 Python（`python/python.exe`）与自启后端（动态空闲端口），桌面与远控均经 `window.app` RPC 桥访问，外链经 `system.openExternal` 打开 |
-| 三语与热更新 | 种子 `locales.json` 为唯一词表（`zh-CN`/`zh-TW`/`en-US`），构建期 `miniappI18nPlugin` 将英文文案编译为 `miniapp-i18n.ts` 的 `t()` 调用并随单入口打包进 `ui.js`，`I18nRoot` 经原生 `onLocaleChange` 单订阅触发整树原地重渲染；宿主 `SpaceFrameSession` 统一广播语言，用户目录根无独立 `locales.json` |
+| 三语与热更新 | 种子 `locales.json` 为唯一词表（14,423 键，`zh-CN`/`zh-TW`/`en-US`），由入口导入生成的 `.miniapp-locales-data` 词表对象内联进单文件 `ui.js`；壳层文案运行时经原生 `window.app.t(ROWS[key], key)` 查词，根组件 `Host` 一次 `useEffect` 订阅 `onLocaleChange` 更新 state 触发壳层原地重渲染（宿主 `SpaceFrameSession` 统一广播语言；用户释放目录根不写入也不读取 `locales.json`；多语覆盖壳层文案，上游业务页面硬编码英文保持原文） |
 | 进程与黑窗防护 | 后端 `CREATE_NO_WINDOW` + Windows Job Object 随宿主回收，`openalgo_stop.py` 校验托管 Python 路径不误杀 MCP；MCP stdio 保持原生 `Stdio::piped()` 持续排空 stderr 防管道死锁 |
 
 ## 快速开始（安装包用户）

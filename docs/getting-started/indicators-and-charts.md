@@ -82,7 +82,7 @@ Indicator Picker 内包含三个原生持仓量指标：
 
 ### 4.4 数据来源提示：缺 `oi` / `delta` 时绝不补零
 
-四象和乾坤在 `attach` 时先 `GET /auth/session-status` 取会话 `api_key`，再直接 `POST /api/v1/history` 拉取 `symbol, exchange, interval, start_date, end_date` 历史（每 30 秒定时刷新一次）。**不请求任何 `orderflow` 接口**。 `/api/v1/history` 仅接受上游原生 `SUPPORTED_INTERVALS` 周期（`1s`～`4h` 及 `D`/`W`/`M`/`Q`/`Y`，不含 `aggTrades`）；两指标使用常规 K 线周期配合 `oi` 与 `delta` 计算，逐笔成交归档数据存于本地 SQLite `agg_trades` 表并由 `query_agg_trades` 读取，不经过 `/api/v1/history` 周期参数。
+四象和乾坤在 `attach` 时先 `GET /auth/session-status` 取会话 `api_key`，再直接 `POST /api/v1/history` 拉取 `symbol, exchange, interval, start_date, end_date` 历史（每 30 秒定时刷新一次）。**不请求任何 `orderflow` 接口**。 `/api/v1/history` 的 `interval` 仅接受上游原生 `SUPPORTED_INTERVALS` 周期（`1s`～`4h` 及 `D`/`W`/`M`/`Q`/`Y`，不含 `aggTrades`）；两指标使用常规 K 线周期配合 `oi` 与 `delta` 计算。逐笔成交归档数据存于本地 SQLite `agg_trades` 表，如需经接口读取，可在 `POST /api/v1/history` 请求体中传 `apikey`（同样从 `/auth/session-status` 的 `api_key` 取得并显式携带）、`symbol`、`exchange`、`interval`（如 `"5m"` 的合法 K 线周期，逐笔查询不作分桶）、`start_date`、`end_date` 及 `"data_type": "aggTrades"`（或由本地 Python 函数 `get_agg_trades`/`query_agg_trades` 读取），不要把 `aggTrades` 填进 `interval`。
 
 当合约或时段缺少真实 `oi` 或 `delta` 时：
 

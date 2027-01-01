@@ -221,7 +221,7 @@ Write-Output "备份完成：$Dest"
 1. 按第 5 节完成外部备份。
 2. 关闭正在运行的旧版 OpenLVPA 桌面端（并确认没有遗留本 MiniApp 的 `python.exe` 进程占用文件）。
 3. 下载新版 `OpenLVPA-Desktop-<新版本>-windows-x64.exe` 并用 `SHA256SUMS` 核验哈希后运行 Inno Setup 覆盖安装（或按本地构建流程重新安装）。**不建议使用未接入 OpenLVPA 自有签名更新源的默认应用内自动更新**。
-4. 启动桌面端，宿主检测到新版内置资产 `version`/`hash` 与 `.builtin-manifest.json` 不同，自动重释放：`.env` 自动合并保留密钥，守卫保护的数据库、自写策略脚本、OpenScript、策略配置与自定义指标均原样保留。
+4. 启动桌面端，宿主检测到新版内置资产 `version`/`hash` 与 `.builtin-manifest.json` 不同，自动重释放：已存在的 `app/.env` 原样保留（仅文件缺失时写入初始模板，不做键合并），守卫保护的数据库、`app/strategies/` 下的自写策略脚本、OpenScript、策略配置与自定义指标（内置 `sixiang.js`/`qiankun.js` 除外，二者强制更新）均原样保留。
 5. 核对升级后运行状态：
    - 在 `/python` 与 Scripts 界面确认自写策略、`strategy_configs.json` 与 `.oscript` 仍在且运行正常（正常无需从备份拷回，外部备份仅用于异常丢失时的恢复）；
    - 若之前配置了 OpenAlgo MCP，预置 `args` 不含端口或明文 Key，无需手改 `args`；MCP 子进程的 `base_url` 固定为本次启动时读到的端口；后端重启导致端口变化后，需在 NSH MCP 设置手动重连 `openalgo` 以重新读取最新 `port`（见 [OpenAlgo MCP](../agent/openalgo-mcp.md)）。
@@ -258,7 +258,7 @@ Write-Output "备份完成：$Dest"
    }
    ```
 
-4. 重新启动桌面端并打开「空间」→ OpenAlgo 算法交易，宿主会从安装包资源重新释放一个全新的 MiniApp（自动生成新 `.env` 与 `openalgo.db`）。之后按 [首次运行](../getting-started/first-run-and-apikey.md) 重新 `/setup` 建号、配券商、生成 API Key，并更新 MCP 配置里的 API Key 与端口。
+4. 重新启动桌面端并打开「空间」→ OpenAlgo 算法交易，宿主会从安装包资源重新释放一个全新的 MiniApp（自动生成新 `.env` 与 `openalgo.db`）。之后按 [首次运行](../getting-started/first-run-and-apikey.md) 重新 `/setup` 建号（自动生成平台 API Key）并配好券商，保持 MiniApp 后端处于运行状态；随后在 NSH 原生 MCP 设置界面重连 `openalgo` 即可。预置 MCP 配置的 `args`（`["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]`）不含端口或明文 Key，`openalgo_start.py` 的 `run_mcp` 每次启动都会重新读取 `openalgo-runtime.json` 的实际 `port` 并从数据库解密最新平台 API Key，无需手工改 MCP 配置里的 Key 或端口（若此前自定义改过 `args` 覆盖了预置模板，先恢复预置模板再重连）。
 
 ## 常见问题与后续步骤
 

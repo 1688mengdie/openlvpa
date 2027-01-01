@@ -15,7 +15,7 @@
 1. 宿主加载 `<MiniApp根>\source\worker.js` 启动 JS worker，并执行释放后的 `ui.js` 引导壳。
 2. 引导壳通过 `window.app.shell.exec(['python/python.exe', 'openalgo_start.py'])` 调用 MiniApp 自带的托管 Python 启动后端，工作目录设为 MiniApp 根目录（后端进程内部再切到 `app/`）。
 3. 后端是 Flask-SocketIO 服务，通过 `free_port()` 向操作系统申请一个 **127.0.0.1 上的动态空闲端口**（每次启动由 OS 分配，**不是固定 `18741`，没有本地 HTTP 反向代理，也没有 `proxy_port`**）。实际端口记录在 `<MiniApp根>\openalgo-runtime.json` 的 **`port`** 字段中。
-4. 前端界面的 `/api/v1/*`、XHR、SSE、WebSocket 与指标数据请求全部由 `entry.tsx` 桥转换为 `window.app.call('http', ...)`，交给桌面宿主机上的 `worker.js` 代为访问 `127.0.0.1:<port>`，自动附带会话 Cookie 与 CSRF Token，并给未带 `apikey` 的 `POST /api/v1/*` 自动补当前会话的 `api_key`。
+4. 前端界面的 `/api/v1/*`、XHR、SSE、WebSocket 与指标数据请求全部由 `entry.tsx` 桥转换为 `window.app.call('http', ...)`，交给桌面宿主机上的 `worker.js` 代为访问 `127.0.0.1:<port>`，`worker.js` 的 `sendNative`/`makeHeaders` 自动附带会话 Cookie，并对非 GET/HEAD/OPTIONS 请求附带 `X-CSRFToken`（遇到 403 或 CSRF 400 时刷新 CSRF Token 并重试一次）；桥本身不注入 `apikey`，上游 `apiClient` 请求拦截器也只透传 `config`。请求所需的 `apikey` 由各业务调用点从 `useAuthStore.apiKey`（经 `/auth/session-status` 同步）显式携带。
 
 因此：
 - **没有悬浮控制窗**：界面不会浮出「启动 OpenAlgo」「停止后端」悬浮窗，也不提供私开端口或私有 HTTP 服务。
@@ -77,7 +77,7 @@ OpenAlgo MiniApp 复用 OpenBitFun 内置 MiniApp 的**原生多语机制**（�
    - `繁體中文`（`zh-TW`）
    - `English`（`en-US`）
 3. 宿主 `src/nsh-ui/src/spaceFrame.ts` 的 `SpaceFrameSession` 通过模块级 `liveSpaceSessions` 集合与单一 `effect` 监听 `currentLocale()`，向所有存活 MiniApp 会话推送 `localeChange` 事件（`pageLoaded` 就绪与 `openbitfun/request-locale` 时也会回应当前 locale）。
-4. MiniApp 内部由共享模块 `miniapp-i18n.ts` 的 `I18nRoot` 组件在根部全局只订阅一次 `window.app.onLocaleChange` 并维护订阅者集合，语言变化时触发整棵 React 树原地重渲染（**不重建根组件 key**，也不重启后端）。构建期 `scripts/openalgo-miniapp.mjs` 的 `miniappI18nPlugin` 已把上游 `.tsx` 中命中词表的英文文案编译为 `t("英文原文")` 调用（部分带动态变量处为 `t(key, [expr...])`），词表唯一来源是种子 `crates/seams/edge/assets/openalgo/locales.json`（当前 14423 个英文 key，含 `en-US`/`zh-CN`/`zh-TW`），已随单入口打包进 `ui.js`，运行时无需读取独立的 `locales.json` 文件。查词回退顺序为当前语言 → 中文变体（`tw/hk/mo/hant` 落 `zh-TW`，其余 `zh*` 落 `zh-CN`）→ `en-US` → 英文原句。
+4. MiniApp 壳层入口 `scripts/openalgo-miniapp-entry.tsx` 直接导入由种子 `locales.json` 生成的临时模块 `.miniapp-locales-data`（词表共 14423 键，含 `en-US`/`zh-CN`/`zh-TW`），词表随单文件入口内联打包进 `ui.js`，运行期不读取独立的 `locales.json` 文件（用户释放目录根也不写入该文件）。壳层 `t(key)` 调用宿主原生 `window.app.t(ROWS[key], key)` 查词，其回退顺序为：当前 locale 精确命中 `table[_locale]` → `_locale` 以 `zh` 开头时回退 `zh-CN`（`zh-TW` 已在前一步精确命中）→ `en-US` → `zh-CN` → 词表行首个值 → `fallback`（壳层传入英文 key）。壳层根组件 `Host` 在挂载时用一次 `useEffect` 订阅 `window.app.onLocaleChange`，语言变化时回调更新组件内 locale state 触发壳层原地重渲染（不重建根组件 key、不重建 iframe、不重启后端）。多语覆盖范围为壳层文案（文档与免责声明入口、后端状态与连接提示横幅等）；上游业务页面组件内的硬编码英文字面量不经 Babel AST 改写，保持上游原文。
 
 词表位置与扩充方法见 [多语与词表扩展](../remote-i18n-ops/i18n.md)。
 
