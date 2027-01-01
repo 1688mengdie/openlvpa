@@ -49,6 +49,7 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包（基于 O
 | [remote-i18n-ops/i18n.md](remote-i18n-ops/i18n.md) | 原生 `zh-CN`/`zh-TW`/`en-US` 多语切换机制与只扩 `locales.json` 词表的规范方法 |
 | [remote-i18n-ops/directories-and-backup.md](remote-i18n-ops/directories-and-backup.md) | 用户配置目录契约、`.env` 与 `openalgo.db` 密钥绑定、重释放保留清单与备份/升级/重置边界 |
 | [remote-i18n-ops/troubleshooting-and-faq.md](remote-i18n-ops/troubleshooting-and-faq.md) | 覆盖 MCP、MiniApp 释放、后端日志、券商会话、OI/delta、超时、进程、IST 时区与远控的故障排查 FAQ |
+| [reference/openalgo-broker-contracts-and-session-chain.md](reference/openalgo-broker-contracts-and-session-chain.md) | 券商插件契约、OAuth/session 链与 MiniApp 桥接源码级参考 |
 
 ## 发行与合规
 
