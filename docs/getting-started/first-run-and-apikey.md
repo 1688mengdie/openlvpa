@@ -48,20 +48,20 @@
 
 详细券商差异（掘金 `gmterm-serv`、天勤 `TqKq`/`TqAccount`、公共源与加密源）见 [券商与数据源全景](brokers-and-data.md)。
 
-## 4. `/apikey` 生成 OpenAlgo API Key
+## 4. `/apikey` 查看与生成 OpenAlgo API Key
 
-1. 登录状态下打开个人资料菜单（Profile）中的 **API Key**，或直接点击界面内导航到 `/apikey`。
-2. 若尚未生成过密钥，点击生成按钮；已生成则页面显示当前 64 位十六进制 API Key（由服务器生成 32 字节随机数并 hex 编码）。
-3. 复制并保存到密码管理器或安全的本地笔记中。
+1. 在 `/setup` 创建管理员账户时，上游 `blueprints/core.py` `setup()` 已自动调用 `upsert_api_key` 为管理员生成平台 API Key（64 位十六进制字符串，由 32 字节安全随机数 hex 编码），无需额外手工生成即可使用。
+2. 登录状态下打开个人资料菜单（Profile）中的 **API Key**，或直接导航到 `/apikey` 页面，即可查看当前 Key 并点击复制。
+3. 如怀疑泄露需要轮换，在该页面点击重新生成按钮。
 
 API Key 的两个主要用途：
 
-- **REST `/api/v1/*` 调用**：多数公开接口在 JSON 请求体中携带 `"apikey": "<64位密钥>"` 字段（不是统一靠 `Authorization` 头）。在 MiniApp 页面内调用时，`worker.js` 会自动补会话 `api_key`。
-- **MCP stdio 连接参数**：预置配置的 `args` 只写 `mcpserver.py` 脚本路径（不传 Key 与 URL）。`mcpserver.py` 的无参启动补丁从 `<MiniApp根>/openalgo-runtime.json` 读取合法 `port` 拼出 `http://127.0.0.1:<port>`，并用 `app/.env` 密钥派生 Fernet 解密本地 sqlite 库中的真实 API Key；若显式传入完整 `sys.argv[1]`（Key）与 `sys.argv[2]`（`http://127.0.0.1:<port>`）两个位置参数则直接使用。完整 MCP 模板与排错见 [OpenAlgo MCP 配置](../agent/openalgo-mcp.md)。
+- **REST `/api/v1/*` 调用**：多数公开接口在 JSON 请求体中携带 `"apikey": "<64位密钥>"` 字段（不是统一靠 `Authorization` 头）。在 MiniApp 页面内，前端原生 `apiClient` 从 `useAuthStore.apiKey` 显式携带 `apikey`（`AuthSync`/`syncBrokerSession` 会从 `/auth/session-status` 同步会话 `api_key`），`worker.js` 桥不额外注入 `apikey`。
+- **MCP stdio 连接参数**：预置配置的 `args` 为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]`（不含明文 Key 或端口）。每次拉起 MCP 进程时，启动包装器 `openalgo_start.py` 的 `run_mcp` 会从 `<MiniApp根>/openalgo-runtime.json` 读取当前 `port` 并探活 `/health/status`，再从本地 `app/db/openalgo.db` 的 `api_keys` 表解密平台 API Key，设置好 `sys.argv` 后同进程运行 100% 未修改的原生 `mcpserver.py`（原生 `mcpserver.py` 要求 `sys.argv[1]` 为 Key、`sys.argv[2]` 为 host URL，本身不读 `API_KEY` 环境变量；平台 API Key 也不在 `app/.env` 里，`.env` 存的是 `API_KEY_PEPPER`/`FERNET_SALT` 等数据库加密密钥）。完整 MCP 模板与排错见 [OpenAlgo MCP 配置](../agent/openalgo-mcp.md)。
 
 ### 安全与覆盖规则
 
-- **重新生成即作废旧 Key**：每个用户只有一条当前有效记录，重新生成后旧 Key 立即无法通过鉴权。预置 MCP 不写明文 Key，由 `mcpserver.py` 无参启动补丁在每次进程启动时自动从本地数据库解密读取；轮换 Key 或完成建号取 Key 后，在原生 MCP 设置界面重连 `openalgo`（或重启宿主）即生效，无需手改 `args`。
+- **重新生成即作废旧 Key**：每个用户只有一条当前有效记录，重新生成后旧 Key 立即无法通过鉴权。预置 MCP 不在配置里写明文 Key，由 `openalgo_start.py --mcp` 在每次 MCP 进程启动时从本地数据库动态解密读取；轮换 Key 或完成建号取 Key 后，在原生 MCP 设置界面重连 `openalgo`（或重启宿主）即生效，无需手改 `args`。
 - **订单模式（Order Mode）**：API Key 页面还可设置 `auto` 或 `semi_auto`：
   - `auto`：符合条件的请求立即进入当前生效的模拟（Analyzer）或实盘链路执行。
   - `semi_auto`：符合条件的实盘下单请求进入 **Action Center（操作中心）** 等待人工审批后才发单；`semi_auto` 下 API 也不能切换 Analyzer 开关，必须在已登录 UI 顶部手动切换。
@@ -69,14 +69,15 @@ API Key 的两个主要用途：
 
 ## 5. 切换简体中文 / 繁体中文 / 英文
 
-OpenAlgo MiniApp 复用 OpenBitFun 内置 MiniApp 的**原生多语机制**，不注入第三方翻译脚本：
+OpenAlgo MiniApp 复用 OpenBitFun 内置 MiniApp 的**原生多语机制**（宿主桥 `window.app.locale`、`window.app.onLocaleChange` 与 `meta.json` `i18n.locales`），不注入运行时 DOM 翻译脚本：
 
 1. 在 NSH 主窗口打开 **设置 → 通用**，找到 **界面语言**（`settings.language.title`）。
 2. 选择：
    - `简体中文`（`zh-CN`）
    - `繁體中文`（`zh-TW`）
    - `English`（`en-US`）
-3. 宿主会把新的 locale 通过 `localeChange` 事件实时推入 MiniApp 窗口：MiniApp 侧通过 `window.app.onLocaleChange` 通知订阅者，`Host` 等组件以 `useSyncExternalStore` 订阅语言变化并触发重渲染（原地重渲染，**不重建根组件**，也不重启后端）。界面 JSX 显示文本在构建期经 Babel 插件 `miniappI18nPlugin` 编译为 `window.app.t(词条行对象, "<英文原文>")`，三语词条已内联在 `ui.js` 中，无需在运行时读取 `locales.json`。
+3. 宿主 `src/nsh-ui/src/spaceFrame.ts` 的 `SpaceFrameSession` 通过模块级 `liveSpaceSessions` 集合与单一 `effect` 监听 `currentLocale()`，向所有存活 MiniApp 会话推送 `localeChange` 事件（`pageLoaded` 就绪与 `openbitfun/request-locale` 时也会回应当前 locale）。
+4. MiniApp 内部由共享模块 `miniapp-i18n.ts` 的 `I18nRoot` 组件在根部全局只订阅一次 `window.app.onLocaleChange` 并维护订阅者集合，语言变化时触发整棵 React 树原地重渲染（**不重建根组件 key**，也不重启后端）。构建期 `scripts/openalgo-miniapp.mjs` 的 `miniappI18nPlugin` 已把上游 `.tsx` 中命中词表的英文文案编译为 `t("英文原文")` 调用（部分带动态变量处为 `t(key, [expr...])`），词表唯一来源是种子 `crates/seams/edge/assets/openalgo/locales.json`（当前 14423 个英文 key，含 `en-US`/`zh-CN`/`zh-TW`），已随单入口打包进 `ui.js`，运行时无需读取独立的 `locales.json` 文件。查词回退顺序为当前语言 → 中文变体（`tw/hk/mo/hant` 落 `zh-TW`，其余 `zh*` 落 `zh-CN`）→ `en-US` → 英文原句。
 
 词表位置与扩充方法见 [多语与词表扩展](../remote-i18n-ops/i18n.md)。
 

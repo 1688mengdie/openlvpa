@@ -6,21 +6,21 @@ OpenAlgo 的自定义指标机制允许把 JavaScript ES module 文件放进指�
 
 后端蓝图：`<MiniApp根>/app/blueprints/custom_indicators.py`（cwd 为 `app/`）：
 
-- 指标目录：`INDICATORS_DIR = Path("strategies") / "indicators"`（`custom_indicators.py:33`），即 **`<MiniApp根>/app/strategies/indicators/`**（相对 `app/` 为 `strategies/indicators/`，`<MiniApp根>` = `%APPDATA%\openbitfun\data\miniapps\openalgo`）。
-- 清单接口：`GET /custom-indicators/index.json`（需登录 session，`L48`；按文件 `mtime` 生成缓存版本号穿透前端缓存，`L68`）。
-- 文件接口：`GET /custom-indicators/<filename>`：文件名严格匹配白名单正则 `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\.js$`（`L39`），以 `text/javascript` MIME 返回供浏览器动态 `import()`（`L80–100`）。只加载 `.js` 文件，同名说明 `.md` 不会作为指标执行。
+- 指标目录：`INDICATORS_DIR = Path("strategies") / "indicators"`（`blueprints/custom_indicators.py` 模块常量 `INDICATORS_DIR`），即 **`<MiniApp根>/app/strategies/indicators/`**（相对 `app/` 为 `strategies/indicators/`，`<MiniApp根>` = `%APPDATA%\openbitfun\data\miniapps\openalgo`）。
+- 清单接口：`GET /custom-indicators/index.json`（需登录 session，`blueprints/custom_indicators.py` `index()` 路由；按文件 `mtime` 生成缓存版本号穿透前端缓存，`index()` 响应构造）。
+- 文件接口：`GET /custom-indicators/<filename>`：文件名严格匹配白名单正则 `^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\.js$`（`blueprints/custom_indicators.py` `_SAFE_NAME` 正则常量），以 `text/javascript` MIME 返回供浏览器动态 `import()`（`blueprints/custom_indicators.py` `module(filename)` 路由函数）。只加载 `.js` 文件，同名说明 `.md` 不会作为指标执行。
 
 ### 加载与刷新方法
 
 1. 把符合命名规则的 `.js` 文件放入 `<MiniApp根>/app/strategies/indicators/`。
-2. 打开 OpenAlgo **`/charts`** 图表页（旧地址 `/trading` 只是重定向兼容路由，`App.tsx:347–348`）。
+2. 打开 OpenAlgo **`/charts`** 图表页（旧地址 `/trading` 只是重定向兼容路由，`App.tsx` 中 `/trading` 重定向路由声明）。
 3. 打开右侧指标选择器（Indicator Picker）的 **`Custom`** 分类，找到指标的 `name` 并添加。
-4. **刷新规则**：指标选择器每次打开都会重新读取目录，并按 `mtime` 破缓存重新 `import()`（上游 `docs/custom-indicators.md:147–150`），**无需重启后端**。若刚放进去的文件在已展开的选择器里没出现，重新打开指标选择器即可；仍异常时刷新一下 `/charts` 页面。
+4. **刷新规则**：指标选择器每次打开都会重新读取目录，并按 `mtime` 破缓存重新 `import()`（上游 `docs/custom-indicators.md` 的缓存与刷新说明章节），**无需重启后端**。若刚放进去的文件在已展开的选择器里没出现，重新打开指标选择器即可；仍异常时刷新一下 `/charts` 页面。
 
 ### 重释放保留规则
 
 - `app/strategies/` 第一层目录整体在 `openalgo_user_path` 守卫内，`seed_openalgo_runtime` 的 `openalgo_sync_tree` 同步跳过它（且同步本身不删除目标多余文件），你自己放在 `app/strategies/indicators/` 的其它 `.js` 指标文件不会被覆盖。
-- **例外**：内置的 `sixiang.js` 与 `qiankun.js` 在每次重释放时会**强制覆写**为种子内置版本（`builtin/mod.rs:260–263`）。不要手改用户目录里这两个文件来定制公式（属保护面，且会被覆写丢失）。若要改自己的指标副本，请换一个新的文件名和 `id`。
+- **例外**：内置的 `sixiang.js` 与 `qiankun.js` 在每次重释放时会**强制覆写**为种子内置版本（`builtin/mod.rs` 的强制内置指标同步列表）。不要手改用户目录里这两个文件来定制公式（属保护面，且会被覆写丢失）。若要改自己的指标副本，请换一个新的文件名和 `id`。
 
 ## 2. 非沙箱权限风险（重要安全提示）
 
@@ -36,7 +36,7 @@ OpenAlgo 的自定义指标机制允许把 JavaScript ES module 文件放进指�
 
 ## 3. 指标元数据与导出契约
 
-文件必须 **default-export 一个函数**，参数对象里取 `registerIndicator`（需要源序列取值时还有 `sourceValues`）。参考上游官方 `docs/custom-indicators.md:118–144` 最小示例：
+文件必须 **default-export 一个函数**，参数对象里取 `registerIndicator`（需要源序列取值时还有 `sourceValues`）。参考上游官方 `docs/custom-indicators.md` 的最小示例章节 最小示例：
 
 ```js
 export default function ({ registerIndicator, sourceValues }) {

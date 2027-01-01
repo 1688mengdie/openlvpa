@@ -45,7 +45,7 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于
 | 数据底座 | 掘金主连与普通合约历史带真实 `oi`；天勤 `delta` 采用实时盘口价差法在独立 WAL 库真实累积估算（标注估算来源、买卖量与成交量守恒、不伪造更早历史）；加密 1m 历史、OI 与按需逐笔 `aggTrades` 落 `app/db/history_1m/`（带磁盘空间闸、同源连续 OI、外网不可达切可达官方公开源） |
 | 四象与乾坤指标 | 内置原生自定义指标 `sixiang.js`（副图 `pane`）与 `qiankun.js`（主图 `onchart` 八色 K 线替换），固定常量参数、走原生 `POST /api/v1/history`，缺 `oi`/`delta` 置 `null` 不补零 |
 | OpenAlgo 内置 MiniApp | 释放至 `%APPDATA%\openbitfun\data\miniapps\openalgo`，自带托管 Python（`python/python.exe`）与自启后端（动态空闲端口），桌面与远控均经 `window.app` RPC 桥访问，外链经 `system.openExternal` 打开 |
-| 三语与热更新 | 种子 `locales.json` 在构建期由 Babel 插件编译为内联词条并经 `window.app.t` 取词，跟随宿主 `zh-CN`/`zh-TW`/`en-US` 经 `onLocaleChange` 实时切换（原地重渲染；用户目录根无 `locales.json`） |
+| 三语与热更新 | 种子 `locales.json` 为唯一词表（`zh-CN`/`zh-TW`/`en-US`），构建期 `miniappI18nPlugin` 将英文文案编译为 `miniapp-i18n.ts` 的 `t()` 调用并随单入口打包进 `ui.js`，`I18nRoot` 经原生 `onLocaleChange` 单订阅触发整树原地重渲染；宿主 `SpaceFrameSession` 统一广播语言，用户目录根无独立 `locales.json` |
 | 进程与黑窗防护 | 后端 `CREATE_NO_WINDOW` + Windows Job Object 随宿主回收，`openalgo_stop.py` 校验托管 Python 路径不误杀 MCP；MCP stdio 保持原生 `Stdio::piped()` 持续排空 stderr 防管道死锁 |
 
 ## 快速开始（安装包用户）

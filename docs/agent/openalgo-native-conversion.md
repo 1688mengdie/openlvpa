@@ -59,7 +59,7 @@ OpenAlgo 原料 `.claude/skills/` 下共有 **19** 个技能目录。上游运�
 
 ### 3.1 原生 MCP 承接的 51 个工具（零新增工具代码）
 
-OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp 释放目录内的落点为 `<MiniApp根>/app/mcp/mcpserver.py`，解释器为 `<MiniApp根>/python/python.exe`。原料脚本在 stdio 分支的默认行为是要求 `sys.argv[1]` 传 API Key、`sys.argv[2]` 传 host base URL（不足 3 个参数时抛 `ValueError`）；**在种子合成阶段，`scripts/openalgo-payload.mjs` 会对拷入成品的 `app/mcp/mcpserver.py` 打最小补丁**：保留显式传 2 个参数的原分支不变，而在未传参数（`len(sys.argv) < 3`）时由脚本在本地自解析释放根、端口与 API Key（见 §4.2），因此预置 `args` 只需写 `[<MiniApp根>/app/mcp/mcpserver.py]` 一个元素。
+OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp 释放目录内的落点为 `<MiniApp根>/app/mcp/mcpserver.py`，解释器为 `<MiniApp根>/python/python.exe`。**`app/mcp/mcpserver.py` 为 100% 上游原文继承、零补丁**：原生要求 `sys.argv[1]` 传平台 API Key、`sys.argv[2]` 传后端 host base URL（`len(sys.argv) < 3` 时抛 `ValueError`），不读取 `API_KEY` 环境变量。预置配置的 `args` 写为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]`，由启动包装器 `openalgo_start.py` 的 `run_mcp` 每次启动时动态解析真实端口与数据库平台 Key，再在同进程内通过 `runpy` 调用原生 `mcpserver.py`（见 §4.2）。
 
 全部 51 个工具（37 个只读 + 14 个写）由预置原生 MCP 配置承接，**零新增工具代码**。NSH 内工具全名为 `mcp__openalgo__<tool>`（server id 为 `openalgo`）；命名规则见 `third_party/agent-sdk/src/crates/runtime/src/tool_contracts/mcp_tool_bridge.rs:7-28`：`'mcp__' + normalize(server_id) + '__' + normalize(tool_name)`，字母数字、`_`、`-` 原样保留，其余字符替换为 `_`。
 
@@ -154,12 +154,12 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 
 ### 4.1 预置落点与「只补缺省」规则
 
-- 配置文件：`<user_config_root>/config/app.json`，顶层路径为 `"mcp_servers": { "mcpServers": { "openalgo": ... } }`。
-- 原生合并顺序为 `BuiltIn < User < Project`（`services-integrations/src/mcp/config/service.rs:67-95`），原生 `load_builtin_configs` 原为空实现且拒绝写入（BuiltIn 层在界面改不了）。
-- 种子在 `ConfigManager::load_or_create_config`（`src/crates/assembly/core/src/service/config/manager.rs`）补缺省：**仅当用户配置中不存在 `mcpServers.openalgo` 键时写入一次并 `save_config`**。用户已有该键则原样不动，不覆盖用户修改；用户在 NSH 原生 MCP 设置界面可见、可改、可删，改后重连生效。
-- 字段格式遵循 `cursor_format.rs:119-258`：键名为 `command`、`args`、`env`、`workingDirectory`（驼峰，不是 `working_directory`）、`enabled`（没有 `disabled`）、`autoStart`、`type`（`"stdio"`）。原生 stdio 不支持 `${VAR}` 插值。
+- 配置文件：`<user_config_root>/config/app.json`（Windows 默认 `%APPDATA%\openbitfun\config\app.json`，由 `PathManager.app_config_file()` 生成），顶层路径为 `"mcp_servers": { "mcpServers": { "openalgo": ... } }`。
+- 原生合并顺序为 `BuiltIn < User < Project`（`services-integrations` 的 MCP 配置加载层）；预置写入 User 层配置文件，用户在原生 MCP 设置界面可直接查看、编辑、启停或删除。
+- 种子在 `crates/wiring/seams.json` 给 `src/crates/assembly/core` crate 的 `src/service/config/manager.rs` 打转换接缝：在 `ConfigManager` 完成安装器配置交接（`consume_installer_config_handoff`）后，调用 `crates/seams/edge/src/quant_eco.rs` 的 `default_openalgo_mcp_servers(self.config.mcp_servers.as_ref(), &release_root)`（`release_root` 取自 `self.path_manager.miniapp_dir("openalgo")`）。该函数只在 `mcpServers.openalgo` 键不存在时生成默认 entry 并返回合并后的 JSON，随后由 `save_config()` 持久化；用户已有该键（哪怕被用户改过或禁用）一律不覆盖。同一接缝还调用 `default_quant_agent_profiles` 预置量化军团 Agent 档案。
+- 字段格式遵循原生 cursor 格式契约：`command`、`args`、`env`、`workingDirectory`（驼峰，不是 `working_directory`）、`enabled`（没有 `disabled`）、`autoStart`、`type`（`"stdio"`）。原生 stdio 不支持 `${VAR}` 插值，配置中写的是展开后的绝对路径。
 
-`config/app.json` 中的预置片段示例（下面 `<MiniApp释放绝对路径>` 是文档占位说明；实际写入 `app.json` 的是展开后的绝对路径字符串，例如 `C:/Users/<用户名>/AppData/Roaming/openbitfun/data/miniapps/openalgo`）：
+`config/app.json` 中的预置片段示例（`<MiniApp释放绝对路径>` 是文档占位说明；实际写入的是正斜杠绝对路径，例如 `C:/Users/<用户名>/AppData/Roaming/openbitfun/data/miniapps/openalgo`）：
 
 ```json
 {
@@ -167,39 +167,41 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
     "mcpServers": {
       "openalgo": {
         "type": "stdio",
+        "enabled": true,
+        "autoStart": true,
         "command": "<MiniApp释放绝对路径>/python/python.exe",
         "args": [
+          "<MiniApp释放绝对路径>/openalgo_start.py",
+          "--mcp",
           "<MiniApp释放绝对路径>/app/mcp/mcpserver.py"
         ],
         "workingDirectory": "<MiniApp释放绝对路径>/app",
         "env": {
           "OPENALGO_MCP_READ_ONLY": "1",
           "OPENALGO_MCP_TOOLSETS": "orders,account,marketdata,research,utility"
-        },
-        "enabled": true,
-        "autoStart": true
+        }
       }
     }
   }
 }
 ```
 
-### 4.2 无参自解析契约与原生 MCP 启动链（不写明文 Key 回配置）
+### 4.2 `--mcp` 包装器动态解析契约与原生 MCP 启动链（不写明文 Key 回配置）
 
-- **宿主启动链零私有钩子**：`services-integrations/src/mcp/server/runtime_state.rs` 保持上游原生实现（无 spawn 前自定义参数注入钩子，无端口健康预检门或宿主侧密钥查询代码）。MCP 子进程直接按 `config/app.json` 的 `command`（`<root>/python/python.exe`）、`args`（仅 `[<root>/app/mcp/mcpserver.py]`）、`workingDirectory`（`<root>/app`）和 `env` 启动，走原生无窗口进程封装与 stderr 排空链，不额外查库、不额外探测 `/health/status`。
-- **Key 与端口由 `mcpserver.py` 补丁本地自解析**：当 `len(sys.argv) < 3` 时，补丁代码：
-  1. **释放根**：取 `Path(__file__).resolve().parents[2]`（即 `<MiniApp释放根>`，`app/` 为其下 `app` 目录）。
-  2. **Base URL 端口**：读取 `<root>/openalgo-runtime.json` 的键 **`port`**（`openalgo_start.py` 实际写入的键就是 `port`，不是 `proxy_port`），必须是 `1..=65535` 整数才拼 `http://127.0.0.1:<port>`；**读不到合法端口时不回退 `5000`**，而是向 stderr 写出提示（请用户先打开 OpenAlgo MiniApp 启动后端再重连 MCP）并 `sys.exit(1)`。
-  3. **API Key**：用 `dotenv_values` 读 `<root>/app/.env` 的 `API_KEY_PEPPER`、`FERNET_SALT`、`DATABASE_URL`（相对路径如 `sqlite:///db/openalgo.db` 相对 `app/` 解析），以只读 URI 方式（`mode=ro`）连接 sqlite 库，用 `Fernet(PBKDF2-HMAC-SHA256(pepper, salt))` 解密 `api_keys` 表中的 `api_key_encrypted`，取第一个能成功解出的非空 Key。
-  4. **缺 Key 非零退出、不伪造可用连接**：若未建号/未生成 Key 导致一个都解不出，脚本向 stderr 输出提示（请用户到 OpenAlgo MiniApp `/setup` 建号、`/apikey` 取 Key）并 `sys.exit(1)`。**不使用占位字符串冒充 API Key，也不回退 5000 端口**。
-  5. **原生状态、stderr 尾段展示与重连行为**：缺端口或缺 Key 的退出发生在 `mcp.run` 与 `initialize` 握手响应之前，`mcpserver.py` 非零退出使原生 `initialize` 握手失败，原生 `MCPServerStatus` 进入 `Failed`（不伪造 Connected，不会进入连接后的工具调用鉴权阶段）。宿主 `services-integrations/src/mcp/server/process.rs` 的原生 `Stdio::piped()`、`spawn_stderr_drain` 持续排空（写 `debug!` 日志、防管道死锁）与 `CREATE_NO_WINDOW` 均不变，另以最小接缝把 stderr 字节尾部保留在 2048 字节有界内存缓冲中（锁不跨 `.await`）；握手失败时先从 `self.stderr_task` 做最多 200ms 超时收尾读尽 EOF 再取 stderr 尾段，非空则拼成 `"{e}; stderr: {detail}"` 传给原生 `set_status_with_error(MCPServerStatus::Failed, Some(message))`。
-  6. **状态详情到原生界面的传递链**：`set_status_with_error` 写入 `last_error_message` 并由 `status_message()` 返回（基线 `process.rs:524-526`），经 `runtime_state.rs` `process_status_message` → assembly 包装 `src/crates/assembly/core/src/service/mcp/server/process.rs:127-129` → `src/crates/assembly/core/src/service/mcp/server/manager/lifecycle.rs:453-465` `MCPServerManager::get_server_status_message`（该方法有 2 个真实调用方：桌面 Tauri `src/apps/desktop/src/api/mcp_api.rs:255` `get_mcp_servers` 与 CLI/远控 peer host `src/apps/cli/src/peer_host/commands/mcp.rs:172`）。`mcp_api.rs` 的 `MCPServerInfo`（`mcp_api.rs:16-25` 定义、`:247-259,287` 组装）把 `status_message` 序列化为 `statusMessage`，前端 `src/nsh-ui/src/mcpStore.ts:23-27` 声明并在 `:475-477` 存入 `mcpServerRows`。原生 MCP 列表行只显示状态标签 `Failed`（`src/nsh-ui/src/scenes/McpServerList.tsx:94-103,198`）；点击该服务器名称区域（`:176-178`）或右侧「…」菜单选「详情」（`:206-212`）打开详情弹窗时，`McpServerDetails` 在 `:133` 渲染 `localizeHostError(row().statusMessage(), "mcp")`。OpenAlgo 缺 Key 提示句不命中 `isAuthRequiredError`（`src/nsh-ui/src/i18n.ts:468-472,851`）正则，会在详情弹窗完整原样显示（形如 `Request channel closed for method: initialize; stderr: [OpenAlgo MCP] API key not configured: create an account at /setup and generate a key at /apikey in OpenAlgo MiniApp.`）；缺端口提示 `OpenAlgo runtime port not available in openalgo-runtime.json; open OpenAlgo MiniApp to start the backend, then reconnect MCP.` 同样显示。stderr 同时也写入宿主 debug 日志。原生 `Failed` 重连策略默认最多自动重试 8 次；用户完成启动后端、建号与取 Key 后，需在原生 MCP 设置界面点**重连**（`start_server` 会清重连状态）或重启宿主。
-  7. **已连接后的端口顺延自动对齐**：stdio 无参启动模式下，每次 MCP 工具调用前会同步一次 `openalgo-runtime.json` 的最新合法 `port`，并在变化时更新 `host` 与 `client.base_url`（文件瞬间读不到时沿用上次合法 host，绝不回退 5000）。显式传满 `argv`（`len(sys.argv) >= 3`）启动与 HTTP `init_for_http` 路径不受上述同步影响。
-  8. **明文 Key 不落 `app.json`、不进对话**：解析过程全部发生在本地 MCP 子进程内部，明文 Key 不写入 `config/app.json`、不写入日志文件，也不要求用户把明文 Key 粘贴到聊天里（`/apikey` 页面仅由用户本人查看保管）。
+- **宿主启动链零私有参数钩子**：OpenBitFun 原生 MCP stdio 运行时（`runtime_state.rs` / `process.rs`）按 `app.json` 的 `command`（`<root>/python/python.exe`）、`args`（`[openalgo_start.py, "--mcp", <root>/app/mcp/mcpserver.py]`）、`workingDirectory`（`<root>/app`）和 `env` 直接拉起子进程，走原生无窗口进程封装（`CREATE_NO_WINDOW`）与 stderr 持续排空链。原生 `mcpserver.py` 100% 未改，只认 `sys.argv[1]` 平台 API Key 与 `sys.argv[2]` 后端 host（`len(sys.argv) < 3` 抛 `ValueError`），不读 `API_KEY` 环境变量。
+- **参数与密钥由 `openalgo_start.py` `run_mcp(mcpserver_arg)` 在每次启动时解析**：包装器分支读取 `--mcp` 后的脚本路径 `mcpserver_path`（缺省回退 `app_dir / "mcp" / "mcpserver.py"`），依次执行：
+  1. **脚本存在性检查**：`mcpserver_path.is_file()` 为假时向 stderr 输出「OpenAlgo MCP 服务脚本不存在，请检查 MCP 配置路径。MCP server script not found; check the MCP configuration path.」并返回 `1`。
+  2. **读取真实端口并探活后端**：读 `<root>/openalgo-runtime.json` 的 `port`（`1..65535` 整数，即 Flask 直接监听端口，无代理端口），请求 `http://127.0.0.1:<port>/health/status`（2 秒超时）并校验 `serviceId == "openalgo"`。端口缺失或后端未上线时向 stderr 输出「OpenAlgo 后端未在运行时记录端口上线，请先打开 OpenAlgo MiniApp 待后端启动后再重连 MCP。OpenAlgo backend is offline on the runtime port; open the MiniApp and retry MCP connection.」并返回 `1`。
+  3. **stdout 零污染环境下准备运行时**：`os.chdir(app_dir)` 并加入 `sys.path`，在 `contextlib.redirect_stdout(io.StringIO())` 中执行 `ensure_keys()` 与 `align_host_env(port)`，确保 `API_KEY_PEPPER`/`FERNET_SALT` 等本地密钥就绪且 `HOST_SERVER`/`REDIRECT_URL` 与真实端口对齐，同时不向 stdout 写出任何非协议字节。
+  4. **从上游数据库模型解密平台 API Key**：在同一 `redirect_stdout` 块内 `from database.auth_db import ApiKeys, db_session, decrypt_token`，执行 `ApiKeys.query.order_by(ApiKeys.id).first()` 取第一条记录并用 `decrypt_token(row.api_key_encrypted)` 解密；`finally` 中 `db_session.remove()` 释放会话。无记录、无密文或解密异常均归一为空 `api_key`，此时向 stderr 输出「未找到可用的 OpenAlgo 用户 API Key，请先完成 /setup 建号并在 /apikey 获取 API Key 后再重连 MCP。OpenAlgo API Key unavailable; finish /setup and create an API key on /apikey, then reconnect MCP.」并返回 `1`。**不伪造 Key、不回退 `5000`**。平台 API Key 不在 `app/.env`（`.env` 存 `BROKER_API_KEY`、`API_KEY_PEPPER`、`FERNET_SALT`、`DATABASE_URL` 等），加密存于 `app/db/openalgo.db` 的 `api_keys` 表；上游 `blueprints/core.py` `setup()` 建号时已自动调用 `upsert_api_key` 生成 Key，用户可在 `/apikey` 查看、复制或重新生成。
+  5. **同进程 `runpy` 启动原生 `mcpserver.py`**：设置 `sys.argv = [str(mcpserver_path), api_key, f"http://127.0.0.1:{port}"]` 后执行 `runpy.run_path(str(mcpserver_path), run_name="__main__")`。PID 不变、不另起第二进程、完整继承 stdio 管道与 `CREATE_NO_WINDOW`；原生 `mcpserver.py` 内 `api(api_key, host)` 一次派生 `base_url` 与 `ws_url` 后进入 `mcp.run(transport="stdio")`。
+  6. **原生状态、`stderr_tail` 尾段与界面 `statusMessage` 传递链**：三类失败均在 `mcp.run` 与 `initialize` 握手响应前退出（返回码 1 → 进程退出码 1），原生 `initialize` 握手失败进入 `MCPServerStatus::Failed`（不伪造 Connected）。宿主 `src/crates/services/services-integrations/src/mcp/server/process.rs` 保留原生 `Stdio::piped()`、`spawn_stderr_drain` 持续排空与 `CREATE_NO_WINDOW`，并以最小补丁 `stderr_tail` 把 stderr 尾部 2048 字节保存在有界缓冲中；握手失败等待 EOF 收尾后把 stderr 尾段拼进 `status_message`（形如 `"{e}; stderr: {detail}"`）写入 `set_status_with_error(MCPServerStatus::Failed, ...)`。该消息经 `status_message()`、`MCPServerManager::get_server_status_message`、桌面 `get_mcp_servers` 与 CLI/远控状态接口序列化为 `MCPServerInfo.statusMessage`，前端 `mcpStore.ts` 存入 `mcpServerRows`；用户在 MCP 列表点击服务器名称或「… → 详情」打开详情弹窗时，`McpServerDetails` 渲染 `statusMessage`。上述中文与英文提示均不命中 `isAuthRequiredError` 正则，会原样完整显示；stderr 同时写入宿主 debug 日志。
+  7. **端口顺延与换 Key 的重连语义**：MCP 子进程启动后其 `base_url` 固定为该次读到的端口，不在每次工具调用前改写 `mcpserver.py` 内部状态。后端重启端口顺延、重新生成 API Key 或修改配置后，在原生 **设置 → MCP** 点击**重连**（或修改配置触发 reconcile），即拉起全新包装器进程重新读取最新 `port` 与 DB 平台 Key。
+  8. **明文 Key 不落 `app.json`、不进对话**：解密与传参全部发生在本地 MCP 子进程内存中，明文 Key 不写入 `config/app.json`、不写入日志文件，用户无需把 Key 粘贴到聊天里。
 
 ### 4.3 环境变量取值格式
 
-源码锚点：上游原料 `mcp/mcpserver.py` 的 `_env_flag`（原料 `:207-209`，形参 `default="0"`）、`OPENALGO_MCP_TOOLSETS`/`ACTIVE_TOOLSETS`（`:221-230`）与 `READ_ONLY`（`:236`）。合成补丁在启动段插入代码后，成品 `app/mcp/mcpserver.py` 行号相对原料会后移，定位以函数/常量名为准。`OPENALGO_MCP_READ_ONLY` 在代码未传环境变量时形参缺省为 `"0"`，成品默认 `"1"` 来自预置 `config/app.json` 的 `env` 注入。
+源码锚点：上游原料 `mcp/mcpserver.py` 的 `_env_flag`（形参 `default="0"`）、`OPENALGO_MCP_TOOLSETS`/`ACTIVE_TOOLSETS` 与 `READ_ONLY`。由于 `mcpserver.py` 未做任何补丁，成品行号与上游完全一致；`OPENALGO_MCP_READ_ONLY` 在代码未传环境变量时形参缺省为 `"0"`，预置默认 `"1"` 来自预置 `app.json` 的 `env` 注入。
 
 | 环境变量 | 默认值与合法取值 | 行为说明 |
 |:--|:--|:--|
@@ -208,10 +210,10 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 
 ### 4.4 时序事实、缺 Key 提示与重连步骤
 
-- **启动先后**：OpenBitFun 启动时先执行内置 MiniApp 释放逻辑释放 MiniApp 文件（种子接缝挂接的 `ensure_runtime_synced` 只在释放根有种子运行时负载时做文件同步，**不调用 `openalgo_stop.py` 强杀后端**、不改写已存在的 live `app/.env`、不删除 `app/` 下未列名的用户文件），随后执行原生 MCP 服务器初始化链。
-- **后端不由释放或 MCP 启动**：MiniApp 释放只落文件，不启动 OpenAlgo 后端。后端由 MiniApp 前端执行 `python/python.exe openalgo_start.py` 拉起，由 NSH 2.0.0 前端启停（原生 `miniapp_worker_stop` 只停 JS worker 并发出 `miniapp-worker-stopped`，`miniapp_desktop` `stop_instance` 走原生路径，不再额外杀后端），后端就绪后写出 `openalgo-runtime.json`。
-- **首次自连报错含义**：尚未打开 MiniApp 启动后端（`openalgo-runtime.json` 缺合法 `port`）、或尚未 `/setup` 建号并生成 API Key 时，`mcpserver.py` 在 `mcp.run` 与 `initialize` 握手响应之前写 stderr 提示并以退出码 1 退出，原生 `initialize` 握手失败进入 `Failed`，不会伪造可用连接，也不会进入连接后的工具调用报鉴权错误。列表行显示 `Failed` 标签，点开详情弹窗即可在 `statusMessage` 中看到 `/setup` 建号、`/apikey` 取 Key 或先启动后端的指引。
-- **恢复步骤**：打开 OpenAlgo MiniApp 等后端自启就绪并写出 `openalgo-runtime.json` → 在界面 `/setup` 建管理员账户并登录、`/apikey` 生成 API Key（确保 `app/db/openalgo.db` 中已有加密 Key）→ 到 NSH **设置 → MCP** 对 `openalgo` 点一次「启动/重连」。后端重启若导致端口顺延，重连 `openalgo` 即重新读取 `openalgo-runtime.json` 的 `port` 对齐。
+- **启动先后**：OpenBitFun 启动时先执行内置 MiniApp 释放逻辑（`src/crates/assembly/core` `src/miniapp/builtin/mod.rs` 接缝挂接 `ensure_runtime_synced`：只在释放根有种子运行时负载时同步文件，**不调用 `openalgo_stop.py` 强杀后端**、不覆盖已存在的用户 `app/.env`、不删除 `app/` 下受守卫保护的用户数据），随后执行原生 MCP 服务器初始化链。
+- **后端不由释放或 MCP 启动**：MiniApp 释放只落文件，不启动 OpenAlgo 后端。后端由 MiniApp 前端执行 `python/python.exe openalgo_start.py` 拉起（`launch()` 选空闲端口并写入 starting/ready 状态，`run_child` 直接 `sio.run` 监听该端口并执行 `align_host_env(port)`），由 NSH 2.0.0 前端按原生 MiniApp 机制启停，后端就绪后更新 `openalgo-runtime.json` 的 `port`。
+- **首次自连报错含义**：尚未打开 MiniApp 启动后端（`openalgo-runtime.json` 缺合法 `port` 或健康探活失败）、或尚未 `/setup` 建号导致数据库无平台 API Key 时，`openalgo_start.py` 的 `run_mcp` 在 `runpy` 进入 `mcpserver.py` 之前写 stderr 提示并以退出码 1 结束进程，原生 `initialize` 握手失败进入 `Failed`，不会伪造可用连接。列表行显示 `Failed` 标签，点开详情弹窗即可在 `statusMessage` 中看到 `/setup` 建号、`/apikey` 取 Key 或先启动后端的完整指引。
+- **恢复步骤**：打开 OpenAlgo MiniApp 等后端自启就绪并写出 `openalgo-runtime.json` → 在界面 `/setup` 建管理员账户（自动建 Key）并登录、`/apikey` 查看确认 API Key → 到 NSH **设置 → MCP** 对 `openalgo` 点一次「启动/重连」。后端重启若导致端口顺延，重连 `openalgo` 即重新读取 `openalgo-runtime.json` 的 `port` 对齐。
 
 ## 5. 内置 Agent 与中文新手资料库
 

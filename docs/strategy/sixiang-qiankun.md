@@ -2,7 +2,7 @@
 
 四象与乾坤是本整合包作为定制增强、随内置 OpenAlgo MiniApp 一起释放的两个内置自定义指标，走 OpenAlgo 原生自定义指标机制与原生 `/api/v1/history` 行情链，**不自建私有取数接口、不开旁路端口**。
 
-源码位置（种子内只读保护面）：`crates/seams/edge/assets/openalgo/indicators/sixiang.js`（223 行）与 `qiankun.js`（191 行）。释放落点为 `<MiniApp根>/app/strategies/indicators/`（默认 `%APPDATA%\openbitfun\data\miniapps\openalgo\app\strategies\indicators\`），每次重释放强制同步覆写（`builtin/mod.rs:260–263`）。
+源码位置（种子内只读保护面）：`crates/seams/edge/assets/openalgo/indicators/sixiang.js`与 `qiankun.js`。释放落点为 `<MiniApp根>/app/strategies/indicators/`（默认 `%APPDATA%\openbitfun\data\miniapps\openalgo\app\strategies\indicators\`），每次重释放强制同步覆写（`builtin/mod.rs` 的强制内置指标同步列表）。
 
 ## 1. 定位与放置方式对比
 
@@ -11,16 +11,16 @@
 | 文件 | `sixiang.js` | `qiankun.js` |
 | 注册 `id` | `taiji-sixiang` | `taiji-qiankun` |
 | 显示 `name` | `四象 Taiji Sixiang` | `乾坤 Taiji Qiankun` |
-| `placement` | `'pane'`（**副图**指标，`sixiang.js:39`） | `'onchart'`（**主图叠加**绘制，`qiankun.js:33`） |
+| `placement` | `'pane'`（**副图**指标，`sixiang.js` `placement` 字段） | `'onchart'`（**主图叠加**绘制，`qiankun.js` `placement` 字段） |
 | 视觉形态 | 画四象区间色棒（`kind: 'box'`）+ `JD`/`JK` 两条细线 + 右上状态表 | 主图 K 线替换视觉：原生蜡烛整体染色 + 重画 H-L 线及 O-C 实体盒（空心实体用底色填充遮住原实体），呈现八色空心/实心 K 线 |
-| 固定参数常量 | `const SZ = 0, DL = 1`（`sixiang.js:1`） | `const T = 1`（`qiankun.js:1`，代码里没有 `SZ`/`DL` 变量，对应固定周期口径 1） |
-| 暴露给用户的 `inputs` | 仅 `symbol`（`text`，默认 `''` 留空用图表当前标的，`sixiang.js:40`） | `symbol`（默认 `''`）与 `bg`（空心底色，默认 `#0d0e12`） |
+| 固定参数常量 | `const SZ = 0, DL = 1`（`sixiang.js` 顶部常量 `SZ, DL`） | `const T = 1`（`qiankun.js` 顶部常量 `T`，代码里没有 `SZ`/`DL` 变量，对应固定周期口径 1） |
+| 暴露给用户的 `inputs` | 仅 `symbol`（`text`，默认 `''` 留空用图表当前标的，`sixiang.js` `inputs` 数组） | `symbol`（默认 `''`）与 `bg`（空心底色，默认 `#0d0e12`） |
 
 参数口径说明：0.2 规格中的固定参数「`SZ=0, DL=1`」是四象源码顶部的固定常量（不暴露给用户改）；乾坤源码固定常量名为 `T = 1`（OI 差分周期为 1 根）。规格提到的 `+0.01/+0.02` 是早期麦语言/文华公式里防除零或平盘的修饰偏移量，在这两份 JS 实现中**已去除**，计算直接做 `P+N` / `P-N` 并做空值判空，不存在需要配置的偏移参数。
 
 ## 2. 原生取数链与请求字段
 
-两者取数机制一致（四象 `sixiang.js:46–117`，乾坤 `qiankun.js:45–108` 对应段）：
+两者取数机制一致（四象 `attach(ctx)` 与乾坤 `attach(ctx)` 函数体）：
 
 1. 首次挂载先 `GET /auth/session-status` 取当前登录会话的 `api_key` 并缓存。
 2. 用同源相对路径 `fetch` 发起 **`POST /api/v1/history`**（不带 `127.0.0.1` 写死地址，由 MiniApp `window.app` 原生桥链转发到本实例后端），请求体字段：
@@ -29,17 +29,17 @@
    - `exchange`（优先取图表 `dataContext.exchange`；留空且标的以 `USDT/USDC/BTC/ETH/PERP` 结尾时推断为 `CRYPTO`；两者都拿不到时**不发请求**，国内期货若 `dataContext` 无交易所可在 `symbol` 正常从合约页选入标的使 `dataContext` 带交易所）；
    - `interval`（归一化周期：日线 `'1d'`/`d`/`day` 映射为 `'D'`，`'60'`/`'60m'` 归 `'1h'`，其它按周期支持传 `'1m'`/`'15m'` 等）；
    - `start_date` / `end_date`（`YYYY-MM-DD` 格式，窗口取当前 bars 首根前 3600 秒至末根后 3600 秒，覆盖指标显示范围与差分预热）。
-3. 只有响应 `body.status === 'success'` 且 `body.data` 为数组时才更新内部 `oi`/`delta` 映射；挂载后立即拉取一次并**每 30 秒定时刷新**（`sixiang.js:117`），组件卸载时 `AbortController.abort()` 中止未完成请求并清定时器。
+3. 只有响应 `body.status === 'success'` 且 `body.data` 为数组时才更新内部 `oi`/`delta` 映射；挂载后立即拉取一次并**每 30 秒定时刷新**（`attach` 中的 `setInterval(refresh, 30000)`），组件卸载时 `AbortController.abort()` 中止未完成请求并清定时器。
 4. 计算同时结合图表原生 `bars`（K 线的 `open/high/low/close/volume` 与图表 bar 上可能带的 `oi`）和 `/api/v1/history` 返回序列。指标调用**完全走同源原生接口**，远控端也经原生桥可用（见 [远程访问](../remote-i18n-ops/remote-access.md)）。
 
 ## 3. 数据口径：OI、delta 与缺数据 `null` 纪律
 
-- **OI（持仓量）**：`OPI` 优先取图表 bar 自带非零有限 `oi`，否则回退 `/api/v1/history` 同时间 bar 的非零 `oi`（`sixiang.js:133–136`）。**`0` 一律当缺失处理**。OI 必须来自券商/交易所同源连续序列，严禁跨所差分制造假持仓跳变。持仓变化 `P = OPI[i] - OPI[i-1]`（首根或前根缺失则 `P = null`）。
+- **OI（持仓量）**：`OPI` 优先取图表 bar 自带非零有限 `oi`，否则回退 `/api/v1/history` 同时间 bar 的非零 `oi`（`calc` 中 `barOi`/`extOi` 回退逻辑）。**`0` 一律当缺失处理**。OI 必须来自券商/交易所同源连续序列，严禁跨所差分制造假持仓跳变。持仓变化 `P = OPI[i] - OPI[i-1]`（首根或前根缺失则 `P = null`）。
 - **`delta`（主动买卖净量）`N`**：
   - 加密合约：来自本地 1m 落库数据 `taker_buy_volume` 推算（`2 * taker_buy_volume - volume`），库中该字段为 NULL 时 `delta` 返回 `null`。
   - 天勤 `cntqsdk`：上游 `tqsdk` 原生不提供全市场主动买卖 `delta`/`side` 统计，本成品采用**实时盘口价差法**估算（成交价 ≥ 卖一归主动买、≤ 买一归主动卖），在独立 WAL 库真实累积并保证买卖量与成交量守恒，**标注为估算来源**（非上游原生全市场主动买卖统计），**不伪造启动会话之前的历史 `delta`**。需天勤有效会话；无会话/未订阅无盘口时无估算值。
   - 掘金 `cngm`：依赖本机掘金终端 `gmterm-serv` 运行与有效登录会话；有真实会话时行情与持仓量链才可用。详见 [券商与数据源](../getting-started/brokers-and-data.md)。
-- **缺数据不补零、不伪造**：只有当 `P` 与 `N` 同时非 `null` 时才计算 `JD = P + N` 与 `JK = P - N`；否则 `JD`、`JK` 及各象限判定值均为 `null`，原生机制对 `null` 不画伪线、不伪造 K 线颜色。四象右上表格在缺 `N` 时显式显示「无主动买卖量数据」、缺 `OPI` 显示「—（无真实持仓）」，其它缺值显示 `—`（`sixiang.js:207, 214, 216`）。
+- **缺数据不补零、不伪造**：只有当 `P` 与 `N` 同时非 `null` 时才计算 `JD = P + N` 与 `JK = P - N`；否则 `JD`、`JK` 及各象限判定值均为 `null`，原生机制对 `null` 不画伪线、不伪造 K 线颜色。四象右上表格在缺 `N` 时显式显示「无主动买卖量数据」、缺 `OPI` 显示「—（无真实持仓）」，其它缺值显示 `—`（`sixiang.js` 右上 `table` 文案渲染分支）。
 
 ## 4. 四象 `sixiang.js`：八象限公式与柱线语义
 
@@ -70,7 +70,7 @@
 
 ### 棒线与 `DL=1` 的过滤作用
 
-`DL = 1` 传给内部 `STICKS` 过滤（`sixiang.js:19–22`），只保留 `le`/`eq`（对应回落/持平类关系）条件的柱段，`DL < 1` 分支不画。画出的 `draws` 元素为 `kind: 'box'` 区间棒（坐标基于 `0`、`JD`、`-JK`、`(JD - JK)` 编码，见 `L174–199`）：
+`DL = 1` 传给内部 `STICKS` 过滤（`sixiang.js` `STICKS` 初始化循环），只保留 `le`/`eq`（对应回落/持平类关系）条件的柱段，`DL < 1` 分支不画。画出的 `draws` 元素为 `kind: 'box'` 区间棒（坐标基于 `0`、`JD`、`-JK`、`(JD - JK)` 编码，见 `draws({ bars, values })`）：
 
 - 颜色使用**青 `#00FFFF`、品红 `#FF00FF`、红 `#FF0000`、绿 `#00FF00`** 四色区分棒类别；
 - `flag = 1` 透明度 0.85 模拟实心效果，`flag = 0` 透明度 0.35 勾勒空心效果。
@@ -80,7 +80,7 @@
 
 乾坤 `placement: 'onchart'`，用于把主图 K 线视觉替换为八色量价背离 K 线。
 
-### 8 色与判定指标映射（`QUADRANTS` 数组顺序，`qiankun.js:3–12`）
+### 8 色与判定指标映射（`QUADRANTS` 数组顺序，`qiankun.js` `QUADRANTS` 常量）
 
 注意：乾坤数组从 D4 起排（红→粉→品红→黄），后 4 色从 K4 起排（绿→蓝→青→白），**不要按四象 D1→D4 的颜色顺序去猜乾坤颜色**：
 
@@ -95,14 +95,14 @@
 | 6 | 青 `#80FFFF` | **`JK`** | `p < 0 && n < p`（对应 K2） | 多损增加（卖压超过减仓幅度） |
 | 7 | 白 `#FFFFFF` | **`JK`** | `n < 0 && p < n`（对应 K1） | 多盈转空/多头止盈离场（减仓幅度大于卖压） |
 
-### 空心 / 实心判定与绘制规则（源码 `L118–157`）
+### 空心 / 实心判定与绘制规则（`qiankun.js` `calc(bars, _settings, store, _ctx)`）
 
 - 前 4 色（`k = 0..3`，红/粉/品红/黄）取 `val = JD[i]`，与**前一根 `prevVal = JD[i-1]`** 比较；后 4 色（`k = 4..7`，绿/蓝/青/白）取 `val = JK[i]` 与前一根 `JK[i-1]` 比较。
-- 源码编码式：`code = 1 + 2 * k + (val > prevVal ? 0 : 1)`（`L148–150`）：
+- 源码编码式：`code = 1 + 2 * k + (val > prevVal ? 0 : 1)`（`calc` 中 `q.metric === 'JD'` 赋值行）：
   - **环比上升（`val > prevVal`）→ 实心**（`code` 为 `1 + 2k`）；
   - **环比下降或持平（`val <= prevVal`）→ 空心**（`code` 为 `2 + 2k`）。
   - 若 `val` 或 `prevVal` 任一为 `null`（例如首根无前值或缺数据），该象限分支**不设 code**。
-- **平盘特判 `flat`**（`C === O` 或 `C === prevClose`）：先给 `code = 0`（空心白 K，`L141–143`）；但随后的象限循环若命中某象限会**覆盖 `code`**。因此优先级是：**象限色 > 平盘白 K**；只有在未命中任何象限时，`flat` 才保留为空心白 K。
+- **平盘特判 `flat`**（`C === O` 或 `C === prevClose`）：先给 `code = 0`（空心白 K，`calc` 中 `const flat` 判定分支）；但随后的象限循环若命中某象限会**覆盖 `code`**。因此优先级是：**象限色 > 平盘白 K**；只有在未命中任何象限时，`flat` 才保留为空心白 K。
 - **绘制实现**：不是重写底层图表渲染器，而是两步叠加——`barColors` 把原生蜡烛整体染成对应颜色（未命中时返回 `null` 保留原生蜡烛色），`draws` 画同色 H-L 高低 `line` 与 O-C 实体 `box`；空心实体用 `settings.bg`（默认 `#0d0e12`，若图表为浅色背景可在指标参数把 `bg` 改成 `#ffffff`）不透明填充以遮住底层原生实体。
 
 ## 6. 在界面中添加与使用步骤
@@ -120,7 +120,7 @@
 
 ## 7. 重释放覆写与保护面声明
 
-- **每次重释放会强制覆写**：即使你在本地把 `app/strategies/indicators/` 里其它自写 `.js` 指标保住了，同名 `sixiang.js` 与 `qiankun.js` 仍会被种子内置新版覆盖（`builtin/mod.rs:260–263`，且文件名已计入 `builtin_content_hash` 触发重释放）。所以**手改用户配置目录里的这两个文件不会永久生效**。
+- **每次重释放会强制覆写**：即使你在本地把 `app/strategies/indicators/` 里其它自写 `.js` 指标保住了，同名 `sixiang.js` 与 `qiankun.js` 仍会被种子内置新版覆盖（`builtin/mod.rs` 的强制内置指标同步列表，且文件名已计入 `builtin_content_hash` 触发重释放）。所以**手改用户配置目录里的这两个文件不会永久生效**。
 - **保护面声明**：四象 `sixiang.js`、乾坤 `qiankun.js` 及相关公式语义已列入项目保护面（测试通过，不准改坏）。用户与 Agent 都不应修改这两份公式文件；如需个人实验性指标，请复制为其它文件名、换独立 `id` 另存，避免影响内置保护面。
 - 缺真实 `oi` 或 `delta` 时看到线断、色棒不出现或主图保留原生蜡烛色，是指标按原生机制的**正常诚实表现**，不是故障；请先排查券商会话、`gmterm-serv` 与天勤登录状态，而不是修改公式补零。相关风险与合规说明见 [免责声明](../../DISCLAIMER.md)。
 
