@@ -102,16 +102,6 @@ async function csrf(port) {
   }
 }
 
-function parseBody(body) {
-  if (!body) return {};
-  try {
-    const obj = JSON.parse(Buffer.isBuffer(body) ? body.toString('utf8') : String(body));
-    return obj && typeof obj === 'object' ? obj : {};
-  } catch {
-    return {};
-  }
-}
-
 function parseJsonResult(res) {
   try {
     return JSON.parse(res.body || '');
@@ -126,7 +116,8 @@ function backendReadyError() {
 
 async function rawFetch(port, method, rawPath, headers, body, params, onRes) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.stream ? 3600000 : (Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : 120000));
+  const timeoutMs = Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : (params.stream ? 0 : 120000);
+  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     const res = await fetch(`http://127.0.0.1:${port}${rawPath}`, { method, headers, body, signal: controller.signal, redirect: 'manual' });
     if (onRes) onRes(res);
@@ -164,16 +155,6 @@ async function rawFetch(port, method, rawPath, headers, body, params, onRes) {
     controller.abort();
     throw e;
   }
-}
-
-async function withSessionApiKey(bodyObj) {
-  if (!bodyObj || typeof bodyObj !== 'object' || bodyObj.apikey) return bodyObj;
-  try {
-    const res = await sendNative('GET', '/auth/session-status', undefined, { Accept: 'application/json' }, { stream: false, timeoutMs: 15000 });
-    const data = res && res.status === 200 ? parseJsonResult(res) : null;
-    if (data && data.status === 'success' && data.api_key) return { ...bodyObj, apikey: data.api_key };
-  } catch {}
-  return bodyObj;
 }
 
 async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, csrfRetried = false, deadlineAt = 0) {
@@ -275,20 +256,21 @@ function parseJsonHeaders(headersObj) {
 async function http(params) {
   const method = String(params.method || 'GET').toUpperCase();
   const rawPath = params.path || '/';
-  const cleanPath = rawPath.split('?')[0].replace(/\/+$/, '') || '/';
   let body;
   if (params.bodyBase64) body = Buffer.from(params.bodyBase64, 'base64');
   else if (params.body !== undefined && params.body !== null) body = String(params.body);
   const rawHeaders = parseJsonHeaders(params.headers);
-
-  if (method === 'POST' && cleanPath.startsWith('/api/v1/')) {
-    const bodyObj = parseBody(body);
-    if (bodyObj && typeof bodyObj === 'object' && !bodyObj.apikey) {
-      body = JSON.stringify(await withSessionApiKey(bodyObj));
-      if (!Object.keys(rawHeaders).some((k) => k.toLowerCase() === 'content-type')) rawHeaders['Content-Type'] = 'application/json';
-    }
-  }
   return sendNative(method, rawPath, body, rawHeaders, params);
+}
+
+async function backendInfo() {
+  let port = await flaskPort(false);
+  if (!port) {
+    await ensureBackend();
+    port = await flaskPort(true);
+  }
+  if (!port) throw new Error('OpenAlgo backend not ready');
+  return { baseUrl: `http://127.0.0.1:${port}` };
 }
 
 function doc(params) {
@@ -414,6 +396,7 @@ module.exports = {
   http,
   doc,
   ensureBackend,
+  backendInfo,
   wsOpen,
   wsSend,
   wsClose,
