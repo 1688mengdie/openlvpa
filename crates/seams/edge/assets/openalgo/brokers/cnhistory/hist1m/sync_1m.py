@@ -138,7 +138,7 @@ def _archive_metrics_day(symbol, day_ms):
 
 def fetch_oi_history(symbol, start_ms, end_ms, period="5m"):
     from broker._shared.binance_um import fetch_oi_history as _fetch_oi
-    return _fetch_oi(symbol, start_ms, end_ms, period)
+    return _fetch_oi(symbol, start_ms, end_ms, period, allow_fallback=False)
 
 
 def _fill_oi_for_range(conn, symbol, start_ms, end_ms, oi_map):
@@ -147,7 +147,7 @@ def _fill_oi_for_range(conn, symbol, start_ms, end_ms, oi_map):
     keys = sorted(oi_map)
     vals = [oi_map[k] for k in keys]
     rows = conn.execute(
-        "SELECT DISTINCT ts FROM bars WHERE symbol=? AND exchange=? AND open_interest IS NULL AND ts>=? AND ts<=?",
+        "SELECT DISTINCT ts FROM bars WHERE symbol=? AND exchange=? AND ts>=? AND ts<=?",
         (symbol, store.CRYPTO_EXCHANGE, int(start_ms), int(end_ms)),
     ).fetchall()
     updates = []
@@ -157,7 +157,7 @@ def _fill_oi_for_range(conn, symbol, start_ms, end_ms, oi_map):
             updates.append((vals[idx], symbol, store.CRYPTO_EXCHANGE, ts))
     with conn:
         conn.executemany(
-            "UPDATE bars SET open_interest=? WHERE symbol=? AND exchange=? AND ts=? AND open_interest IS NULL",
+            "UPDATE bars SET open_interest=? WHERE symbol=? AND exchange=? AND ts=?",
             updates,
         )
 
@@ -184,9 +184,9 @@ def _sync_oi(conn, symbol):
     except Exception as exc:
         logger.warning("openInterest NULL backfill failed for %s: %s", symbol, exc)
     try:
-        snap = _fapi_get("/fapi/v1/openInterest", {"symbol": symbol})
+        snap = _fapi_get("/fapi/v1/openInterest", {"symbol": symbol}, allow_fallback=False)
         cur_bucket = (now_ms // 60_000) * 60_000
-        if snap and snap.get("openInterest") is not None:
+        if snap and snap.get("openInterest") is not None and snap.get("data_source") in (None, "binance"):
             _apply_oi(conn, symbol, [(cur_bucket, float(snap["openInterest"]))])
     except Exception as exc:
         logger.warning("openInterest snapshot %s unavailable: %s", symbol, exc)
@@ -585,8 +585,8 @@ def backfill_1m_range(symbol, start_ms, end_ms, root=None):
             _fill_oi_for_range(conn, sym, s_ms, min(e_ms, now_ms), oi_map)
             cur_bucket = (now_ms // 60_000) * 60_000
             if s_ms <= cur_bucket <= e_ms:
-                snap = _fapi_get("/fapi/v1/openInterest", {"symbol": sym})
-                if snap and snap.get("openInterest") is not None:
+                snap = _fapi_get("/fapi/v1/openInterest", {"symbol": sym}, allow_fallback=False)
+                if snap and snap.get("openInterest") is not None and snap.get("data_source") in (None, "binance"):
                     _apply_oi(conn, sym, [(cur_bucket, float(snap["openInterest"]))])
         except Exception as exc:
             logger.warning("backfill OI fill failed for %s (klines already saved): %s", sym, exc)

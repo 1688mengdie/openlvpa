@@ -262,7 +262,7 @@ def _fapi_fallback(path, params):
     raise RuntimeError(f"No fallback route for Binance UM endpoint {path}")
 
 
-def fapi_get(path, params=None, timeout=10):
+def fapi_get(path, params=None, timeout=10, allow_fallback=True):
     last_err = None
     for base in FAPI_BASES:
         try:
@@ -275,7 +275,7 @@ def fapi_get(path, params=None, timeout=10):
             last_err = exc
             if not _is_source_outage(exc):
                 raise
-    if path in ("/fapi/v1/klines", "/fapi/v1/openInterest", "/fapi/v1/ticker/24hr", "/fapi/v1/depth"):
+    if allow_fallback and path in ("/fapi/v1/klines", "/fapi/v1/openInterest", "/fapi/v1/ticker/24hr", "/fapi/v1/depth"):
         try:
             return _fapi_fallback(path, params)
         except Exception as fb_exc:
@@ -348,7 +348,7 @@ def archive_metrics_day(symbol, day_ms):
     return out
 
 
-def fetch_oi_history(symbol, start_ms, end_ms, period="5m"):
+def fetch_oi_history(symbol, start_ms, end_ms, period="5m", allow_fallback=True):
     period = OI_PERIOD_MAP.get(period, period)
     if period not in OI_PERIODS:
         logger.warning("Unsupported OI period %s for %s; using 5m bucket", period, symbol)
@@ -419,6 +419,8 @@ def fetch_oi_history(symbol, start_ms, end_ms, period="5m"):
             out = {t: v for _, (t, v) in sorted(daily.items())}
         logger.info("OI history source=binance_um symbol=%s points=%d", sym, len(out))
         return out
+    if not allow_fallback:
+        raise RuntimeError(f"Binance OI sources unavailable/incomplete for {sym}")
     logger.warning("Binance OI sources unavailable/incomplete for %s; switching whole window to single fallback OI source", sym)
     fb_map, src_name = _fallback_oi_history(sym, start_ms, range_end, period)
     if not fb_map:
