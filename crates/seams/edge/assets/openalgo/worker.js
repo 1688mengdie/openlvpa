@@ -230,8 +230,19 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
         if ([301, 302, 303, 307, 308].includes(res.status) && loc && hop < 3) {
           const origin = 'http://127.0.0.1:' + port;
           const u = new URL(loc, origin + curPath);
-          const safe = curMethod === 'GET' || curMethod === 'HEAD';
-          if (u.origin === origin && (safe || res.status === 307 || res.status === 308)) {
+          const upperMethod = curMethod.toUpperCase();
+          const switchToGet = res.status === 303
+            ? upperMethod !== 'HEAD'
+            : (res.status === 301 || res.status === 302) && upperMethod !== 'GET' && upperMethod !== 'HEAD';
+          if (u.origin === origin && (upperMethod === 'GET' || upperMethod === 'HEAD' || res.status === 307 || res.status === 308 || switchToGet)) {
+            if (switchToGet) {
+              curMethod = 'GET';
+              curBody = undefined;
+              for (const key of Object.keys(curBase)) {
+                const lowerKey = key.toLowerCase();
+                if (lowerKey === 'content-length' || lowerKey === 'content-type') delete curBase[key];
+              }
+            }
             curPath = u.pathname + u.search;
             continue;
           }
