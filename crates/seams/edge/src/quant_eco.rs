@@ -45,13 +45,14 @@ pub fn default_openalgo_mcp_servers(
     let root = release_root.to_string_lossy().replace('\\', "/");
     let python = format!("{root}/python/python.exe");
     let script = format!("{root}/app/mcp/mcpserver.py");
+    let starter = format!("{root}/openalgo_start.py");
     let workdir = format!("{root}/app");
     merged["mcpServers"]["openalgo"] = serde_json::json!({
         "type": "stdio",
         "enabled": true,
         "autoStart": true,
         "command": python,
-        "args": [script],
+        "args": [starter, "--mcp", script],
         "workingDirectory": workdir,
         "env": {
             "OPENALGO_MCP_READ_ONLY": "1",

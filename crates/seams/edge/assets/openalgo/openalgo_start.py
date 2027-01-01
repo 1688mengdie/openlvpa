@@ -1,7 +1,10 @@
+import contextlib
 import ctypes
 import hashlib
+import io
 import json
 import os
+import runpy
 import socket
 import subprocess
 import sys
@@ -10,6 +13,7 @@ import traceback
 import urllib.request
 from ctypes import wintypes
 from pathlib import Path
+from urllib.parse import urlsplit
 
 _CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
@@ -80,6 +84,125 @@ k32.WaitForSingleObject.restype = wintypes.DWORD
 k32.ReleaseMutex.argtypes = [ctypes.c_void_p]
 
 
+def _env_value(line):
+    val = line.split("=", 1)[1].strip()
+    if val[:1] in ("\"", "'"):
+        q = val[0]
+        end = val.find(q, 1)
+        return val[1:end] if end > 0 else val[1:]
+    return val.split(" #", 1)[0].strip()
+
+
+def align_host_env(port):
+    env_path = app_dir / ".env"
+    lines = env_path.read_text(encoding="utf-8").splitlines()
+    out = []
+    host_written = False
+    new_host = None
+    redirect_removed = False
+    for line in lines:
+        s = line.strip()
+        body = s[7:].lstrip() if s.startswith("export ") else s
+        if body.startswith("HOST_SERVER") and "=" in body and body.split("=", 1)[0].strip() == "HOST_SERVER":
+            if not host_written:
+                raw = _env_value(line)
+                parts = urlsplit(raw if "://" in raw else f"http://{raw}")
+                scheme = parts.scheme or "http"
+                hostname = parts.hostname or "127.0.0.1"
+                if ":" in hostname and not hostname.startswith("["):
+                    hostname = f"[{hostname}]"
+                path = parts.path.rstrip("/")
+                new_host = f"{scheme}://{hostname}:{port}{path}"
+                out.append(f"HOST_SERVER = '{new_host}'")
+                host_written = True
+            continue
+        if body.startswith("REDIRECT_URL") and "=" in body and body.split("=", 1)[0].strip() == "REDIRECT_URL":
+            raw = _env_value(line)
+            drop = "<" in raw or not raw
+            if not drop:
+                try:
+                    rp = urlsplit(raw)
+                    rhost = (rp.hostname or "").lower()
+                    rport = rp.port or (443 if rp.scheme == "https" else 80)
+                    if rhost in ("127.0.0.1", "localhost", "::1") or rport != int(port):
+                        drop = True
+                except Exception:
+                    drop = True
+            if drop:
+                redirect_removed = True
+                continue
+        out.append(line)
+    if new_host is None:
+        new_host = f"http://127.0.0.1:{port}"
+        out.insert(0, f"HOST_SERVER = '{new_host}'")
+    env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    os.environ["HOST_SERVER"] = new_host
+    if redirect_removed:
+        os.environ.pop("REDIRECT_URL", None)
+    return new_host
+
+
+def run_mcp(mcpserver_arg):
+    mcpserver_path = Path(mcpserver_arg).resolve() if mcpserver_arg else None
+    if mcpserver_path is None or not mcpserver_path.is_file():
+        sys.stderr.write("OpenAlgo MCP 服务脚本不存在，请检查 MCP 配置路径。MCP server script not found; check the MCP configuration path.\n")
+        sys.stderr.flush()
+        return 1
+    port = None
+    try:
+        data = json.loads(runtime_file.read_text(encoding="utf-8"))
+        cand = data.get("port") if isinstance(data, dict) else None
+        if isinstance(cand, int) and not isinstance(cand, bool) and 0 < cand <= 65535:
+            port = cand
+    except Exception:
+        port = None
+    online = False
+    if port is not None:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health/status", timeout=2) as resp:
+                if resp.status == 200:
+                    body = json.loads(resp.read().decode("utf-8", "replace"))
+                    online = isinstance(body, dict) and body.get("serviceId") == "openalgo"
+        except Exception:
+            online = False
+    if not online or port is None:
+        sys.stderr.write(
+            "OpenAlgo 后端未在运行时记录端口上线，请先打开 OpenAlgo MiniApp 待后端启动后再重连 MCP。OpenAlgo backend is offline on the runtime port; open the MiniApp and retry MCP connection.\n"
+        )
+        sys.stderr.flush()
+        return 1
+
+    os.chdir(app_dir)
+    if str(app_dir) not in sys.path:
+        sys.path.insert(0, str(app_dir))
+    api_key = ""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            ensure_keys()
+            align_host_env(port)
+            from database.auth_db import ApiKeys, db_session, decrypt_token
+            row = ApiKeys.query.order_by(ApiKeys.id).first()
+            enc = row.api_key_encrypted if row is not None else None
+            api_key = (decrypt_token(enc) or "").strip() if enc else ""
+    except Exception:
+        api_key = ""
+    finally:
+        try:
+            from database.auth_db import db_session
+            db_session.remove()
+        except Exception:
+            pass
+    if not api_key:
+        sys.stderr.write(
+            "未找到可用的 OpenAlgo 用户 API Key，请先完成 /setup 建号并在 /apikey 获取 API Key 后再重连 MCP。OpenAlgo API Key unavailable; finish /setup and create an API key on /apikey, then reconnect MCP.\n"
+        )
+        sys.stderr.flush()
+        return 1
+    sys.argv = [str(mcpserver_path), api_key, f"http://127.0.0.1:{port}"]
+    runpy.run_path(str(mcpserver_path), run_name="__main__")
+    return 0
+
+
 def free_port():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
@@ -135,6 +258,7 @@ def run_child(port):
     sys.path.insert(0, str(app_dir))
     os.environ["FLASK_PORT"] = str(port)
     ensure_keys()
+    align_host_env(port)
     ns = runpy.run_path(str(app_dir / "app.py"), run_name="__openalgo__")
     flask_app = ns["app"]
     sio = ns["socketio"]
@@ -299,6 +423,7 @@ def launch():
         runtime_file.unlink(missing_ok=True)
         prepare_runtime()
         port = free_port()
+        align_host_env(port)
         host_pid = int(os.environ.get("OPENLVPA_HOST_PID") or 0)
         logs_dir = runtime_dir / "logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
@@ -322,6 +447,8 @@ def launch():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 2 and sys.argv[1] == "--mcp":
+        sys.exit(run_mcp(sys.argv[2] if len(sys.argv) > 2 else ""))
     if len(sys.argv) >= 3 and sys.argv[1] == "--child":
         run_child(int(sys.argv[2]))
         sys.exit(0)
