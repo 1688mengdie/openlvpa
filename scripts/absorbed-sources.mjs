@@ -2,6 +2,7 @@
 
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 export const REPOSITORY_ROOT = process.env.OPENLVPA_REPO_ROOT
@@ -60,12 +61,6 @@ export function mechanism(project) {
 
 export function compiledProjects() {
   return absorbedProjects().filter((project) => mechanism(project) === SERIES_MECHANISM);
-}
-
-export function payloadProject(projects, id) {
-  const project = projects.find((held) => held.id === id);
-  if (project === undefined) throw new Error(`no payload project \`${id}\` stands in the declaration`);
-  return project;
 }
 
 export function seriesHome() {
@@ -176,10 +171,6 @@ export function layFresh(from, to, options) {
   });
 }
 
-export function miniappBundlePlace(id) {
-  return join(productRoot(), 'resources', 'miniapps', id);
-}
-
 export function landTreeCards() {
   for (const project of compiledProjects()) {
     const from = takeRoot(project);
@@ -190,7 +181,7 @@ export function landTreeCards() {
       layFresh(join(from, entry.name), join(to, entry.name), { verbatimSymlinks: true });
     }
   }
-  for (const name of [...PRODUCT_DOCS, 'scripts/absorbed-sources.json', 'scripts/release-notes/0.0.1.md']) {
+  for (const name of [...PRODUCT_DOCS, 'scripts/release-notes/0.0.1.md']) {
     const from = join(REPOSITORY_ROOT, name);
     const to = join(productRoot(), name);
     if (existsSync(from)) {
@@ -225,50 +216,17 @@ const PRODUCT_DOCS = [
 
 export function applyReleaseMetadata() {
   const root = productRoot();
-  for (const rel of ['package.json', 'src/apps/desktop-nsh/nsh.json', 'src/miniapp-market-web/package.json']) {
-    const at = join(root, rel);
-    const json = JSON.parse(readFileSync(at, 'utf8'));
-    json.version = RELEASE_VERSION;
-    writeFileSync(at, JSON.stringify(json, null, 2) + '\n', 'utf8');
-  }
   const manifestAt = join(root, '.release-please-manifest.json');
   const manifest = JSON.parse(readFileSync(manifestAt, 'utf8'));
   manifest['.'] = RELEASE_VERSION;
   writeFileSync(manifestAt, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
-  const replaceVersion = (rel, pattern, text) => {
-    const at = join(root, rel);
-    const raw = readFileSync(at, 'utf8');
-    if (!pattern.test(raw)) throw new Error(`release version anchor missing in ${rel}`);
-    writeFileSync(at, raw.replace(pattern, text), 'utf8');
-  };
-  replaceVersion('Cargo.toml', /^version = "[^"]+" # x-release-please-version$/m, `version = "${RELEASE_VERSION}" # x-release-please-version`);
-  replaceVersion('src/apps/relay-server/Cargo.toml', /^version = "[^"]+" # x-release-please-version$/m, `version = "${RELEASE_VERSION}" # x-release-please-version`);
-  replaceVersion('src/crates/services/relay-service/Cargo.toml', /^version = "[^"]+"/m, `version = "${RELEASE_VERSION}"`);
-  replaceVersion('src/crates/services/page-function-runtime/Cargo.toml', /^version = "[^"]+"/m, `version = "${RELEASE_VERSION}"`);
-  const lockAt = join(root, 'Cargo.lock');
-  writeFileSync(
-    lockAt,
-    readFileSync(lockAt, 'utf8').replace(
-      /(\[\[package\]\]\r?\nname = "[^"]+"\r?\nversion = )"2\.0\.0"(?=\r?\n(?!source = ))/g,
-      `$1"${RELEASE_VERSION}"`,
-    ),
-    'utf8',
-  );
-  const syncPathDeps = (dir) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (['target', 'node_modules', '.git'].includes(entry.name)) continue;
-      const at = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        syncPathDeps(at);
-        continue;
-      }
-      if (entry.name !== 'Cargo.toml') continue;
-      const raw = readFileSync(at, 'utf8');
-      const next = raw.replace(/(\w[\w-]*\s*=\s*\{\s*version\s*=\s*")2\.0\.0("\s*,\s*path\s*=)/g, `$1${RELEASE_VERSION}$2`);
-      if (next !== raw) writeFileSync(at, next, 'utf8');
-    }
-  };
-  syncPathDeps(root);
+  const versionScriptAt = join(root, 'scripts', 'set-build-version.mjs');
+  const versionSource = readFileSync(versionScriptAt, 'utf8');
+  const versionPattern = '/^([1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?$/';
+  if (versionSource.split(versionPattern).length !== 2) throw new Error('set-build-version pattern anchor not unique');
+  writeFileSync(versionScriptAt, versionSource.replace(versionPattern, '/^((?:0|[1-9]\\d*))\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z.-]+)?$/'), 'utf8');
+  const req = createRequire(import.meta.url);
+  req(join(root, 'scripts', 'set-build-version.mjs')).setBuildVersion(root, RELEASE_VERSION);
   const pkgScriptAt = join(root, 'scripts', 'package-desktop-nsh-windows.mjs');
   let pkgScript = readFileSync(pkgScriptAt, 'utf8').replace(/\r\n/g, '\n');
   const anchor = '  const installer = buildWindowsInstaller({\n    sourceDir: app,\n    outputDir: outDir,\n    identity,\n';

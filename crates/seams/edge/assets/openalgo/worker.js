@@ -102,14 +102,6 @@ async function csrf(port) {
   }
 }
 
-function parseJsonResult(res) {
-  try {
-    return JSON.parse(res.body || '');
-  } catch {
-    return null;
-  }
-}
-
 function backendReadyError() {
   return jsonResult(503, { status: 'error', code: 'OPENALGO_BACKEND_NOT_READY', message: 'OPENALGO_BACKEND_NOT_READY' });
 }
@@ -127,7 +119,7 @@ async function rawFetch(port, method, rawPath, headers, body, params, onRes) {
       if (!['set-cookie', 'content-encoding', 'content-length', 'transfer-encoding', 'connection'].includes(lk)) resHeaders[lk] = v;
     });
     if (params.stream) {
-      const id = 's' + (++nextStream);
+      const id = params.streamId ? String(params.streamId) : 's' + (++nextStream);
       controllers.set(id, controller);
       const reader = res.body.getReader();
       (async () => {

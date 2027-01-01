@@ -23,7 +23,7 @@ description: 为 OpenAlgo /charts 图表终端编写、移植或排查自定义 
 
 ## 验证的诚实边界（重要）
 
-- 上游技能里的 `.claude/skills/chart-indicator/validate.mjs`（Node 预检脚本）与 13 个示例 `.js` 文件**不随本内置技能释放**。本环境默认**没有**为 Agent 预置 `validate.mjs`，所以**不要声称运行了 `validate.mjs`**，也不要为了跑预检去执行 `npm install` 拉几百 MB 前端依赖树。
+- 13 个示例 `.js` 文件已随 `references/examples/` 随本内置技能释放到 `.system/chart-indicator/references/examples/`，可直接用原生 `Read` 查阅。上游技能里的 `validate.mjs`（Node 预检脚本）未收入内置技能资产，本环境**没有**为 Agent 预置 `validate.mjs`，所以**不要声称运行了 `validate.mjs`**，也不要为了跑预检去执行 `npm install` 拉前端依赖树。
 - 正确的两步验证：
   1. **先写到草稿位置做静态契约自检**：先用原生 `Write` 写到 `<MiniApp根>/app/data/indicator-master/<file>.js`（母本位置），用原生 `Read` 读回并按 `references/contract.zh-CN.md` 与 `references/pitfalls.zh-CN.md` 逐条核对（id 不撞内置、8 种合法 input type、plot key 与 `calc` 返回键一致、数组长度 `bars.length`、`select` 的 `default` 在 `options` 里、`fills` 颜色键指向存在的 color input 等）。如果宿主环境恰好已有 `openalgo-charts` 包（如 `.lvpa` 成品的 `node_modules/openalgo-charts`），可在草稿目录用 Node 动态 import 该包、捕获 `registerIndicator` 后执行一次 `calc` 检查列长度与数值；没有该包就明确写「未跑 Node 预检」。
   2. **通过自检后复制进运行目录，并在 `/charts` 界面加载核对**：用原生 `Write` 或文件复制把通过自检的母本放到 `app/strategies/indicators/<file>.js`。`/charts` 加载器（`customIndicators.ts` 的 `descriptorErrors` 与 `guardCalc`）会在加载时检查描述对象结构（`id`、`name`、`placement`、`calc`、每个 input 的 `key`/`type`/`default`、每个 plot 的 `key`/`type`、重复 plot key）以及**首个非空 `calc` 返回值的列存在性与长度**，发现问题会在图表界面弹 **toast 报错（带文件名）**。

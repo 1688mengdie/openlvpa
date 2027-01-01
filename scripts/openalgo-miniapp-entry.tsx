@@ -5,11 +5,14 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { installGlobalErrorReporter } from '@/utils/errorReporter';
 import { syncBrokerSession } from '@/components/auth/AuthSync';
 import App from './src/App.tsx';
-import { t, I18nRoot } from './.miniapp-i18n';
+import ROWS from './.miniapp-locales-data';
 
 const w = globalThis as any;
 const BASE = 'http://127.0.0.1/';
 const call = (m: string, p: any = {}) => w.app.call(m, p || {});
+const t = (key: string): string => w.app?.t ? w.app.t((ROWS as Record<string, Record<string, string>>)[key], key) : key;
+let nextStreamId = 0;
+const allocStreamId = () => 's' + Date.now().toString(36) + '-' + (++nextStreamId);
 const _origFetch = w.fetch.bind(w);
 const _OrigXHR = w.XMLHttpRequest;
 const _OrigEventSource = w.EventSource;
@@ -133,19 +136,34 @@ w.fetch = async (input: any, init: any = {}) => {
   const params = await openParams(method, toPath(u, raw), headers, body, accept.includes('text/event-stream'), timeoutMs);
   const signal = init.signal as AbortSignal | undefined;
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const r = await new Promise<any>((resolve, reject) => {
-    const cleanup = () => { if (timer) clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
-    const timer = params.stream ? null : setTimeout(() => { cleanup(); reject(new Error('OpenAlgo bridge http request timed out')); }, (params.timeoutMs || 120000) + 5000);
-    const onAbort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
-    signal?.addEventListener('abort', onAbort, { once: true });
-    Promise.resolve(call('http', params)).then(
-      (v) => { cleanup(); resolve(v); },
-      (e) => { cleanup(); reject(e); },
-    );
-  });
+  const preId = params.stream ? allocStreamId() : '';
+  const body = preId ? streamBody(preId) : null;
+  let r: any;
+  try {
+    r = await new Promise<any>((resolve, reject) => {
+      const cleanup = () => { if (timer) clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
+      const timer = params.stream ? null : setTimeout(() => { cleanup(); reject(new Error('OpenAlgo bridge http request timed out')); }, (params.timeoutMs || 120000) + 5000);
+      const onAbort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      Promise.resolve(call('http', preId ? { ...params, streamId: preId } : params)).then(
+        (v) => { cleanup(); resolve(v); },
+        (e) => { cleanup(); reject(e); },
+      );
+    });
+  } catch (e) {
+    if (body) {
+      streamChannels.delete(preId);
+      body.cancel().catch(() => {});
+    }
+    throw e;
+  }
   const hdrs = cleanHeaders(r.headers);
-  if (r.stream === true && r.streamId) {
-    return new Response(streamBody(r.streamId), { status: r.status || 200, headers: hdrs });
+  if (body && r.stream === true && r.streamId) {
+    return new Response(body, { status: r.status || 200, headers: hdrs });
+  }
+  if (body) {
+    streamChannels.delete(preId);
+    body.cancel().catch(() => {});
   }
   const bytes = r.bodyBase64 ? b64ToU8(r.bodyBase64) : new TextEncoder().encode(r.body ?? '');
   const empty = r.status === 204 || r.status === 304;
@@ -255,10 +273,15 @@ class BridgeEventSource {
     (this as any)['on' + type]?.call(this, ev);
     for (const fn of [...(this._listeners[type] || [])]) fn.call(this, ev);
   }
+  private _closeStream(id: string) {
+    const ch = streamChannels.get(id);
+    streamChannels.delete(id);
+    ch?.end();
+    call('streamClose', { streamId: id }).catch(() => {});
+  }
   private _fail() {
     if (this._closed) return;
-    if (this._streamId) call('streamClose', { streamId: this._streamId }).catch(() => {});
-    streamChannels.delete(this._streamId);
+    if (this._streamId) this._closeStream(this._streamId);
     this._streamId = ''; this.readyState = 0;
     this._emit('error', new Event('error'));
     if (!this._closed) this._timer = setTimeout(() => void this._connect(), this._retry);
@@ -266,16 +289,21 @@ class BridgeEventSource {
   private async _connect() {
     if (this._closed) return;
     this.readyState = 0;
+    const streamId = allocStreamId();
+    this._streamId = streamId;
+    const body = streamBody(streamId);
     try {
       const u = parseUrl(this.url);
-      const r = await call('http', { method: 'GET', path: toPath(u, this.url), headers: { Accept: 'text/event-stream', 'Cache-Control': 'no-cache' }, stream: true });
-      if (this._closed) { if (r.streamId) call('streamClose', { streamId: r.streamId }); return; }
-      if (!r.stream || !r.streamId) { this._fail(); return; }
-      this._streamId = r.streamId;
-      const streamId = this._streamId;
+      const r = await call('http', { method: 'GET', path: toPath(u, this.url), headers: { Accept: 'text/event-stream', 'Cache-Control': 'no-cache' }, stream: true, streamId });
+      if (this._closed || this._streamId !== streamId) {
+        streamChannels.delete(streamId);
+        call('streamClose', { streamId }).catch(() => {});
+        return;
+      }
+      if (!r.stream || r.streamId !== streamId) { this._fail(); return; }
       this.readyState = 1;
       this._emit('open', new Event('open'));
-      const reader = streamBody(streamId).getReader();
+      const reader = body.getReader();
       let pending = new Uint8Array(0);
       while (!this._closed && this._streamId === streamId) {
         const { value, done } = await reader.read();
@@ -286,7 +314,7 @@ class BridgeEventSource {
           pending = this._drain(next);
         }
       }
-      if (this._streamId === streamId) { this._streamId = ''; this._fail(); }
+      if (this._streamId === streamId) this._fail();
     } catch { this._fail(); }
   }
   private _drain(buf: Uint8Array) {
@@ -317,7 +345,7 @@ class BridgeEventSource {
   close() {
     this._closed = true; this.readyState = 2;
     if (this._timer) clearTimeout(this._timer);
-    if (this._streamId) { streamChannels.delete(this._streamId); call('streamClose', { streamId: this._streamId }).catch(() => {}); this._streamId = ''; }
+    if (this._streamId) { this._closeStream(this._streamId); this._streamId = ''; }
   }
 }
 (w as any).EventSource = BridgeEventSource;
@@ -608,12 +636,6 @@ const bindActivateOnce = () => {
   w.app?.onActivate?.(() => { void resumeBrokerAfterReturn(); });
 };
 
-const normLang = (l: string) => {
-  const s = String(l || '');
-  if (/^zh[-_](tw|hk|mo|hant)/i.test(s)) return 'zh-TW';
-  if (s.toLowerCase().startsWith('zh')) return 'zh-CN';
-  return 'en-US';
-};
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const DOC_KEYS: string[] = [
   'README.md', 'README.zh-CN.md', 'README.en.md', 'INSTALL.md', 'DISCLAIMER.md', 'CHANGELOG.md',
@@ -833,7 +855,11 @@ installGlobalErrorReporter();
 const root = createRoot(document.getElementById('root')!);
 
 const Host = () => {
+  const [, setLocale] = useState(w.app?.locale || '');
   const [backendState, setBackendState] = useState<'starting' | 'ready' | 'offline'>('starting');
+  useEffect(() => {
+    w.app?.onLocaleChange?.((next?: string) => setLocale(next || w.app?.locale || ''));
+  }, []);
   const [notice, setNotice] = useState<{ kind: 'external' | 'login'; text: string } | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -878,4 +904,4 @@ const Host = () => {
     </StrictMode>
   );
 };
-root.render(<I18nRoot><Host /></I18nRoot>);
+root.render(<Host />);

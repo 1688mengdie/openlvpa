@@ -216,15 +216,15 @@ function patchOpenAlgoNativeDataRoutes(app) {
     'database/market_calendar_db.py',
     '    "CRYPTO": {"start_offset": 0, "end_offset": 86399000},  # 00:00 - 23:59:59 (24/7)\n}',
     '    "CRYPTO": {"start_offset": 0, "end_offset": 86399000},  # 00:00 - 23:59:59 (24/7)\n'
-    + '    "SHFE": {"start_offset": 32400000, "end_offset": 54000000},  # 09:00 - 15:00 CST\n'
-    + '    "DCE": {"start_offset": 32400000, "end_offset": 54000000},\n'
-    + '    "CZCE": {"start_offset": 32400000, "end_offset": 54000000},\n'
-    + '    "CFFEX": {"start_offset": 32400000, "end_offset": 54000000},\n'
-    + '    "INE": {"start_offset": 32400000, "end_offset": 54000000},\n'
-    + '    "GFEX": {"start_offset": 32400000, "end_offset": 54000000},\n'
-    + '    "SH": {"start_offset": 34200000, "end_offset": 54000000},  # 09:30 - 15:00 CST\n'
-    + '    "SZ": {"start_offset": 34200000, "end_offset": 54000000},\n'
-    + '    "BJ": {"start_offset": 34200000, "end_offset": 54000000},\n'
+    + '    "SHFE": {"start_offset": 23400000, "end_offset": 45000000},  # IST 06:30 - 12:30 = 09:00 - 15:00 CST (day session)\n'
+    + '    "DCE": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "CZCE": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "CFFEX": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "INE": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "GFEX": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "SH": {"start_offset": 25200000, "end_offset": 45000000},  # IST 07:00 - 12:30 = 09:30 - 15:00 CST\n'
+    + '    "SZ": {"start_offset": 25200000, "end_offset": 45000000},\n'
+    + '    "BJ": {"start_offset": 25200000, "end_offset": 45000000},\n'
     + '}',
   );
   replaceOnce(
@@ -298,6 +298,47 @@ function patchOpenAlgoNativeDataRoutes(app) {
     'frontend/src/pages/BrokerSelect.tsx',
     '                  ) : broker.configured ? (\n',
     "                  ) : broker.configured || ['cngm', 'cnhistory', 'cnquotes', 'binance', 'okx', 'bybit'].includes(broker.id) ? (\n",
+  );
+  replaceOnce(
+    'restx_api/data_schemas.py',
+    '    source = fields.Str(required=False, load_default="api", validate=validate.OneOf(["api", "db"]))\n',
+    '    source = fields.Str(required=False, load_default="api", validate=validate.OneOf(["api", "db"]))\n    data_type = fields.Str(required=False, validate=validate.OneOf(["bars", "aggTrades"]))\n',
+  );
+  replaceOnce(
+    'restx_api/history.py',
+    '            source = history_data.get("source", "api")  # Optional, defaults to \'api\'\n',
+    '            source = history_data.get("source", "api")  # Optional, defaults to \'api\'\n            data_type = history_data.get("data_type")\n',
+  );
+  replaceOnce(
+    'restx_api/history.py',
+    '                source=source,\n            )\n',
+    '                source=source,\n                data_type=data_type,\n            )\n',
+  );
+  replaceOnce(
+    'services/history_service.py',
+    '    source: str = "api",\n    background: bool = False,\n)',
+    '    source: str = "api",\n    background: bool = False,\n    data_type: str | None = None,\n)',
+  );
+  replaceOnce(
+    'services/history_service.py',
+    '    if not isinstance(source, str) or source not in {"api", "db"}:\n        return (\n            False,\n            {"status": "error", "message": "Source must be either \'api\' or \'db\'."},\n            400,\n        )\n',
+    '    if data_type == "aggTrades":\n' +
+    '        from database.auth_db import get_auth_token_broker\n' +
+    '        if not api_key or get_auth_token_broker(api_key)[0] is None:\n' +
+    '            return False, {"status": "error", "message": "Invalid openalgo apikey"}, 403\n' +
+    '        from datetime import date, datetime, timezone\n' +
+    '        from broker.cnhistory.hist1m.read import get_agg_trades\n' +
+    '        s_dt = start_date if isinstance(start_date, date) else datetime.strptime(str(start_date)[:10], "%Y-%m-%d").date()\n' +
+    '        e_dt = end_date if isinstance(end_date, date) else datetime.strptime(str(end_date)[:10], "%Y-%m-%d").date()\n' +
+    '        s_ms = int(datetime(s_dt.year, s_dt.month, s_dt.day, tzinfo=timezone.utc).timestamp() * 1000)\n' +
+    '        e_ms = int(datetime(e_dt.year, e_dt.month, e_dt.day, tzinfo=timezone.utc).timestamp() * 1000) + 86_399_999\n' +
+    '        from broker._shared.contract_store import native_perp_symbol\n' +
+    '        try:\n' +
+    '            df_tr = get_agg_trades(native_perp_symbol(symbol), s_ms, e_ms)\n' +
+    '            return True, {"status": "success", "data_type": "aggTrades", "data_source": "cnhistory_agg_trades", "data": df_tr.to_dict(orient="records")}, 200\n' +
+    '        except Exception as exc:\n' +
+    '            return False, {"status": "error", "message": str(exc)}, 500\n' +
+    '    if not isinstance(source, str) or source not in {"api", "db"}:\n        return (\n            False,\n            {"status": "error", "message": "Source must be either \'api\' or \'db\'."},\n            400,\n        )\n',
   );
 }
 

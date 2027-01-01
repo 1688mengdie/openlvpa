@@ -24,6 +24,9 @@ export async function runChain(entranceName, extra = [], host = process.env) {
   const cleanHost = { ...host };
   delete cleanHost.SSL_CERT_FILE;
   const environment = await layToolchain(cleanHost);
+  for (const [key, value] of Object.entries(environment)) {
+    if (value !== undefined && value !== null) process.env[key] = String(value);
+  }
   if (entranceName === EXPAND) {
     await compose(absorbedProjects(), environment);
     return;
