@@ -242,20 +242,32 @@ gh release view $Tag --repo 1688mengdie/openlvpa
 
 ### 3. L0 方式 B（等价备选）：不预推 tag，由 `gh release create` 一步建 tag
 
-若 tag 尚未推送，也可以由 `gh release create` 直接基于目标合并提交创建 tag 与 Release（`--target` 指向目标 PR 合并后的 `main` commit 完整 SHA）：
+若 tag 尚未推送，也可以由 `gh release create` 直接基于目标合并提交创建 tag 与 Release（`$Commit` 为 PR 合并后的 `origin/main` 完整 SHA；同样先确认本地 `main` 已快进到远端 `main`，且本地已备好与方式 A 相同的 `$Staging` 三件发布文件）：
 
 ```powershell
-gh release create v0.0.1 `
-  "E:\openlvpa-release-0.0.1\OpenLVPA-Desktop-0.0.1-windows-x64.exe" `
-  "E:\openlvpa-release-0.0.1\SHA256SUMS" `
+Set-Location E:\openlvpa
+git checkout main
+git pull --ff-only origin main
+
+$Tag = "v0.0.1"
+$Commit = git rev-parse HEAD
+$Staging = "E:\openlvpa-release-0.0.1"
+
+if ($Commit -ne (git rev-parse origin/main)) { throw "本地 main 与 origin/main 不一致" }
+
+gh release create $Tag `
+  "$Staging\OpenLVPA-Desktop-0.0.1-windows-x64.exe" `
+  "$Staging\SHA256SUMS" `
   --repo 1688mengdie/openlvpa `
-  --target <PR合并后的main commit完整SHA> `
+  --target $Commit `
   --title "OpenLVPA 0.0.1 (beta)" `
-  --notes-file "E:\openlvpa-release-0.0.1\0.0.1.md" `
+  --notes-file "$Staging\0.0.1.md" `
   --prerelease
+
+gh release view $Tag --repo 1688mengdie/openlvpa
 ```
 
-注意：若 `<合并commit>` 相对 tag 基点改动了 GitHub workflow 文件，`--target` 可能要求 `workflows:write` 权限；遇到权限拒绝时改用方式 A，不要为绕权限去改写历史。
+注意：若该合并提交相对 tag 基点改动了 GitHub workflow 文件，`--target` 可能要求 `workflows:write` 权限；遇到权限拒绝时改用方式 A，不要为绕权限去改写历史。
 
 ### 4. 不可变 tag 纪律与发布后核对
 
