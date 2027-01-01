@@ -1,14 +1,14 @@
 # 远控与多端访问：桌面 WebView、手机 App 与浏览器
 
-本篇解释 OpenAlgo MiniApp 为什么能在 NSH 桌面 WebView 和手机/浏览器远控中打开同一个实例而不要求远端直连 `127.0.0.1`，并给出开启远控、跨端接力查看、外链打开与远控下单纪律的操作说明。
+本篇说明 OpenAlgo MiniApp 在 NSH 桌面 WebView 和手机/浏览器远控中打开同一实例且无需远端直连 `127.0.0.1`，并给出开启远控、跨端接力查看、外链打开与远控下单纪律的操作说明。
 
-## 1. 核心机制：为什么远端浏览器绝不直连 `http://127.0.0.1`
+## 1. 核心机制：远端浏览器不直连 `http://127.0.0.1` 的原因
 
-### 1.1 直连回环在手机上为什么必失败
+### 1.1 手机直连回环地址失败的原因
 
 OpenAlgo 后端是一个跑在**桌面电脑**上的 Flask-SocketIO 服务（`openalgo_start.py` 用 `free_port()` 在桌面机 OS 上申请 `127.0.0.1` 动态空闲端口，默认监听 `127.0.0.1`，真实端口写入 `<MiniApp根>\openalgo-runtime.json` 的 `port` 字段）。
 
-如果远端手机的浏览器直接请求 `http://127.0.0.1:<port>`，这个 `127.0.0.1` 指向的是**手机自己的回环网卡**，而不是桌面电脑——手机本机并没有监听该端口的 OpenAlgo 服务，连接必然被拒绝。同理，如果给 MiniApp 写一个固定死端口的私有桥或本地代理，端口顺延/换机后也会失效，而且违背原生 MiniApp 机制。
+若远端手机浏览器直接请求 `http://127.0.0.1:<port>`，这个 `127.0.0.1` 指向**手机自身的回环网卡**，而不是桌面电脑——手机本机并没有监听该端口的 OpenAlgo 服务，连接必然被拒绝。同理，若为 MiniApp 编写固定端口的私有桥或本地代理，端口顺延或更换设备后也会失效，且不符合原生 MiniApp 机制。
 
 ### 1.2 本整合包继承上游的原生 `srcdoc` + `window.app` 桥链路
 
@@ -47,7 +47,7 @@ window.app.call('http', params)   ← 宿主原生 RPC 桥（bridge_builder.rs�
 
 ### 2.2 开启手机 App 或浏览器远控
 
-OpenLVPA `0.0.1` 继承 NSH 2.0 的舰队（fleet）设备模型与 OBP 浏览器/设备配对机制（上游 1.x 的旧 Peer Device Mode 界面在 NSH 2.0 已退役，不再按旧 1.x 教程找「Peer 模式」开关）：
+OpenLVPA `0.0.1` 继承 NSH 2.0 的舰队（fleet）设备模型与 OBP 浏览器/设备配对机制（上游 1.x 的旧 Peer Device Mode 界面在 NSH 2.0 已退役，旧 1.x 教程中的「Peer 模式」开关不适用）：
 
 1. 确保运行 OpenLVPA 的桌面电脑保持开机、宿主前端正在运行，且 OpenAlgo MiniApp 后端已在桌面启动（首次释放后端自启在打开 MiniApp 时完成）。
 2. 在桌面 NSH 打开 **设置 → 设备与聊天应用**（侧边栏也有「设备」入口 `nav.devices`）：
@@ -55,11 +55,11 @@ OpenLVPA `0.0.1` 继承 NSH 2.0 的舰队（fleet）设备模型与 OBP 浏览�
    - 在设备页下方的 **「浏览器与已配对设备」**（`devices.obp.title`）卡片中，可以查看局域网 WebUI / 本机回环地址（`loopbackUrl`），点击 **「在浏览器中打开」** 在本机浏览器验证 WebUI 是否可用。
 3. **用手机 App 或远端浏览器连接**：
    - 若使用 NSH 配套手机客户端：在登录同一账号/同一设备网络环境下，在设备列表（「设备」或账号设备页）选择这台桌面电脑作为目标设备；或按桌面端「手机」连接入口显示的二维码/配对地址扫码连接。
-   - 若使用远端浏览器：通过桌面端「浏览器与已配对设备」卡片提供或确认的局域网 WebUI 地址（同一局域网内）打开 NSH Web 界面并完成配对授权；非同一局域网访问需自行保证网络可达与安全通道（如你自己的加密组网/VPN），**不要把未鉴权的 WebUI 端口直接暴露到公网**。
+   - 若使用远端浏览器：通过桌面端「浏览器与已配对设备」卡片提供或确认的局域网 WebUI 地址（同一局域网内）打开 NSH Web 界面并完成配对授权；非同一局域网访问需自行保证网络可达与安全通道（如自建加密组网或 VPN），**不要把未鉴权的 WebUI 端口直接暴露到公网**。
 4. **打开同一个 OpenAlgo MiniApp 并接力查看**：
    - 在远控客户端的界面中同样进入「空间」→ **OpenAlgo 算法交易**（注意确认当前设备上下文选中的是**这台桌面电脑**，而不是手机本地或另一台离线设备）；
-   - 远控打开的 MiniApp 连接的是桌面宿主上的同一个 `worker.js`、同一个后端端口和同一个 OpenAlgo 数据库会话（单用户实例）。你在桌面登录好的券商会话、`/setup` 管理员账户、持仓与图表请求，在手机端进入同一 MiniApp 后看到的是同一个后端状态。
-   - 若在远控端要求登录 OpenAlgo，输入的是你在 `/setup` 创建的管理员用户名与密码；Cookie 与 CSRF 处理由该远控连接对应的宿主 `worker.js` 会话维护。
+   - 远控打开的 MiniApp 连接的是桌面宿主上的同一个 `worker.js`、同一个后端端口和同一个 OpenAlgo 数据库会话（单用户实例）。桌面端已登录的券商会话、`/setup` 管理员账户、持仓与图表请求，在手机端进入同一 MiniApp 后读取的是同一后端状态。
+   - 若在远控端要求登录 OpenAlgo，输入在 `/setup` 创建的管理员用户名与密码；Cookie 与 CSRF 处理由该远控连接对应的宿主 `worker.js` 会话维护。
 
 ## 3. 外链打开：`system.openExternal` 原生行为
 
@@ -69,7 +69,7 @@ OpenAlgo 原生界面里有官方论坛、GitHub 仓库等外部链接；OpenLVP
 - 前端同时覆写了 `window.open`，并在 `document` 上注册了**捕获阶段**的 `<a href>` 点击监听：遇到 `http(s)` 外链一律拦截默认跳转并交给 `openExternalUrl`。
 - 具体表现：
   - **桌面 WebView / 独立 MiniApp 窗口**：外链通过宿主在操作系统的默认浏览器中打开，不会在 `srcdoc` 沙箱里被导航卡死。
-  - **远控（手机 App / 远端浏览器）**：`openExternal` 属于控制端本地窗口/系统行为，由你当前手持的控制端尝试调起系统浏览器打开对应 URL（若客户端或浏览器安全策略限制自动弹窗，请允许当前页面打开新窗口/外链）。
+  - **远控（手机 App / 远端浏览器）**：`openExternal` 属于控制端本地窗口/系统行为，由当前控制端设备尝试调起系统浏览器打开对应 URL（若客户端或浏览器安全策略限制自动弹窗，请允许当前页面打开新窗口/外链）。
 - 链接指向约定：
   - 「完整源码 (AGPL-3.0)」→ `https://github.com/1688mengdie/openlvpa`（本仓库含合成补丁、MiniApp 定制源码与构建脚本，满足 AGPL 对应源码提供义务）。
   - 上游 OpenAlgo 官方论坛、GitHub（`https://github.com/marketcalls/openalgo`）等外链保持上游原样，不改写、不劫持到私有页。
@@ -82,20 +82,20 @@ OpenAlgo 原生界面里有官方论坛、GitHub 仓库等外部链接；OpenLVP
 2. 在**系统浏览器**内登录 OpenAlgo（若该浏览器还没有 OpenAlgo 登录 session，先输入 `/setup` 创建的管理员用户名与密码登录）并再次点该券商的登录按钮：此时 OpenAlgo session、OAuth `state`/`broker_login` nonce 与回调 `/callback` 都在**同一个系统浏览器 Cookie 容器**内完成，券商 token 由上游 `handle_auth_success`/`upsert_auth` 加密写入数据库，不会遇到跨容器 403。
 3. 回到 MiniApp 窗口后，会话同步由 `entry.tsx` 的 `bindActivateOnce`（监听宿主桥 `app.onActivate`）加窗口 `focus`/`visibilitychange`（≥30 秒节流，无后台 `setInterval` 轮询）触发 `resumeBrokerAfterReturn`：
    - 先 `GET /auth/session-status`：worker session 已登录则直接 `syncBrokerSession()` 更新 `useAuthStore`；
-   - 若 worker session 未登录（`!authenticated`），**不盲目调用 `resume`**（避免触发接口限流），而是弹出可关闭轻提示，引导你点击「登录以同步」在 MiniApp 内 `/login` 原生登录一次（上游 `blueprints/auth.py` `login()` 成功时会自动调用 `_try_resume_broker_session(username)` 把数据库中的券商 token 恢复到 session）；
+   - 若 worker session 未登录（`!authenticated`），**不盲目调用 `resume`**（避免触发接口限流），而是弹出可关闭轻提示，引导用户点击「登录以同步」在 MiniApp 内 `/login` 原生登录一次（上游 `blueprints/auth.py` `login()` 成功时会自动调用 `_try_resume_broker_session(username)` 把数据库中的券商 token 恢复到 session）；
    - 已认证且在待同步窗口内，单次调用 `POST /auth/broker/resume`（上游限流 `5/minute; 25/hour`；遇 `429` 冷却 10 分钟不自动重试，遇 `401` 不循环重试），成功后 `syncBrokerSession()` 刷新前端状态。
 
 **`system.openExternal` 的客户端执行位置决定了 loopback 可达性**：
 
 - **桌面 WebView / 独立 MiniApp 窗口**：客户端就是运行后端的这台 Windows 电脑。`system.openExternal` 打开的 `http://127.0.0.1:<port>/broker` 指向本机后端，回环地址闭环成立。
-- **手机 App / 远端浏览器远控**：`openExternal` 在**当前手持的控制端（手机/远端电脑）**本机执行。手机系统浏览器打开 `http://127.0.0.1:<port>/broker` 时，`127.0.0.1` 指向的是**手机自身**，物理上访问不到桌面电脑上的后端端口；同样，券商 OAuth 授权完成后若回调地址配的是 `http://127.0.0.1:<port>/...`，浏览器回调也会回不到桌面电脑。这不是界面桥能跨网络改写的。
+- **手机 App / 远端浏览器远控**：`openExternal` 在**当前控制端（手机或远端电脑）**本机执行。手机系统浏览器打开 `http://127.0.0.1:<port>/broker` 时，`127.0.0.1` 指向的是**手机自身**，物理上访问不到桌面电脑上的后端端口；同样，券商 OAuth 授权完成后若回调地址配的是 `http://127.0.0.1:<port>/...`，浏览器回调也会回不到桌面电脑。这不是界面桥能跨网络改写的。
 
 因此在远控端做外部 OAuth 有两种可行方式：
 
 - **方式 A（推荐，免改网络配置）**：先在**桌面本机**打开 OpenAlgo MiniApp，按上面步骤在桌面系统浏览器完成外部 OAuth 登录授权（token 已入库）；再到手机/远端 MiniApp 窗口里点一次界面或切回前台触发恢复（若提示「登录以同步」则在 MiniApp `/login` 登录一次），由 `/auth/broker/resume` 或 `/login` 原生链把已入库的券商 token 同步到会话。
 - **方式 B（需要在手机端直接走通 OAuth 跳转）**：让后端与回调地址都对手机网络可达——把 OpenAlgo 后端监听地址（`.env` 的 `FLASK_HOST_IP`，注意防火墙放行）和 `app/.env` 的 `HOST_SERVER` 配置为手机可达的局域网 IP 或域名（例如 `http://192.168.x.x:<port>`），`align_host_env(port)` 在修正端口时会保留非 loopback 的自定义 hostname（若显式设置 `REDIRECT_URL`，须为非 loopback 且端口与真实 `port` 匹配才会保留，否则由 `default_redirect_url(broker)` 按 `HOST_SERVER` 推导）。同时确保券商后台登记的回调 URL 与该可达地址一致，并从**能访问该局域网地址的那一侧系统浏览器**完成 OpenAlgo 登录与券商授权。切勿把未加反向代理鉴权与 HTTPS 的后端端口直接暴露到公网。
 
-若你的场景只具备 loopback 可达条件，建议直接使用不依赖外部浏览器跳转的站内直连券商方式（如 `cngm` 本机终端 token、`cntqsdk` 已保存账号密码、5 个免 key 公共源），同样完整可用。更多券商登录细节见 [券商与数据源说明](../getting-started/brokers-and-data.md)。
+若当前环境仅具备 loopback 可达条件，建议直接使用不依赖外部浏览器跳转的站内直连券商方式（如 `cngm` 本机终端 token、`cntqsdk` 已保存账号密码、5 个免 key 公共源），同样完整可用。更多券商登录细节见 [券商与数据源说明](../getting-started/brokers-and-data.md)。
 
 ## 4. 实时行情与刷新在远控下的表现
 
@@ -103,23 +103,23 @@ OpenAlgo 原生界面里有官方论坛、GitHub 仓库等外部链接；OpenLVP
 - **WebSocket 与推送**：`worker.js` 支持 WebSocket 代理（仅允许回环地址，端口取 `WEBSOCKET_PORT`，默认 `8765`），由 worker 代为连接桌面本机 WebSocket 服务并通过 `rpcEmit('ws', ...)` 推送给页面。`BridgeEventSource` 同样通过桥转发事件流。如果手机切到后台被系统挂起浏览器/WebView，回到前台时页面会自动恢复轮询或重连；长时间挂起后报价未刷新时手动下拉/刷新 MiniApp 视图即可。
 - **大图表与多窗格**：手机窄屏下 `/charts` 顶部工具栏可横向滚动，次要控件折叠为图标；底部栏和侧边栏自动适配移动端。远控流量消耗比纯文字会话高，移动网络下建议单图或少量指标看盘。
 
-## 5. 远控下单安全纪律（手机/浏览器必读）
+## 5. 远控下单安全纪律（手机/浏览器）
 
-手机屏幕小、容易误触，且远控网络链更长。在远控客户端上做任何与交易相关的操作，必须遵守以下纪律：
+手机端屏幕较小、误触风险较高，且远控网络链路更长。在远控客户端进行与交易相关的操作时，须遵守以下纪律：
 
-1. **默认只读 MCP**：桌面 `app.json` 的 MCP 配置默认写 `"OPENALGO_MCP_READ_ONLY": "1"`。这样在远控会话里指挥 Agent 分析行情时，Agent 根本看不到下单工具（仅 37 个只读工具）。不要图省事在远控会话里临时关掉只读。
-2. **默认 Analyzer 模拟验证**：在手机上点击下单前，先确认顶部模式开关是 **`Analyze`** 徽标，并顺手在对话里让 Agent 调只读的 `analyzer_status` 复核一次。`analyzer_toggle` 是写工具，只读 MCP 下本来就调不动，切换模拟/实盘由你本人在已登录 UI 上明确操作。
+1. **默认只读 MCP**：桌面 `app.json` 的 MCP 配置默认写 `"OPENALGO_MCP_READ_ONLY": "1"`。这样在远控会话里指挥 Agent 分析行情时，Agent 根本看不到下单工具（仅 37 个只读工具）。不应为简化操作在远控会话中临时关闭只读。
+2. **默认 Analyzer 模拟验证**：在手机上点击下单前，先确认顶部模式开关是 **`Analyze`** 徽标，并通过会话让 Agent 调用只读的 `analyzer_status` 复核一次。`analyzer_toggle` 是写工具，只读 MCP 模式下不可调用；切换模拟/实盘由用户本人在已登录 UI 上操作。
 3. **实盘下单四要素逐项核对**：在手机上按 **Place Order** 前，逐一核对：
-   - 合约代码与交易所（别把相似合约代码下错）；
-   - 方向 `BUY` / `SELL`（期货开仓、平仓方向不要弄反）；
-   - 数量（手数，注意是否误输多个 0）与价格类型（`MARKET` 市价滑点 vs `LIMIT` 限价）；
+   - 合约代码与交易所（避免误选相似合约代码）；
+   - 方向 `BUY` / `SELL`（期货开仓、平仓方向避免方向错误）；
+   - 数量（手数，检查是否多输零位）与价格类型（`MARKET` 市价滑点 vs `LIMIT` 限价）；
    - 当前账户模式（`Analyze` 还是 `Live`、`TqKq simulation` 还是 `TqAccount live`、`auto` 还是 `semi_auto`）。
    能开 `semi_auto`（人工审批）时，让实盘请求先进入 Action Center 二次确认。
 4. **超时 `retry_safe: false` 绝不重发**：在弱网远控下超时概率更高。一旦下单返回 `retry_safe: false`（或界面提示超时/网络错误但状态不明），**绝不再点第二次下单**。先查 Orderbook、Positions，或调 `get_order_book`、`get_trade_book`、`get_position_book` 核实真实挂单与成交后再人工处理。
 5. **不在公共网络与公共设备保存密钥**：不要在公共 Wi-Fi 下登录券商或操作远控下单；不要在公用电脑浏览器保存 NSH 配对凭据、OpenAlgo 密码或 API Key。用完在桌面 **设置 → 设备与聊天应用 → 浏览器与已配对设备** 卡片中对不再使用的客户端点 **撤销（Revoke）** 解除配对。
 
-## 常见卡点与下一步
+## 常见问题与后续步骤
 
-- 手机浏览器打开后页面白屏或所有接口报网络错误：确认你是通过 NSH 远控 WebUI 内的 MiniApp 入口打开，而不是直接访问某个旧的 `http://127.0.0.1:5000` 或收藏的旧端口链接；排查见 [故障排查与 FAQ](troubleshooting-and-faq.md)。
-- 外链点了没反应：检查浏览器是否拦截弹窗，并确认在桌面原生 MiniApp 中对比测试；更多见 [故障排查与 FAQ](troubleshooting-and-faq.md)。
+- 手机浏览器打开后页面白屏或所有接口报网络错误：确认通过 NSH 远控 WebUI 内的 MiniApp 入口打开，而不是直接访问某个旧的 `http://127.0.0.1:5000` 或收藏的旧端口链接；排查见 [故障排查与 FAQ](troubleshooting-and-faq.md)。
+- 外链点击无响应：检查浏览器是否拦截弹窗，并确认在桌面原生 MiniApp 中对比测试；更多见 [故障排查与 FAQ](troubleshooting-and-faq.md)。
 - 下一步：配置多语显示看 [多语与词表扩展](i18n.md)；了解目录、升级保留与备份看 [目录与备份](directories-and-backup.md)。

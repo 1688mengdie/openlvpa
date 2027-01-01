@@ -1,16 +1,16 @@
 # 首次运行：OpenAlgo MiniApp、`/setup` 与 API Key
 
-本篇带你完成从打开 OpenAlgo MiniApp、创建管理员账户、生成 API Key 到切换简体中文/繁体中文/英文的完整首启流程。
+本篇说明从打开 OpenAlgo MiniApp、创建管理员账户、生成 API Key 到切换简体中文/繁体中文/英文的完整首启流程。
 
 ## 1. 打开 OpenAlgo MiniApp
 
 ### 1.1 从哪里打开
 
 1. 启动 NSH 桌面端，在左侧主侧边栏点击「空间」（内置 MiniApp 列表）。
-2. 在应用列表中找到 **OpenAlgo 算法交易**（英文：`OpenAlgo Algorithmic Trading`），点击卡片即可在内嵌视图打开；也可以通过卡片菜单在独立原生窗口中打开（方便多屏看盘）。
-3. 若你经常看盘，可在卡片菜单中选择固定/置顶，或添加到系统启动器；以后从侧边栏快捷方式直接打开同一个 MiniApp。
+2. 在应用列表中找到 **OpenAlgo 算法交易**（英文：`OpenAlgo Algorithmic Trading`），点击卡片即可在内嵌视图打开；也可以通过卡片菜单在独立原生窗口中打开（便于多屏查看行情）。
+3. 若需频繁查看行情，可在卡片菜单中选择固定/置顶或添加到系统启动器，之后从侧边栏快捷方式打开同一 MiniApp。
 
-### 1.2 首次打开时后台发生了什么（无需手工干预）
+### 1.2 首次打开时的后台启动流程（无需手工干预）
 
 1. 宿主加载 `<MiniApp根>\source\worker.js` 启动 JS worker，并执行释放后的 `ui.js` 引导壳。
 2. 引导壳通过 `window.app.shell.exec(['python/python.exe', 'openalgo_start.py'])` 调用 MiniApp 自带的托管 Python 启动后端，工作目录设为 MiniApp 根目录（后端进程内部再切到 `app/`）。
@@ -35,7 +35,7 @@
 | Password（密码） | **至少 8 个字符**，且必须同时包含**大写字母、小写字母、数字**，以及 `!@#$%^&*` 中的一个**特殊字符** |
 | Confirm password（确认密码） | 与密码完全一致 |
 
-点击创建账户后登录进入 Dashboard（仪表盘）。请妥善记住密码；不要把账户密码写进提示词或截图发给别人。
+点击创建账户后登录进入 Dashboard（仪表盘）。妥善保管密码；不要将账户密码写入提示词或截图外发。
 
 > 注意：OpenAlgo 的登录密码和 `/apikey` 生成的 API Key 是两回事，券商接口密钥又是第三套凭据。三者分别管理。
 
@@ -65,7 +65,7 @@ API Key 的两个主要用途：
 - **订单模式（Order Mode）**：API Key 页面还可设置 `auto` 或 `semi_auto`：
   - `auto`：符合条件的请求立即进入当前生效的模拟（Analyzer）或实盘链路执行。
   - `semi_auto`：符合条件的实盘下单请求进入 **Action Center（操作中心）** 等待人工审批后才发单；`semi_auto` 下 API 也不能切换 Analyzer 开关，必须在已登录 UI 顶部手动切换。
-- **永不外泄**：不要把 API Key 写进公开 Issue、仓库文件、截图或群聊；怀疑泄露立即到 `/apikey` 重新生成。
+- **保密要求**：不得将 API Key 写进公开 Issue、仓库文件、截图或群聊；怀疑泄露立即到 `/apikey` 重新生成。
 
 ## 5. 切换简体中文 / 繁体中文 / 英文
 
@@ -81,7 +81,7 @@ OpenAlgo MiniApp 复用 OpenBitFun 内置 MiniApp 的**原生多语机制**（�
 
 词表位置与扩充方法见 [多语与词表扩展](../remote-i18n-ops/i18n.md)。
 
-## 6. 黄金 5 分钟首启检查清单
+## 6. 首启检查清单
 
 按顺序逐项打勾，全部通过说明 MiniApp 运行链路正常：
 
@@ -93,9 +93,9 @@ OpenAlgo MiniApp 复用 OpenBitFun 内置 MiniApp 的**原生多语机制**（�
 - [ ] **行情握手可用**：选择一个免密公共源（如 `cnhistory` 或 `binance`）完成券商登录，合约搜索能返回结果。
 - [ ] **确认处于安全模式**：开始任何下单尝试前先开启 Analyzer 模拟模式并核对 `Analyze` 徽标，Agent 侧 MCP 默认配置 `OPENALGO_MCP_READ_ONLY=1`。
 
-## 常见卡点与下一步
+## 常见问题与后续步骤
 
-- `/setup` 密码总提示不符合要求：检查长度是否满 8 位，是否同时包含大小写字母、数字和 `!@#$%^&*` 中的符号（不要用全角符号）。
+- `/setup` 密码提示不符合要求：检查长度是否满 8 位，是否同时包含大小写字母、数字和 `!@#$%^&*` 中的符号（不要用全角符号）。
 - 页面一直停在加载或启动报错：查看 `<MiniApp根>\logs\server.log` 与 `<MiniApp根>\logs\supervisor.log`，对照 [故障排查与 FAQ](../remote-i18n-ops/troubleshooting-and-faq.md)。
 - 下一步：
   - 配置行情与券商：[券商与数据源全景](brokers-and-data.md)

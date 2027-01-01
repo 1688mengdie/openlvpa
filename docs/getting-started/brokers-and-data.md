@@ -31,9 +31,9 @@ OpenLVPA 的券商与行情源统一走 OpenAlgo 原生机制：自建定制插�
 - 交易所代码统一为 `CRYPTO`。三家均为**公共只读行情源**：登录时请求各自公开服务器时间接口（Binance `/api/v3/time`、OKX `/api/v5/public/time`、Bybit `/v5/market/time`）确认可达，握手通过后返回 `"public-no-auth"` 作为上游会话 `auth` 列非空兼容值，**不需要交易所 API Key/Secret，也不执行下单**（`cnhistory`/`cnquotes` 登录握手同样真实请求公共行情如 `000001.SH` 快照）（下单接口返回不支持错误，绝不伪造成功）。
 - 原生数据通路走标准 `/api/v1/history`、`/api/v1/quotes` 等，由当前登录券商直接分发到对应插件 `BrokerData`：
   - **K 线历史与最新报价**：传标准周期（如 `1m`、`5m`、`15m`、`1h`、`4h`、`D`）。Binance 还会经后台 1m 同步把增量 1m 与 OI 持续落入本地 `crypto_1m.db`。
-  - **持仓量 `OI` 历史与实时快照**：三家原生历史 OI 端点最小粒度均为 `5m`（没有原生 `1m` OI 端点），与实时快照来自同一交易所官方接口体系（如 Binance `/futures/data/openInterestHist` 与 `/fapi/v1/openInterest`），**严禁跨所拼接差分**。查询 `1m` K 线时，插件取**本交易所同源 `5m` OI** 序列，用 `bisect` 取不晚于每根 `1m` K 线时间的最近一条真实 OI 观测做步进对齐，并设 **30 分钟（1800 秒）陈旧上界**：早于首个真实观测或距最近观测超过 30 分钟的 K 线返回 `null`（`None`），**不插值、不补零、不跨周期硬凑**。合并后的真实非空 OI 会回写本地 `feed_klines` 供后续读取（冲突更新不把已有非空 OI 覆盖为 NULL）；写库前检查 `disk_ok` 磁盘安全闸（可用空间低于 `OPENALGO_MIN_FREE_GB`，默认 20 GiB，时跳过落盘但仍返回真实查询结果）。
+  - **持仓量 `OI` 历史与实时快照**：三家原生历史 OI 端点最小粒度均为 `5m`（没有原生 `1m` OI 端点），与实时快照来自同一交易所官方接口体系（如 Binance `/futures/data/openInterestHist` 与 `/fapi/v1/openInterest`），**严禁跨所拼接差分**。查询 `1m` K 线时，插件取**本交易所同源 `5m` OI** 序列，用 `bisect` 取不晚于每根 `1m` K 线时间的最近一条真实 OI 观测做步进对齐，并设 **30 分钟（1800 秒）陈旧上界**：早于首个真实观测或距最近观测超过 30 分钟的 K 线返回 `null`（`None`），**不插值、不补零、不跨周期强行填充**。合并后的真实非空 OI 会回写本地 `feed_klines` 供后续读取（冲突更新不把已有非空 OI 覆盖为 NULL）；写库前检查 `disk_ok` 磁盘安全闸（可用空间低于 `OPENALGO_MIN_FREE_GB`，默认 20 GiB，时跳过落盘但仍返回真实查询结果）。
   - **逐笔成交 `aggTrades` 本地归档与读取（非 `/api/v1/history` 周期）**：`SUPPORTED_INTERVALS` 为上游原生 23 项周期，`POST /api/v1/history` **不接受 `interval="aggTrades"`**。逐笔成交由本地 Python 后台归档函数（`archive_agg_trades`/`archive_agg_trades_range`，受 `sync_1m` 调度与 `disk_ok` 磁盘安全闸保护，默认至少保留 20 GiB 可用空间，可用 `OPENALGO_MIN_FREE_GB` 调整）写入 `crypto_1m.db` 的 `agg_trades(symbol, trade_id, ts, price, qty, is_buyer_maker)` 表。读取用本地模块函数 `broker.cnhistory.hist1m.read.query_agg_trades(symbol, start_ms=None, end_ms=None, root=None, limit=None)`（`symbol` 传 `"BTCUSDT"` 等交易所原生代码，`start_ms`/`end_ms` 为毫秒；返回 `timestamp` 秒级、OHLC 均为该笔成交价、`volume=qty`、`oi=None`、`side` 由 `is_buyer_maker` 推出 `buy`/`sell`，无归档时返回带列空 DataFrame），不走私有 HTTP 接口。
-  - **外网可达性**：Binance U 本位 REST 依次尝试 `https://fapi.binance.com` → `https://www.binance.com`；若当前所选加密源域名完全不可达，接口如实返回连接错误，由用户切到可达的加密源重新登录，**不会跨源偷换数据，也不生成假行情、假 OI 或假成交**。
+  - **外网可达性**：Binance U 本位 REST 依次尝试 `https://fapi.binance.com` → `https://www.binance.com`；若当前所选加密源域名完全不可达，接口如实返回连接错误，由用户切到可达的加密源重新登录，**不会跨源替换数据，也不生成假行情、假 OI 或假成交**。
 
 ### 1.4 上游原生继承券商
 
@@ -46,7 +46,7 @@ OpenLVPA 的券商与行情源统一走 OpenAlgo 原生机制：自建定制插�
 ### 2.1 掘金 `cngm`
 
 1. **前置条件**：在 Windows 本机启动掘金终端，确认服务进程 `gmterm-serv` 正在运行且已登录掘金账号。
-2. **免 key 一键登录与凭据优先级**：`GUIDES` 中 `cngm` 的 `api_key`（标签 `GM Token`）与 `api_secret`（标签 `GM Account ID`）均 `required: False`，卡片可直接点击登录。`cngm/api/auth_api.py` `_credentials()` 先读环境变量与数据库 `api_key`/`api_secret`：已保存非空 GM Token 优先使用（`api_secret` 存 `account_id`）；未填 `api_key` 时自动通过 `gm_session.local_token()` 读取本机掘金终端 Token；`api_secret` 为空或为 `"market-only"` 时按纯行情会话处理（`account_id=None`）。
+2. **免 Key 直接登录与凭据优先级**：`GUIDES` 中 `cngm` 的 `api_key`（标签 `GM Token`）与 `api_secret`（标签 `GM Account ID`）均 `required: False`，卡片可直接点击登录。`cngm/api/auth_api.py` `_credentials()` 先读环境变量与数据库 `api_key`/`api_secret`：已保存非空 GM Token 优先使用（`api_secret` 存 `account_id`）；未填 `api_key` 时自动通过 `gm_session.local_token()` 读取本机掘金终端 Token；`api_secret` 为空或为 `"market-only"` 时按纯行情会话处理（`account_id=None`）。
 3. **死桥复用修复与 `account_id` 边界**：`gm_session.py` 识别桥接断连特征并重建会话。行情、K 线与 `oi` 查询不要求 `account_id`；原生下单需要明确资金账号，若未在 API Secret 字段保存 `account_id` 会返回明确的 400 提示，不会向空账户发单。
 4. **真实持仓量与映射**：普通合约（如 `rb2410` → `SHFE.rb2410`）与主连（`RB0` ↔ `SHFE.RB0`）映射一致；历史与报价 `oi` 来自掘金真实返回，缺失时为 `null`。
 5. **未启动掘金终端时的表现**：`authenticate_broker` 明确返回取 token 失败错误，**不会假登录成功**。排查顺序：先启动掘金终端并登录 → 检查 `gmterm-serv` 进程存在 → 回到 `/broker` 重新发起登录。
@@ -65,7 +65,7 @@ OpenLVPA 的券商与行情源统一走 OpenAlgo 原生机制：自建定制插�
    - **三项都非空**：创建 `TqAccount(broker_id, account_id, account_password)`（**实盘账户**）。
    - **未全部填写（留空）**：创建 `TqKq()`，走**快期模拟账户**。
    - 修改 `app/.env` 后需重启 OpenAlgo MiniApp 后端使会话按新模式重建。新手务必先确认处于 `TqKq simulation` 且开启 Analyzer 再测试下单。
-3. **合约主表与真实历史**：合约表来自官方 `tqsdk` 会话的 `query_quotes` 与 `query_symbol_info`（取真实 `volume_multiple`、`price_tick` 写入乘数与最小价位），不猜候选代码、不写死 `lotsize=1`、不清空全表，仅按 `(symbol, exchange)` upsert。历史 K 线时区按 `+08:00` 对齐 epoch；取数使用 tqsdk 底层 `set_chart`（单页 `view_width <= 10000`，配合 `focus_datetime`/`focus_position` 时间游标）逐页向更早历史翻页，游标严格递减，遇到空页、游标停滞或超时即停，不依赖专业版 `tq_dl` 的 `DataDownloader`/`get_kline_data_series`；免费版权限或服务端不再提供更早区间时如实返回已有真实区间，不补造数据。
+3. **合约主表与真实历史**：合约表来自官方 `tqsdk` 会话的 `query_quotes` 与 `query_symbol_info`（取真实 `volume_multiple`、`price_tick` 写入乘数与最小价位），不推测候选代码、不写死 `lotsize=1`、不清空全表，仅按 `(symbol, exchange)` upsert。历史 K 线时区按 `+08:00` 对齐 epoch；取数使用 tqsdk 底层 `set_chart`（单页 `view_width <= 10000`，配合 `focus_datetime`/`focus_position` 时间游标）逐页向更早历史翻页，游标严格递减，遇到空页、游标停滞或超时即停，不依赖专业版 `tq_dl` 的 `DataDownloader`/`get_kline_data_series`；免费版权限或服务端不再提供更早区间时如实返回已有真实区间，不补造数据。
 4. **主动买卖 `delta` 的盘口价差估算**：上游 `tqsdk` 原生不提供全市场逐笔 `delta`/`side`，插件在 `_shared/delta_est.py` 按成交价与买一/卖一价差估算主动买卖方向，写入独立 WAL SQLite 库 `cn_delta_est.db`（默认 `<MiniApp根>\app\db\history_1m\cn_delta_est.db`），满足买卖量与成交量守恒（`delta = buy - sell`），并在结果中标注 `delta_source="quote_rule_estimated"`。**只累积在线会话之后的实时数据**，未在线时段 `delta` 为 `null`，绝不伪造更早历史或补 0。
 
 ### 2.3 `cnhistory` 与 `cnquotes` 的分工
@@ -97,7 +97,7 @@ OpenLVPA 的券商与行情源统一走 OpenAlgo 原生机制：自建定制插�
 
 ### 4.1 7 家自建源按登录方式分三组
 
-1. **6 家免 key 直登源（`cngm`、`cnhistory`、`cnquotes`、`binance`、`okx`、`bybit`）**
+1. **6 家免 Key 直接登录源（`cngm`、`cnhistory`、`cnquotes`、`binance`、`okx`、`bybit`）**
    - 前端 `BrokerSelect.tsx` 对精确这 6 个 ID 判断 `broker.configured || [...6个ID].includes(broker.id)`，即使尚未保存 `api_key` 也显示可点击的登录主按钮；后端 `utils/broker_keys.py` `_resolve_or_refuse` 与 `pin_keys_for` 在这 6 个源 `resolve` 不到已保存密钥时返回空 `BrokerKeys` 仅作本次登录上下文放行（`resolve` 函数本体未改，`pin_keys_for` 的跨券商 pin 仍按原生规则拒绝）。
    - 在 `/broker`（**Broker**）页点对应 **Login with ...** 按钮即可发起登录。注意单次登录请求必须在 **10 分钟**有效期内完成回调；超时或重复打开旧链接报 `BrokerLoginRefused` 时，回 `/broker` 重新点一次登录。
 2. **`cntqsdk` 天勤（需先保存账号密码，`sign_in: "saved_keys"`）**
@@ -107,18 +107,18 @@ OpenLVPA 的券商与行情源统一走 OpenAlgo 原生机制：自建定制插�
 
 ### 4.2 外部 OAuth 券商在 MiniApp 与系统浏览器中的完整操作步骤
 
-部分上游继承券商或外部 OAuth 模式会返回跳往券商授权服务器的跨源 `https://...` `Location`。由于上游 `brlogin.py` `_broker_callback` 强制要求**同一 Cookie 容器**内同时具备 OpenAlgo 登录态（`"user" in session`）和发起登录时写入的 `broker_login` nonce，MiniApp 对这类跨源 OAuth 跳转采用「系统浏览器原生页闭环」而不是把外部授权 URL 硬塞进 `srcdoc`（否则换到系统浏览器打开时 Cookie 不同会导致 403 或重定向循环）：
+部分上游继承券商或外部 OAuth 模式会返回跳往券商授权服务器的跨源 `https://...` `Location`。由于上游 `brlogin.py` `_broker_callback` 强制要求**同一 Cookie 容器**内同时具备 OpenAlgo 登录态（`"user" in session`）和发起登录时写入的 `broker_login` nonce，MiniApp 对这类跨源 OAuth 跳转采用「系统浏览器原生页闭环」而不是把外部授权 URL 直接嵌入 `srcdoc`（否则换到系统浏览器打开时 Cookie 不同会导致 403 或重定向循环）：
 
 1. **在 MiniApp 内发起**：在 OpenAlgo 界面 `/broker` 找到该 OAuth 券商，点击登录。上游 `startSignIn` 返回 `started.url` 后，`BrokerSelect.tsx` 处的跳转已被 `locationRewrites` 转为调用 `globalThis.__openalgoBrokerLoginUrl(started.url)`（由 `entry.tsx` 的 `OpenAlgoNavBridge` 绑定到 `__openalgoOpenBrokerLogin`）。
 2. **相对/回环与跨源分流**：`__openalgoOpenBrokerLogin` 对相对路径或回环 URL 直接通过桥 `fetch`（带 worker Cookie 与 CSRF）承接 JSON/表单/TOTP；若收到跨源外部 OAuth `Location` 或目标非 loopback，则通过 `window.app.call('backendInfo')` 向 `worker.js` 取得真实 `{ baseUrl: "http://127.0.0.1:<port>" }`，并调用 `window.app.system.openExternal(baseUrl + "/broker")` **在系统默认浏览器顶层打开后端原生 React `/broker` 页面**（路由 `blueprints/react_app.py` `react_broker`）。
 3. **在系统浏览器内完成登录与授权**：
-   - 若该系统浏览器尚未登录 OpenAlgo，会进入原生登录页——输入你在 `/setup` 创建的管理员用户名与密码登录；
+   - 若该系统浏览器尚未登录 OpenAlgo，会进入原生登录页——输入在 `/setup` 创建的管理员用户名与密码登录；
    - 进入系统浏览器的 `/broker` 页面后，再次点击该券商的登录按钮：这次 OAuth 授权 URL 的 `state`/`broker_login` nonce 写入的是系统浏览器 Cookie，OpenAlgo 登录 session 也在系统浏览器 Cookie 中，券商授权后回调 `/<broker>/callback` 回到系统浏览器同一 Cookie 容器，校验通过并入库 token；
    - 看到回调成功/跳转 Dashboard 后即可关闭该授权标签页。
 4. **回到 MiniApp 后自动/引导同步会话**：
    - `entry.tsx` 通过模块级 `bindActivateOnce` 单次注册宿主桥 `app.onActivate`，并监听窗口 `focus`/`visibilitychange`（≥30 秒节流，无 `setInterval` 轮询），切回 MiniApp 窗口即触发恢复函数 `resumeBrokerAfterReturn`；
    - 若 MiniApp 桥会话已经登录（`/auth/session-status` 返回已认证），直接调用 `syncBrokerSession()` 从 session 拉取 `api_key` 与券商信息更新 `useAuthStore`；
-   - 若 MiniApp 桥会话尚未登录（`!authenticated`），界面弹出可关闭的轻提示引导你点击「登录以同步」：在 MiniApp 内原生 `/login` 页用 OpenAlgo 用户名密码登录一次即可（上游 `blueprints/auth.py` `login()` 成功时会自动调用 `_try_resume_broker_session(username)` 从数据库把该用户的券商 token 恢复到 session）；
+   - 若 MiniApp 桥会话尚未登录（`!authenticated`），界面弹出可关闭的轻提示引导用户点击「登录以同步」：在 MiniApp 内原生 `/login` 页用 OpenAlgo 用户名密码登录一次即可（上游 `blueprints/auth.py` `login()` 成功时会自动调用 `_try_resume_broker_session(username)` 从数据库把该用户的券商 token 恢复到 session）；
    - 若已登录且处于待同步窗口内，前端会单次调用 `POST /auth/broker/resume` 把数据库 token 恢复到当前 session（该接口上游限流 `5/minute; 25/hour`：返回 `429` 时前端冷却 10 分钟不再自动重试，返回 `401` 也不循环重试），成功后刷新状态。
 
 ### 4.3 远控（手机 App / 远端浏览器）下做外部 OAuth 的边界
@@ -135,7 +135,7 @@ OpenLVPA 的券商与行情源统一走 OpenAlgo 原生机制：自建定制插�
 - **界面入口**：在 `/charts` 顶部工具栏点击合约名称打开符号搜索框，或在 Watchlist 添加符号搜索。建议先执行一次主合约下载待合约表入库后再搜索；手动输入代码时按合约表 `symbol` 精确大小写填写（如 `CZCE` + `CF601`、`SHFE` + `rb2606`、`CRYPTO` + `BTCUSDT`），`exchange` 传大写标准代码。
 - **MCP 工具（供 Agent 调用）**：`search_instruments`、`get_symbol_info`、`get_available_intervals`、`get_quote`/`get_multi_quotes`。确保 MCP 读取的 `openalgo-runtime.json` `port` 与当前运行实例一致，且当前会话已登录目标券商。
 
-## 常见卡点与下一步
+## 常见问题与后续步骤
 
 - 掘金登录报取本地 token 失败：启动掘金终端并登录，确认 `gmterm-serv` 在运行后重试，或在 `/broker/config` 显式粘贴有效 GM Token。
 - 天勤提示未配置凭据：在 `/broker/config` 给 `TqSdk 天勤` 保存 `TqSdk Account` 与 `TqSdk Password` 后再登录；想切回模拟但仍在实盘模式时，检查 `app/.env` 是否残留 `TQ_BROKER_ID`/`TQ_ACCOUNT_ID`/`TQ_ACCOUNT_PASSWORD` 三行，清空后重启 MiniApp。

@@ -64,14 +64,14 @@
    - **处理**：新建会话时把会话模式切换为 `Standard`（标准）、`Ultimate`（极致）或 `Creative`（创造），再测试 MCP。
 2. **`args` 参数数量或层级写错（预置是 3 个元素）**：
    - 预置配置 `args` 为 **3 个元素**：`["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]`。
-   - 原生 `app/mcp/mcpserver.py` 是 **100% 上游原文、零补丁**：它要求 `sys.argv[1]` 是平台 API Key、`sys.argv[2]` 是后端 host URL，自身在 `len(sys.argv) < 3` 时会直接抛 `ValueError`，且**不读取 `API_KEY` 环境变量**。如果你绕过包装器直接让 `mcpserver.py` 无参或只带 1 个参数启动，就会触发这个原生参数报错。
+   - 原生 `app/mcp/mcpserver.py` 是 **100% 上游原文、零补丁**：它要求 `sys.argv[1]` 是平台 API Key、`sys.argv[2]` 是后端 host URL，自身在 `len(sys.argv) < 3` 时会直接抛 `ValueError`，且**不读取 `API_KEY` 环境变量**。若绕过包装器直接 `mcpserver.py` 无参或只带 1 个参数启动，就会触发这个原生参数报错。
    - 正常预置启动的是包装器 `openalgo_start.py --mcp`：包装器函数 `run_mcp` 在子进程内读 `<MiniApp根>/openalgo-runtime.json` 的 `port`、从本地 `app/db/openalgo.db` 解密平台 API Key，再把 `sys.argv` 组装成 3 项后同进程执行原生 `mcpserver.py`。
    - 不要往 `args` 里手填明文 API Key 或写死的 `http://127.0.0.1:<某固定端口>`，也不要只改 `mcpserver.py` 路径而漏掉 `--mcp`。
 3. **`command` 路径不对**：`command` 必须指向 MiniApp 自带的托管 Python `<MiniApp根>\python\python.exe`，不要用系统 `python.exe`（系统 Python 没装 `tqsdk`、数据库与 OpenAlgo 运行依赖，会报 `ModuleNotFoundError`）。
 4. **配置文件层级嵌套写错**：
-   - 若你手改的是文件 `<用户配置根>\config\app.json`（Windows 默认 `%APPDATA%\openbitfun\config\app.json`），外层键是 `"mcp_servers": { "mcpServers": { "openalgo": { ... } } }`。
-   - 若你在 NSH 界面 **设置 → MCP 服务器 → JSON 视图** 里编辑，顶层只有 **`{"mcpServers": { ... }}`**（不带外层 `mcp_servers`）。两处混抄会导致嵌套多一层或缺一层，MCP 服务无法识别。
-5. **MCP 状态 `Failed`：查看 `statusMessage` 里的三条双语提示对号入座**：
+   - 手工修改文件为 `<用户配置根>\config\app.json`（Windows 默认 `%APPDATA%\openbitfun\config\app.json`），外层键是 `"mcp_servers": { "mcpServers": { "openalgo": { ... } } }`。
+   - 在 NSH 界面 **设置 → MCP 服务器 → JSON 视图** 里编辑，顶层只有 **`{"mcpServers": { ... }}`**（不带外层 `mcp_servers`）。两处结构混用会导致嵌套多一层或缺一层，MCP 服务无法识别。
+5. **MCP 状态 `Failed`：查看 `statusMessage` 里的三条双语提示逐项处理**：
    包装器 `openalgo_start.py` `run_mcp` 在进入 `mcpserver.py` 之前若检查失败，会向 stderr 写一条中英双语提示并以退出码 `1` 结束进程，原生握手失败进入 `MCPServerStatus::Failed`（不会回退 `5000`，也不会用假 Key 伪造连接）。宿主 `src/crates/services/services-integrations/src/mcp/server/process.rs` 的 `stderr_tail` 会收集 stderr 尾部 2048 字节并在握手失败 EOF 收尾后拼入 `status_message`，前端通过 `statusMessage` 展示在原生详情弹窗。点击服务器名称区域或右侧「… → 详情」打开详情弹窗，按提示处理：
 
    | `statusMessage` 中出现的提示（英文对照） | 具体含义 | 处理方法 |
@@ -111,15 +111,15 @@
 
 **症状**：MCP 能正常连上，`tools/list` 返回 **37** 个工具而不是源码里统计的 51 个。
 
-**底层原因**：这是你（或默认安全模板）配置了 `"OPENALGO_MCP_READ_ONLY": "1"` 的正常保护结果。`mcpserver.py` 判断真值集合为 `{"1","true","yes","on"}`（不区分大小写），把 `write=True` 或 `destructive=True` 的 **14 个写工具**过滤掉，且这些工具**根本不注册进 `tools/list`**（不是调用时才报权限错误）：
+**底层原因**：由用户或默认模板配置了 `"OPENALGO_MCP_READ_ONLY": "1"` 的正常保护结果。`mcpserver.py` 判断真值集合为 `{"1","true","yes","on"}`（不区分大小写），把 `write=True` 或 `destructive=True` 的 **14 个写工具**过滤掉，且这些工具**根本不注册进 `tools/list`**（不是调用时才报权限错误）：
 
 - `orders` 工具集全部 11 个（含 `place_order`、`place_smart_order`、`place_basket_order`、`modify_order`、`cancel_order`、`cancel_all_orders`、`close_all_positions`、`analyzer_toggle` 等；注意 `analyzer_toggle` 因改动账户模式被归为写工具）；
 - `utility` 工具集里的 3 个外发告警工具（`send_telegram_alert`、`send_slack_alert`、`send_discord_alert`）。
 
 **处理**：
 
-- 做研究、看盘与军团量价分析时，**保持只读开启就是最佳状态**，可用工具是 `orders` 之外的 37 个只读工具（含 `account` 9 个、`marketdata` 17 个、`research` 9 个、`utility` 2 个）。
-- 若确认需要在受控环境中让 Agent 用写工具：先在 Analyzer 模拟模式下验证，再到 MCP 配置 `env` 中移除 `OPENALGO_MCP_READ_ONLY`（或设为 `"0"`），保存后重连 MCP。实盘环境不建议对 Agent 关闭只读保护，配合 `semi_auto` 人工审批更稳。
+- 做研究、看盘与军团量价分析时，**建议保持只读开启**，可用工具是 `orders` 之外的 37 个只读工具（含 `account` 9 个、`marketdata` 17 个、`research` 9 个、`utility` 2 个）。
+- 若确认需要在受控环境中让 Agent 用写工具：先在 Analyzer 模拟模式下验证，再到 MCP 配置 `env` 中移除 `OPENALGO_MCP_READ_ONLY`（或设为 `"0"`），保存后重连 MCP。实盘环境不建议对 Agent 关闭只读保护，配合 `semi_auto` 人工审批。
 
 ### FAQ-3：想按工具集裁剪工具，结果工具数变 0 或比预期少 {#faq-3}
 
@@ -152,15 +152,15 @@
 **底层原因（源码精确机制）**：
 
 1. **`.builtin-manifest.json` 的 `version` + `hash` 命中 Skip**：内置播种器比较落点 `<MiniApp根>\.builtin-manifest.json` 里的 `version` 与 `hash` 和安装包内置资产是否完全一致，完全一致就 `Skip` 不重写。
-2. **本地定制覆盖标记 `local_override`**：若你之前用创造模式或自定义工具改过内置 MiniApp 源文件并触发了 `local_override` 标记，`builtin.rs` 会返回 `PreservedLocalOverride` **故意保留本地版本不覆盖**，只在详情里显示有新版本可更新。
-3. **打开的不是同一个落点**：你可能改了/看的是 A 目录（例如开发模式或自定义 `OPENBITFUN_USER_ROOT` 启动的实例），而正式桌面端读的是共享目录 `%APPDATA%\openbitfun\data\miniapps\openalgo`。
+2. **本地定制覆盖标记 `local_override`**：若你之前用创造模式或自定义工具改过内置 MiniApp 源文件并触发了 `local_override` 标记，`builtin.rs` 会返回 `PreservedLocalOverride` **按设计保留本地版本不覆盖**，只在详情里显示有新版本可更新。
+3. **打开的不是同一个落点**：修改或查看的可能是 A 目录（例如开发模式或自定义 `OPENBITFUN_USER_ROOT` 启动的实例），而正式桌面端读的是共享目录 `%APPDATA%\openbitfun\data\miniapps\openalgo`。
 
 **处理步骤（安全、不删共享根）**：
 
 1. 先核实当前 MiniApp 的真实目录：查看正在运行的桌面进程环境或打开 `<MiniApp根>`（默认 `%APPDATA%\openbitfun\data\miniapps\openalgo`）查看 `.builtin-manifest.json` 与 `source\ui.js` 的修改时间。
 2. 在 NSH 中打开「空间」→ 点 OpenAlgo 卡片菜单进入 **详情 / Manage**，查看版本信息及是否标记了本地修改（`local_override`）。
 3. 若确认是自己不再需要的 `local_override` 本地改动，在详情页通过宿主提供的「恢复内置版本 / 重置为内置」类入口清除本地覆盖标记（或在备份后按 [目录与备份](directories-and-backup.md) 第 6.3 节仅重置 `data\miniapps\openalgo` 这一个目录，让新版安装包完整重释放）。
-4. **绝对不要**为了「刷新一下」去删整个 `%APPDATA%\openbitfun` 用户配置根——那会连同你的 `agents\`、模型配置、`config\app.json` 一起删掉。
+4. **禁止**为刷新界面而删除整个 `%APPDATA%\openbitfun` 用户配置根——那会连同你的 `agents\`、模型配置、`config\app.json` 均被一并删除。
 
 ### FAQ-6：不确定自己打开的 MiniApp 目录与版本落点 {#faq-6}
 
@@ -176,7 +176,7 @@ Get-Content (Join-Path $MiniRoot 'openalgo-runtime.json') -Raw
 Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWriteTime, Length
 ```
 
-对比你在界面里看到的版本/界面布局与 `ui.js` 最后修改时间是否吻合本次安装时间。
+对比界面中看到的版本/界面布局与 `ui.js` 最后修改时间是否吻合本次安装时间。
 
 ### FAQ-7：OpenAlgo MiniApp 打不开、提示启动失败或一直转圈 {#faq-7}
 
@@ -184,7 +184,7 @@ Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWrit
 
 **正确定位步骤**：
 
-1. **先看 MiniApp 自身日志（最准确的一手报错）**：
+1. **优先查看 MiniApp 自身日志（直接报错来源）**：
    - `<MiniApp根>\logs\server.log`：Flask-SocketIO 后端子进程的真实 stdout/stderr，Python 异常堆栈（缺模块、数据库损坏、密钥解密失败、端口绑定失败）都写在这里。
    - `<MiniApp根>\logs\supervisor.log`：后端 supervisor 进程的启动/拉起日志。
    - `<MiniApp根>\app\log\` 下 OpenAlgo 应用自身的日志文件（按日期/类型命名）。
@@ -228,12 +228,12 @@ Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWrit
 
 **症状与底层原因**：
 
-- 报错「请输入 GM Token（api_key）或启动并登录本机掘金终端后重试」：说明你没在 Broker Configuration 填 `BROKER_API_KEY`（GM Token），且自动调 `local_token` 从本机掘金终端取 token 也没拿到——**99% 是本机掘金终端 `gmterm-serv` 没启动或没登录**。
+- 报错「请输入 GM Token（api_key）或启动并登录本机掘金终端后重试」：表示未在 Broker Configuration 填 `BROKER_API_KEY`（GM Token），且自动调 `local_token` 从本机掘金终端取 token 也未获取到——**通常为本机掘金终端 `gmterm-serv` 未启动或未登录**。
 - 报错含 `connection refused`、`10061`、`serv_addr`、`bridge process exited`、`broken pipe`、`无法连接到终端服务`：说明掘金本地 RPC 终端服务地址不可达或桥接子进程曾经退出。
 
 **处理步骤**：
 
-1. 启动本机**掘金量化终端**并用你的掘金账号登录成功（仅启动 OpenLVPA 不会替你启动掘金终端）。
+1. 启动本机**掘金量化终端**并使用掘金账号登录（启动 OpenLVPA 不会自动启动掘金终端）。
 2. 打开任务管理器或用 PowerShell 确认掘金终端服务进程存在（进程名常见为 `goldminer3.exe`、`gmterm-serv.exe`）：
 
    ```powershell
@@ -251,7 +251,7 @@ Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWrit
 1. **账号密码含义**：`cntqsdk` 界面上的 API Key（`BROKER_API_KEY`）和 Secret（`BROKER_API_SECRET`）是**天勤（快期）账户的用户名和密码**（传给 `TqAuth`），不是期货公司资金账号密码。填反或拿期货资金账号填进去会导致 `TqAuth` 鉴权失败。
 2. **`TqKq`（快期模拟）与 `TqAccount`（实盘）切换在 `app/.env`**：
    - `app\.env` 中 `TQ_BROKER_ID`、`TQ_ACCOUNT_ID`、`TQ_ACCOUNT_PASSWORD` **三个都非空**才进入 `TqAccount` 实盘模式；任一留空即回退 `TqKq()` 模拟模式。
-   - 若你以为自己在模拟盘，却发现单子去了实盘期货户（或反之），立即打开 `<MiniApp根>\app\.env` 检查这三行 `TQ_*` 值，改对后重启 OpenAlgo MiniApp 后端再登录。
+   - 若实际模式与预期模拟/实盘不符，立即打开 `<MiniApp根>\app\.env` 检查这三行 `TQ_*` 值，修正后重启 OpenAlgo MiniApp 后端再登录。
    - 天勤账号密码独立登录，**不需要掘金终端运行**；不启动掘金终端不影响 `cntqsdk` 行情与持仓量链路。
 3. **网络与时间同步**：天勤服务器对本地系统时间偏差敏感。若系统时间慢/快几分钟导致握手或行情异常，在 Windows「日期和时间设置」开启自动同步时间后再重试。
 
@@ -260,7 +260,7 @@ Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWrit
 **底层原因**：
 
 - **Token 生命周期与日切**：期货券商会话通常每日结算后（日切）或券商服务器维护后作废；掘金 GM Token 到期、天勤日切重连都会导致旧会话失效。OpenAlgo 自身的网页登录状态还没过期时，券商 Token 也可能已失效。
-- **10 分钟登录窗口**：从 `/broker` 点「Login with ...」生成的一次性登录状态有效期只有 **10 分钟**，且只能用一次、要求同一浏览器来源。放久了再点回调链接或分享给别人点都会被拒（提示「This broker login was not started from OpenAlgo...」）。
+- **10 分钟登录窗口**：从 `/broker` 点「Login with ...」生成的一次性登录状态有效期只有 **10 分钟**，且只能用一次、要求同一浏览器来源。超时后再次访问或转发他人访问均会被拒绝（提示「This broker login was not started from OpenAlgo...」）。
 - **单实例单活跃券商会话**：OpenAlgo 一个实例同一时间只连一个券商账户。在 `/broker` 切换券商时若有旧策略或 Agent 在后台持续调接口，切换中途失败会保留旧会话。
 
 **处理**：到 `/broker` 重新发起登录；日切或收盘后先暂停 Python 策略/OpenScript 部署与 MCP 写操作，完成重新登录、确认 Dashboard 资金刷新后再恢复。
@@ -269,25 +269,25 @@ Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWrit
 
 ### FAQ-12：四象/乾坤指标不出线、空白或表格显示「无主动买卖量数据」 {#faq-12}
 
-**底层原因（代码口径）**：四象和乾坤都严格遵循「缺真实数据不伪造、不补零」。它们的 `P`（OI 差分）与 `N`（`delta`）任何一方为 `null` 时，`JD = P + N` 和 `JK = P - N` 都不会计算（保持 `null`）。在 OpenAlgo 指标契约里 `null` 代表缺口（gap），图表自然画不出连续线。
+**底层原因（代码口径）**：四象和乾坤都严格遵循「缺真实数据不伪造、不补零」。它们的 `P`（OI 差分）与 `N`（`delta`）任何一方为 `null` 时，`JD = P + N` 和 `JK = P - N` 都不会计算（保持 `null`）。在 OpenAlgo 指标契约里 `null` 代表缺口（gap），图表不绘制连续线。
 
 **逐项定位**：
 
 1. **当前合约本身不支持 `oi`/`delta`**：股票现货、指数没有期货持仓量概念，部分指标选择器（如原生 Open Interest）对 cash/index 直接抑制 OI；四象/乾坤需要选期货合约或加密永续合约。
 2. **天勤 `delta` 是实时盘口估算，不补更早历史**：
    - `delta_est.py` 只有当报价里同时有有效最新价 `ltp`、买一 `bid`、卖一 `ask` 且满足 `ask >= bid` 时，才按「成交价 ≥ 卖一记主动买、≤ 买一记主动卖」累积进 `cn_delta_est.db`。
-   - 刚启动天勤会话时，**今天早盘更早的几小时如果后端不在线就没有快照记录**，那段历史的 `delta` 就是缺口。让天勤会话保持在线一段时间（四象/乾坤每 30 秒刷新一次），看实时新形成的 K 线或较晚时段。
+   - 刚启动天勤会话时，**今天早盘更早的几小时如果后端不在线就没有快照记录**，那段历史的 `delta` 就是缺口。保持天勤会话在线累积（四象/乾坤每 30 秒刷新一次），看实时新形成的 K 线或较晚时段。
    - 确认估算库文件已在生成：`<MiniApp根>\app\db\history_1m\cn_delta_est.db`（若设了 `OPENALGO_1M_DIR` 则在对应目录）。
 3. **掘金 `oi` 有但 `delta` 无**：掘金插件保证主连与普通合约历史带真实 `oi`，但某次历史响应若缺 `delta` 字段，四象/乾坤同样会因 `N === null` 显示缺口。此时先检查是否已登录 `cngm` 会话（未登录券商时数据源路由可能回退到 `cnhistory` 公共源，公共源历史未必有完整 `delta`）。
 4. **打开方式检查**：确认指标添加在期货合约的 `/charts` 图表上，且网络面板/后端日志没有鉴权失败（`/api/v1/history` 需要有效会话或 `apikey`；在 MiniApp 内由前端 `apiClient` 显式携带 `useAuthStore.apiKey` 作为 `apikey`（`AuthSync`/`syncBrokerSession` 会从 `/auth/session-status` 同步），若用外部网页直连则必须自己传 `apikey`）。
 
-**切记**：不要把 `null` 改成 `0` 来「让线出来」——`0` 会被当成真实的零变动数值，违背量价持仓分析的真实语义（见 [四象与乾坤专篇](../strategy/sixiang-qiankun.md)）。
+**注意**：不得将 `null` 改成 `0` 以强制显示曲线——`0` 会被当成真实的零变动数值，违背量价持仓分析的真实语义（见 [四象与乾坤专篇](../strategy/sixiang-qiankun.md)）。
 
 ### FAQ-13：持仓量出现假 `P` 跳变，或找不到 `/api/v1/orderflow` 接口 {#faq-13}
 
 **底层原因**：
 
-- **假 `P` 跳变**：把不同交易所或不同合约的 OI 序列拼在一起做差分（例如 A 段用币安 OI、B 段切到 OKX 或本地空档补 0）会算出虚假的巨额增减仓 `P`。OpenLVPA 的 OI 历史与实时快照来自同一交易所同一接口体系：三家原生历史 OI 端点最小粒度均为 `5m`（无原生 `1m` OI 端点），查询 `1m` K 线时用**同所 `5m` OI 最近真实观测**在 30 分钟陈旧上界内步进对齐（不插值、不补零、不跨所，超界或早于首个观测处为 `null`），合并后非空 OI 回写本地 `feed_klines`（写库前过磁盘安全闸）。如果你自己写外部脚本拼接数据，必须保证 `symbol`、合约月份与交易所来源一致。
+- **假 `P` 跳变**：把不同交易所或不同合约的 OI 序列拼在一起做差分（例如 A 段用币安 OI、B 段切到 OKX 或本地空档补 0）会算出虚假的巨额增减仓 `P`。OpenLVPA 的 OI 历史与实时快照来自同一交易所同一接口体系：三家原生历史 OI 端点最小粒度均为 `5m`（无原生 `1m` OI 端点），查询 `1m` K 线时用**同所 `5m` OI 最近真实观测**在 30 分钟陈旧上界内步进对齐（不插值、不补零、不跨所，超界或早于首个观测处为 `null`），合并后非空 OI 回写本地 `feed_klines`（写库前过磁盘安全闸）。外部脚本拼接数据时须保证 `symbol`、合约月份与交易所来源一致。
 - **`/api/v1/orderflow` 404**：OpenAlgo 不存在名为 `/api/v1/orderflow` 的原生路由。取 K 线与持仓量统一走原生 `POST /api/v1/history`，取逐笔成交读本地 SQLite 归档，不要请求或新增私有旁路路由。
 - **`interval` 传 `aggTrades` 报周期校验失败**：上游 `SUPPORTED_INTERVALS` 为原生 23 项（`1s`/`5s`/`10s`/`15s`/`30s`/`45s`/`1m`/`2m`/`3m`/`5m`/`10m`/`15m`/`20m`/`30m`/`1h`/`2h`/`3h`/`4h`/`D`/`W`/`M`/`Q`/`Y`），`HistorySchema` 与 `/api/v1/history` **不接受 `aggTrades` 周期**。
 
@@ -302,13 +302,13 @@ Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWrit
 
 1. **磁盘安全闸触发（最常见）**：同步器 `sync_1m.py` 每轮跑之前都检查 `disk_ok`——目标盘可用空间必须 ≥ `OPENALGO_MIN_FREE_GB`（默认 **20 GiB**）。低于阈值时日志会打警告 `1m sync paused: free disk ... below threshold` 并暂停写入以保护磁盘。查看 `<MiniApp根>\logs\server.log` 有无这行警告，清理磁盘或把 `OPENALGO_1M_DIR` 指向空间充足的大盘（改环境变量后需重启后端）。
 2. **同步节奏理解偏差**：`sync_1m.start_background()` 是 daemon 循环线程——启动后 **sleep 5 秒**开始首轮，每轮结束后 **sleep 60 秒**再跑下一轮。它没有「延迟 120 秒」「每 30 分钟拉日 zip/月 zip」的机制，增量延迟约 1 分钟级。
-3. **看错目录**：默认落点是 `<MiniApp根>\app\db\history_1m\` 下的 `crypto_1m.db` 和 `cn_futures_1m.db`，不是 `data\history_1m\`。如果你手动运行过下载脚本但没设 `--root` 对齐 `default_dir()`，可能下载到了别处。手动下载务必先 `cd` 到 `<MiniApp根>\app` 再运行 `<MiniApp根>\python\python.exe -m broker.cnhistory.hist1m.download`。
+3. **目录错误**：默认落点是 `<MiniApp根>\app\db\history_1m\` 下的 `crypto_1m.db` 和 `cn_futures_1m.db`，不是 `data\history_1m\`。若手动运行过下载脚本但没设 `--root` 对齐 `default_dir()`，可能下载到了别处。手动下载务必先 `cd` 到 `<MiniApp根>\app` 再运行 `<MiniApp根>\python\python.exe -m broker.cnhistory.hist1m.download`。
 
 ## 下单、外链与进程
 
 ### FAQ-15：MCP 下单超时返回 `retry_safe: false`（或 `verify_first: true`） {#faq-15}
 
-**底层原因**：`mcpserver.py` 中写操作遇到 `httpx.TimeoutException` 或 OpenAlgo SDK 返回 `timeout_error` 时，`_fail`/`_write_result` 返回 `retry_safe=False, verify_first=True`。因为下单请求**没有客户端幂等键**，超时可能是「券商已成交但响应在路上丢了」，盲目重发会造成重复下单。（对比：只读操作超时 `retry_safe=True`；`connection_error` 表示根本没连上、请求未提交，才可安全重试。）
+**底层原因**：`mcpserver.py` 中写操作遇到 `httpx.TimeoutException` 或 OpenAlgo SDK 返回 `timeout_error` 时，`_fail`/`_write_result` 返回 `retry_safe=False, verify_first=True`。因为下单请求**没有客户端幂等键**，超时可能是「券商已成交但响应在路上丢了」，盲目重发会造成重复下单。（对比：只读操作超时 `retry_safe=True`；`connection_error` 表示连接未建立、请求未提交，可安全重试。）
 
 **处理步骤（严格按顺序）**：
 
@@ -318,7 +318,7 @@ Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWrit
    - `get_trade_book`：查成交簿里是否已有对应成交记录；
    - `get_position_book`：查持仓数量是否已发生相应变化；
    - 若响应里给到了具体 `order_id` 且返回指引 `verify_with` 指定了 `get_order_status`，按指定工具传该 `order_id` 精确查单。
-3. 核对完毕后，由你本人决定是否需要补单、撤单（`cancel_order`）或平仓。若同时打开了 `semi_auto` 模式，实盘单本来就会先卡在 Action Center 等审批，到 Action Center 看一眼队列也能判断单子有没有真正发出去。
+3. 核对完毕后，由用户本人决定是否需要补单、撤单（`cancel_order`）或平仓。若同时打开了 `semi_auto` 模式，实盘单会先进入 Action Center 等待审批，检查 Action Center 队列也可确认订单是否已发出。
 
 ### FAQ-16：界面上的官方论坛、GitHub 或「完整源码 (AGPL-3.0)」外链打不开 {#faq-16}
 
@@ -329,7 +329,7 @@ Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWrit
 - **在桌面下**：检查系统默认浏览器是否已设置；Windows 默认浏览器异常时可先设置默认浏览器再试。
 - 右下角「完整源码 (AGPL-3.0)」链接是固定在页面右下角的独立 DOM（不随内部路由切换消失）。若它临时没出现，刷新 MiniApp 界面即可重新挂载。
 
-### FAQ-17：担心黑窗、退出后有孤儿 `python.exe` 进程残留 {#faq-17}
+### FAQ-17：黑窗与退出后孤儿 `python.exe` 进程残留 {#faq-17}
 
 **现行种子已有的防护（源码事实）**：
 
@@ -340,7 +340,7 @@ Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWrit
 
 **正确退出方式**：
 
-- 关闭桌面主窗口或从应用菜单选择退出（而不是只关 OpenAlgo 的 MiniApp 标签页——部分窗口销毁路径只停 JS worker 而保留后端以便下次秒开，这是设计取舍）。宿主进程一旦退出，Job Object 会回收后端进程树。
+- 关闭桌面主窗口或从应用菜单选择退出（而不是只关 OpenAlgo 的 MiniApp 标签页——部分窗口销毁路径只停 JS worker 而保留后端以便下次快速启动，属于既定设计）。宿主进程一旦退出，Job Object 会回收后端进程树。
 
 **若怀疑异常残留，先按命令行精确辨认，严禁无差别强杀**：
 
@@ -362,7 +362,7 @@ $procs | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine |
 # foreach ($pidToStop in $confirmedPids) { Stop-Process -Id $pidToStop -Force }
 ```
 
-上面的 `StartsWith` 精确匹配该 MiniApp 自带的 `python\` 目录（如 `C:\Users\Administrator\AppData\Roaming\openbitfun\data\miniapps\openalgo\python\python.exe`），不会命中其它软件或其它 MiniApp 的 Python。若只是想重启干净的 MCP 进程，优先在 **设置 → MCP 服务器** 点停止/启动卡片按钮。
+上面的 `StartsWith` 精确匹配该 MiniApp 自带的 `python\` 目录（如 `C:\Users\Administrator\AppData\Roaming\openbitfun\data\miniapps\openalgo\python\python.exe`），不会命中其它软件或其它 MiniApp 的 Python。若需重启干净的 MCP 进程，优先在 **设置 → MCP 服务器** 点停止/启动卡片按钮。
 
 ## 策略、释放与远控
 
@@ -370,7 +370,7 @@ $procs | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine |
 
 **底层原因（硬编码 IST）**：`blueprints/python_strategy.py` 源码写死 `IST = pytz.timezone("Asia/Kolkata")`，`BackgroundScheduler` 与 `CronTrigger` 全部使用该时区。OpenScript 的 24h `HH:MM` 调度（`openscript.md` 说明）同样按 IST 解释。**它既不是服务器本地时区，也不能通过参数改成北京时间。**
 
-印度标准时间 IST 是 UTC+5:30，北京时间（UTC+8）比 IST 快 **2.5 小时**——也就是说你在北京时间 09:00 看，如果按北京时间直觉填了 `09:00`，调度器会在 IST 09:00（即北京时间 **11:30**）才触发，整整晚了 2.5 小时。
+印度标准时间 IST 是 UTC+5:30，北京时间（UTC+8）比 IST 快 **2.5 小时**——例如在北京时间 09:00 操作时，若按北京时间填写 `09:00`，调度器会在 IST 09:00（即北京时间 **11:30**）才触发，整整晚了 2.5 小时。
 
 **换算方法与实例**：**页面填写的 `schedule_start` / `schedule_stop` = 期望的北京时间 − 2 小时 30 分**。
 
@@ -403,9 +403,9 @@ $procs | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine |
 
 ### FAQ-20：远控手机或浏览器打开 MiniApp 提示网络连接失败 / 请求 `127.0.0.1` 失败 {#faq-20}
 
-**底层原因**：正常内置 MiniApp 界面（当前 `ui.js` 内联的 React bundle）所有回环请求都会被 `entry.tsx` 拦截并走 `window.app.call('http', ...)`，**不会从手机浏览器直连 `127.0.0.1`**。如果你遇到手机浏览器直连 `127.0.0.1` 失败，只可能是以下三种情况之一：
+**底层原因**：正常内置 MiniApp 界面（当前 `ui.js` 内联的 React bundle）所有回环请求都会被 `entry.tsx` 拦截并走 `window.app.call('http', ...)`，**不会从手机浏览器直连 `127.0.0.1`**。若遇到手机浏览器直连 `127.0.0.1` 失败，只可能是以下三种情况之一：
 
-1. **你直接访问了一个旧的外部 URL**（如收藏夹里的 `http://127.0.0.1:18741/...` 或桌面端口 `http://192.168.x.x:.../charts`）：这绕过了 MiniApp `srcdoc` + `window.app` 桥。OpenAlgo 后端默认只绑 `127.0.0.1`，手机直接敲 IP 是连不上的。**必须从远控客户端里的 NSH「空间」→ OpenAlgo MiniApp 卡片进入**。
+1. **直接访问了旧的 URL**（如收藏夹里的 `http://127.0.0.1:18741/...` 或桌面端口 `http://192.168.x.x:.../charts`）：这绕过了 MiniApp `srcdoc` + `window.app` 桥。OpenAlgo 后端默认只绑 `127.0.0.1`，手机直接访问该 IP 无法连接。**必须从远控客户端里的 NSH「空间」→ OpenAlgo MiniApp 卡片进入**。
 2. **加载的还是旧版残留的 HTML/JS 缓存**：浏览器缓存了旧版页面或旧 `compiled.html`。在手机浏览器强刷（清缓存）该远控 WebUI 页面，或在桌面关闭 MiniApp 后按 FAQ-5 确认新版已释放再试。
 3. **远控连接本身断了或设备上下文选错**：桌面电脑休眠断网、宿主关闭，或者远控端当前选中的设备上下文不是运行 OpenAlgo 的那台桌面电脑。检查桌面端在线状态（「设置 → 设备与聊天应用」看该设备是否在线），确认远端打开的是桌面设备上的「空间」。
 
@@ -413,7 +413,7 @@ $procs | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine |
 
 补充：**WebSocket 行情或提醒在远控端延迟高**时，先检查桌面到券商行情源的网络与远控链路质量，不必也不能在手机上手工去连 `127.0.0.1:8765`——WebSocket 也是 `worker.js` 在桌面代为连接再推送的。
 
-### FAQ-21：文档入口、免责声明入口与 AGPL 完整源码链接在哪里？ {#faq-21}
+### FAQ-21：文档入口、免责声明入口与 AGPL 完整源码链接位置 {#faq-21}
 
 **真实落点位置**：
 
@@ -433,7 +433,7 @@ $procs | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine |
 
 **正常退出方式**：走系统托盘图标右键退出或应用菜单退出（也可把 `app.close_button_behavior` 设为 `quit` 再关窗）；退出后子进程树由原生清理链回收。
 
-## 常见卡点与下一步
+## 常见问题与后续步骤
 
 - 按上述步骤仍定位不到根因：先收集 `<MiniApp根>\logs\server.log` 末尾 100 行、MCP 连接报错摘要（**脱敏掉 API Key、Token 和密码后再发**），到 `https://github.com/1688mengdie/openlvpa/issues` 提 Issue（安全漏洞请按 [SECURITY.md](../../SECURITY.md) 走 GitHub 私密 Security Advisory，不要在公开 Issue 贴凭据）。
 - 继续阅读：[目录与备份](directories-and-backup.md)（弄清重释放保留边界）、[OpenAlgo MCP 配置](../agent/openalgo-mcp.md)（核对完整参数与工具清单）。

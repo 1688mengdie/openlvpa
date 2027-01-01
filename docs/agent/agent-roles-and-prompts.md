@@ -1,6 +1,6 @@
 # Agent 提示词与角色文件配置
 
-NSH 支持用 Markdown 文件（YAML frontmatter + 正文提示词）自定义 Mode 与 Subagent。OpenLVPA 已内置 5 个量化军团原生 Agent（1 个 `mode` 主 Agent + 4 个 `subagent`），随种子合成并由宿主首次启动自动补缺释放到用户级 `agents/` 目录，开箱即可被 `AgentSpawn` 直接派发。本指南说明文件位置、真实解析字段、内置角色与参考模板。
+NSH 支持用 Markdown 文件（YAML frontmatter + 正文提示词）自定义 Mode 与 Subagent。OpenLVPA 已内置 5 个量化军团原生 Agent（1 个 `mode` 主 Agent + 4 个 `subagent`），随种子合成并由宿主首次启动自动补缺释放到用户级 `agents/` 目录，可被 `AgentSpawn` 直接派发。本指南说明文件位置、真实解析字段、内置角色与参考模板。
 
 ## 1. 放置目录与优先级
 
@@ -22,7 +22,7 @@ NSH 支持用 Markdown 文件（YAML frontmatter + 正文提示词）自定义 M
 | `name` | string | **必填非空** | 角色显示名与默认标识 |
 | `description` | string | **必填非空** | 源码 `from_front_matter_fields` 在缺 `description` 或为空时返回 `MissingDescription` 拒绝加载（`custom_agent.rs:167` 附近），并写入 `<available_agents>` 供主会话选型 |
 | `kind` | `"mode"` 或 `"subagent"` | 可选 | 默认 `"subagent"`；不是 `mode:` 键 |
-| `id` | string | 可选 | 缺省由 `name` 派生；建议显式写小写英文稳定 id，`AgentSpawn` 的 `agent_type` 引它最稳 |
+| `id` | string | 可选 | 缺省由 `name` 派生；建议显式写小写英文稳定 id，`AgentSpawn` 的 `agent_type` 引用时最稳定 |
 | `schema_version` | integer | 可选 | 默认走当前 schema |
 | `tools` | YAML 字符串数组（`tools:\n  - ...`，类型 `Option<Vec<String>>`） | 可选 | Subagent 缺省为 `["LS", "Read", "Glob", "Grep"]`（`custom_agent.rs:36`）；显式写列表时精确替换该默认表 |
 | `readonly` | bool | 可选 | Subagent 默认 `true`，Mode 默认 `false`；它本身不剔除 MCP 写工具，写工具是否可用由 `tools` 与 MCP 侧 `OPENALGO_MCP_READ_ONLY` 决定 |
@@ -30,7 +30,7 @@ NSH 支持用 Markdown 文件（YAML frontmatter + 正文提示词）自定义 M
 | `model` | string | 可选 | Subagent 默认 `"fast"`，Mode 默认 `"primary"`；也可填 `ai.models` 里已配模型 id，非法 id 回退默认 |
 | `user_context_policy` | 字符串数组 | 可选 | 元素限 `workspace_context`、`workspace_instructions`、`project_layout`、`memory_summary`（`custom_agent.rs:688–717`） |
 
-四条最容易踩坑的源码事实：
+四项关键源码约束：
 
 1. **`description` 必填**：网上常见的「`description` 可选」说法与本版源码不符，缺它整份文件不会注册。
 2. **不要写 `prompt` 键**：frontmatter 里没有 `prompt` 字段，提示词正文写在第二个 `---` 之后。
@@ -78,13 +78,13 @@ MCP 工具全名规则（`third_party/agent-sdk/src/crates/runtime/src/tool_cont
 
 ### tools 字段的取舍
 
-- Subagent 不写 `tools`：能合法加载，但只有默认的 `LS`、`Read`、`Glob`、`Grep` 四个工具，调不了 OpenAlgo MCP，也派不了下级子席。
+- Subagent 不写 `tools`：能合法加载，但只有默认的 `LS`、`Read`、`Glob`、`Grep` 四个工具，无法调用 OpenAlgo MCP，也无法派发下级子席。
 - Subagent 显式写 `tools`：精确替换默认表（不自动并入 `[LS, Read, Glob, Grep]`）。内置 4 个 subagent 均显式写了最小职责工具集，不持有文件读写/Shell/代码检索工具；派发工具（`AgentSpawn` 等）只放在 `openlvpa-quant-coach`（`kind: mode`）的显式工具表里。
 - Mode 显式写 `tools`：非 MCP 工具按列表收敛，但 `merge_dynamic_mode_tools` 仍会动态并入全部已注册 `mcp__*` 工具（coach 因此能直接做只读事实核对，写工具可见性仍由 MCP 只读档控制）。
 
 ## 4. 生效与自定义步骤
 
-### 默认：零手动安装，直接使用
+### 默认：自动释放，直接使用
 
 宿主首次启动已完成 5 个内置角色到 `%APPDATA%\openbitfun\agents\` 的补缺释放。新建 `Standard`（标准）或 `Ultimate`（极致）会话即可在 `<available_agents>` 看到 4 个 `subagent`，直接以 `agent_type` 派发；也可在原生模式/Agent 选择入口选用 `openlvpa-quant-coach`（`mode`）。若角色要用 OpenAlgo MCP，确认 NSH **设置 → MCP** 里 `openalgo` 服务处于已连接状态（若未启动后端或未建号，先按 [OpenAlgo stdio MCP 配置](./openalgo-mcp.md) 启动后端并点重连）。若 4 个 `subagent` 在 MCP 连接前已被扫描加载，其内存工具集已剔除未注册的 `mcp__openalgo__*`（磁盘 `.md` 不变），须再经原生重扫（改动 `agents/` 下文件、重载窗口或重启宿主）后再派发，重连 MCP 本身不会自动恢复子席内存工具集。
 
@@ -104,7 +104,7 @@ MCP 工具全名规则（`third_party/agent-sdk/src/crates/runtime/src/tool_cont
 2. `name` 与 `description` 是否都非空；
 3. 项目级是否误写了 `kind: mode`；
 4. `id` 是否与项目级/其他角色冲突（项目先加载，先到先得）；
-5. `tools` 是否误写了 `mcp__openalgo__*` 星号通配（通配符不是合法工具全名，应改成具体工具名）；若工具名未在扫描时已注册表内，看 NSH 日志的 `Invalid tools filtered out` 警告核对工具名拼写或先连接对应 MCP。
+5. `tools` 是否误写了 `mcp__openalgo__*` 星号通配（通配符不是合法工具全名，应改成具体工具名）；若工具名不在扫描时已注册表内，查看 NSH 日志的 `Invalid tools filtered out` 警告核对工具名拼写或先连接对应 MCP。
 
 ## 5. 调用方式与参数示例
 

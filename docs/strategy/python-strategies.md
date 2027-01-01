@@ -1,6 +1,6 @@
 # Python 策略托管与单级别量价时空实现指南
 
-OpenAlgo 原生提供 `/python` 策略托管功能：把 Python 脚本交给后端托管子进程运行，支持手动启停、日志查看与定时调度。本文说明其真实落盘路径、配置契约、调度时区真相，并给出与 OpenLVPA「单级别分析归策略、跨级别收敛归军团」定位一致的最小实现骨架。
+OpenAlgo 原生提供 `/python` 策略托管功能：把 Python 脚本交给后端托管子进程运行，支持手动启停、日志查看与定时调度。本文说明其真实落盘路径、配置契约、调度时区规则，并给出与 OpenLVPA「单级别分析归策略、跨级别收敛归军团」定位一致的最小实现骨架。
 
 ## 1. 页面入口与目录契约
 
@@ -46,9 +46,9 @@ OpenAlgo 原生提供 `/python` 策略托管功能：把 Python 脚本交给后�
 - **Windows 无黑窗与停止**：Windows 下子进程带 `CREATE_NEW_PROCESS_GROUP` 与 `STARTUPINFO`（`STARTF_USESHOWWINDOW` 隐藏窗口，`python_strategy.py:599–604`）；父后端本身以 `CREATE_NO_WINDOW` 启动、无可见控制台，不会弹出黑色窗口。停止时先 `terminate()`，必要时 `taskkill /F /T /PID <pid>` 只清理**该策略自己的进程树**（`L1242–1246, L1257`）；后端退出钩子也只清理已登记的 `is_running` 策略 PID，**不强杀 MCP 或其它无关 Python 进程**。
 - **生命周期操作**：在 `/python` 列表点启动/停止看 `is_running`，在日志页查看 `log/strategies/` 输出；删除策略会移除其配置项。
 
-## 4. 调度时区真相：硬编码 IST（UTC+5:30）
+## 4. 调度时区规则：硬编码 IST（UTC+5:30）
 
-源码铁证（`blueprints/python_strategy.py`）：
+源码依据（`blueprints/python_strategy.py`）：
 
 - `L64`：`IST = pytz.timezone("Asia/Kolkata")`
 - `L315–316`：`BackgroundScheduler(daemon=True, timezone=IST, ...)`
@@ -71,12 +71,12 @@ OpenAlgo 原生提供 `/python` 策略托管功能：把 Python 脚本交给后�
 | 23:00 | 20:30 | 夜盘第一段结束（同日 IST） |
 | 次日 01:00 | 前一日 22:30 | 跨午夜夜盘（注意星期归属） |
 
-### 夜盘跨日星期陷阱
+### 夜盘跨日星期规则
 
 `schedule_days`（`mon`～`sun`）同样按 **IST 星期**判断：
 
 - 北京周一 21:00 开盘的夜盘，在 IST 是**周一 18:30** 开始（`schedule_days` 勾 `mon`）。
-- 北京周二 00:30 的行情，对应 IST **周一 22:00**，在调度器看来仍是 IST 的周一晚间，不是周二。
+- 北京周二 00:30 的行情，对应 IST **周一 22:00**，在调度器中仍属 IST 的周一晚间，不是周二。
 - 若希望覆盖北京周一 21:00 至周二 01:00 夜盘，应按 IST 周一 `18:30`～`22:30` 设定窗口；跨午夜且 `schedule_stop` 早于 `schedule_start` 的场景按上游 `CronTrigger` 语义核对（上游按起止 `HH:MM` 生成触发器，不把结束早于开始自动当成跨日单窗口），必要时拆成两个不跨 IST 午夜的调度段。改动后在 `/python/<id>/schedule` 页核对下次触发时间显示。
 
 ## 5. 单级别量价时空策略实现指南
@@ -84,7 +84,7 @@ OpenAlgo 原生提供 `/python` 策略托管功能：把 Python 脚本交给后�
 本原则与 [多 Agent 量化交易全链路](../agent/multi-agent-trading-workflow.md) 一致，口径参考《策略实现指南》（本机研究参考件 `E:/lvpa-baselines/canon-final/策略实现指南.md` L1–25、L6817–6831，其权威基准为《理论总纲》v14-final 与《量化总纲》v14.2-final）：
 
 1. **策略内部只做单级别量价时空状态计算与过滤**：计算本级别的方向折线/结构状态、量、持仓变化 `P = ΔOI`、主动买卖 `N = delta`、`JD = P + N` / `JK = P - N`、关键价位与时空位置。
-2. **跨级别收敛与交易决策归多 Agent 会话军团**：不要把多周期共振决策、仓位审批或买卖拍板塞进单个托管 Python 脚本里。脚本可把自己的单级别状态摘要写到 `app/data/` 下的状态文件供会话军团读取，由军团分析席/收敛席汇总研判。
+2. **跨级别收敛与交易决策归多 Agent 会话军团**：不应将多周期共振决策、仓位审批或交易决策写入单个托管 Python 脚本。脚本可把自己的单级别状态摘要写到 `app/data/` 下的状态文件供会话军团读取，由军团分析席/收敛席汇总研判。
 3. **NULL 传播与 `data_status` 纪律**：沿用《策略实现指南》的统一信封思想（`meta.params` 回显参数、`data_status: list[str]` 记录缺失与异常原因）：
    - `oi` 非有限或非正（`<= 0`）视为缺失，`P`/`JD`/`JK` 输出 `None`（JSON `null`），不补 `0`；
    - `delta` 缺失时输出 `null`，并在 `data_status` 写明原因；若是天勤盘口价差估算值，标注 `delta_source: "tick_rule_estimate"`，真实逐笔标注 `"taker"`/`"real"`；
@@ -206,9 +206,9 @@ if __name__ == "__main__":
     main()
 ```
 
-说明：`/api/v1/history` 的原生入参为 `apikey`、`symbol`、`exchange`、`interval`（日线用 `"D"`）以及可选 `start_date`/`end_date`；历史 K 线是否逐根返回 `oi`/`delta` 取决于上游接口与本地数据源落库字段。若接口 bar 不带 `oi`/`delta`，骨架会自动把 `P/JD/JK` 置 `None` 并写入 `data_status`，而不是造数——此时应在单级别分析席中用图表四象/乾坤指标同源数据或原生行情接口补充核实。若未来在脚本内加入下单逻辑，先在 Analyzer 模拟模式（`analyze`）充分验证，并遵守 [免责声明](../../DISCLAIMER.md) 与人工确认纪律。
+说明：`/api/v1/history` 的原生入参为 `apikey`、`symbol`、`exchange`、`interval`（日线用 `"D"`）以及可选 `start_date`/`end_date`；历史 K 线是否逐根返回 `oi`/`delta` 取决于上游接口与本地数据源落库字段。若接口 bar 不带 `oi`/`delta`，骨架会自动把 `P/JD/JK` 置 `None` 并写入 `data_status`，而非生成虚假数据——此时应在单级别分析席中用图表四象/乾坤指标同源数据或原生行情接口补充核实。若未来在脚本内加入下单逻辑，先在 Analyzer 模拟模式（`analyze`）充分验证，并遵守 [免责声明](../../DISCLAIMER.md) 与人工确认纪律。
 
-## 6. 重释放保留规则与母本备份
+## 6. 重释放保留规则与原文件备份
 
 内置 MiniApp 重释放（`seed_openalgo_runtime` 调用 `openalgo_sync_tree`）同步 `app/` 前检查 `openalgo_user_path` 守卫，命中守卫的路径跳过复制覆盖（且同步本身只复制覆盖、不删除目标多余文件）：
 

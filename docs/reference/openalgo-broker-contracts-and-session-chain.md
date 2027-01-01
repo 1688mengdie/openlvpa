@@ -912,7 +912,7 @@ limiter = Limiter(key_func=get_remote_address, storage_uri="memory://", strategy
 
 ### 4.7 两种运行形态下 OAuth 回调与 session cookie 行为总结（仅基于 OpenAlgo 代码事实）
 
-本小节区分「浏览器直接打开后端页面」与「OpenAlgo 页面嵌入 `srcdoc` MiniApp（或跨源 iframe）」两种形态，只陈述 OpenAlgo 代码对导航上下文、`SameSite`、CSRF 与 `state` 的确定依赖；OpenBitFun 侧原生桥接机制与交接闭环见第 6 节（尤其 6.5、6.6）。
+本小节区分「浏览器直接打开后端页面」与「OpenAlgo 页面嵌入 `srcdoc` MiniApp（或跨源 iframe）」两种形态，只陈述 OpenAlgo 代码对导航上下文、`SameSite`、CSRF 与 `state` 的确定依赖；OpenBitFun 侧原生桥接机制与交接链路见第 6 节（尤其 6.5、6.6）。
 
 #### 形态一：浏览器直接打开后端页面（顶层上下文访问 `http://127.0.0.1:<port>`）
 
@@ -935,7 +935,7 @@ limiter = Limiter(key_func=get_remote_address, storage_uri="memory://", strategy
      - 非 `STATE_BROKERS` 券商（及要求 `session["user"]` 的流程）在 `_broker_callback` 第 1 步就会因 `"user" not in session` 被 302 到 `/auth/login`（且该 302 发生在 iframe 内部，把密码登录页加载进 iframe）；或者 `has_pending_login` 因读不到 session 中的 `nonce` marker 而返回 False，抛 `BrokerLoginRefused` 返回 403 `login_not_started`。
      - 即便是 `STATE_BROKERS`，若浏览器拦截了 iframe 内的 `Set-Cookie`（第三方 cookie 被禁用），`handle_auth_success` 返回的 302 `/dashboard` 响应即使下发了 session cookie 也不会被写入存储，随后 iframe 加载 `/dashboard` 时依然没有 session，导致页面循环跳登录或报未授权。
    - 回调完成后 `_broker_callback` 的 302 目标是相对路径 `/dashboard`（或 `/broker?error=...`），在 iframe 内导航会把完整的 OpenAlgo 后端 Web 界面（含自身顶栏、侧边栏、登录页）加载进这个 iframe 里，而不是跳宿主外层路由。
-3. **后端自身能提供的确定性保障边界**：从 OpenAlgo 后端代码看，唯一不依赖 iframe 内 session cookie 即可通过回调校验的机制是 `STATE_BROKERS` 的 DB `state` 记录匹配（以及 `compositedge`/`iiflcapital` 的无 `user` 入口补写逻辑），但它**不能解决 session cookie 种下/携带本身在跨站 iframe 中被 `SameSite=Lax` 或第三方 cookie 策略拦截的问题**。因此，在 `srcdoc` MiniApp 形态下要让 OAuth 闭环可靠工作，回调导航与 session 建立必须落在与后端可达地址同源的系统浏览器顶层窗口中完成，绝不能把回调放进 `srcdoc` iframe。跨 OpenBitFun 桥接的完整原生走通契约（系统浏览器顶层窗口打开后端可达 Web 入口，其 `HOST_SERVER`/`REDIRECT_URL` 指向后端真实监听端口且对发起设备可达；桌面本机用 `http://127.0.0.1:<真实port>`，远控手机改用可达局域网/域名基址且券商后台回调地址同步一致；发起登录与 `/<broker>/callback` 在同一系统浏览器 cookie 容器内完成；随后 MiniApp worker 经 `/auth/broker/resume`（worker 缺 `user` 时先 `/auth/login` 建 session）与 `/auth/session-status` 同步取得 `logged_in` 会话与 `api_key`，后续 `/api/v1/*` 用 `apikey` 调用）见 6.5.3 与 6.6 统一结论。
+3. **后端自身能提供的确定性保障边界**：从 OpenAlgo 后端代码看，唯一不依赖 iframe 内 session cookie 即可通过回调校验的机制是 `STATE_BROKERS` 的 DB `state` 记录匹配（以及 `compositedge`/`iiflcapital` 的无 `user` 入口补写逻辑），但它**不能解决 session cookie 种下/携带本身在跨站 iframe 中被 `SameSite=Lax` 或第三方 cookie 策略拦截的问题**。因此，在 `srcdoc` MiniApp 形态下要让 OAuth 完整流程可靠工作，回调导航与 session 建立必须落在与后端可达地址同源的系统浏览器顶层窗口中完成，绝不能把回调放进 `srcdoc` iframe。跨 OpenBitFun 桥接的完整原生走通契约（系统浏览器顶层窗口打开后端可达 Web 入口，其 `HOST_SERVER`/`REDIRECT_URL` 指向后端真实监听端口且对发起设备可达；桌面本机用 `http://127.0.0.1:<真实port>`，远控手机改用可达局域网/域名基址且券商后台回调地址同步一致；发起登录与 `/<broker>/callback` 在同一系统浏览器 cookie 容器内完成；随后 MiniApp worker 经 `/auth/broker/resume`（worker 缺 `user` 时先 `/auth/login` 建 session）与 `/auth/session-status` 同步取得 `logged_in` 会话与 `api_key`，后续 `/api/v1/*` 用 `apikey` 调用）见 6.5.3 与 6.6 统一结论。
 
 ---
 
@@ -1340,13 +1340,13 @@ def get_history(
 - **Web 远控路径**：`webHostContext()` 在客户端 `platform.os === "web"` 且宿主窗口 `location.origin` 匹配 `^https?://[^/\s]+$`、pathname 不以 `/app/` 开头时生效，渲染 `WebHostedMiniAppFrame`：外层 `<WebView src={`${props.hostOrigin}/obp/miniapp-frame.html#${encodeURIComponent(channelId)}`} incognito ... />`。
   - `/obp/miniapp-frame.html` 由 `src/crates/adapters/obp/src/server/http.rs` 的 `miniapp_frame_html` 提供，响应头写入 `Content-Security-Policy: MINIAPP_FRAME_CSP`、`X-Frame-Options: SAMEORIGIN`、`Cache-Control: no-store`。该文件注释说明 NSH 将此外层页渲染在**无 `allow-same-origin` 的 sandboxed opaque-origin iframe** 中。
   - `MINIAPP_FRAME_HTML` 内层包含 `<iframe id="app"></iframe>`（标签自身未写 `sandbox` 属性），收到 `{ __obfSpaceHost, type: "render", html, shim }` 消息后执行 `app.srcdoc = injectBeforeHead(d.html, prefix)`。`prefix` 由三段内联脚本组成：`preShim`（创建 `MessageChannel`，定义 `window.nsh.postMessage` 向 parent frame 转发 `{ __obfSpaceInner, seq, data }`，并定义 `window.__obfSpaceInnerReady` 传递 `port2`）、`SPACE_FRAME_SHIM`、`postShim`（触发握手）。此后页面与宿主之间的消息经外层窗口 `message` 中转，再调 `props.session.receive(msg.data)`。
-  - `src/nsh-ui/src/spaceFrame.ts` 的 `SPACE_FRAME_SHIM` 在桌面端负责：重写 `window.parent` getter（平时返回 `window` 自身，握手瞬间短暂返回真实 parent），使桥内 `window.parent.postMessage` 能在本窗口触发 `message`；重写 `window.postMessage`，将 `jsonrpc: '2.0'`、`openbitfun/` 方法前缀或 `openbitfun:` 类型前缀的消息转给 `window.nsh.postMessage(JSON.stringify(data))` 发去宿主；并提供 `window.__obfSpaceDeliver(data)` 以 `MessageEvent('message', { data, source: window })` 形式把宿主回包重新派发回本窗口的 `message` 监听器，完成 `_rpc` 的 Promise resolve。在 Web 远控中 `preShim` 已提前定义了面向外层 frame 的 `window.nsh.postMessage`，与外层 `deliver` 消息配合闭环。
+  - `src/nsh-ui/src/spaceFrame.ts` 的 `SPACE_FRAME_SHIM` 在桌面端负责：重写 `window.parent` getter（平时返回 `window` 自身，握手瞬间短暂返回真实 parent），使桥内 `window.parent.postMessage` 能在本窗口触发 `message`；重写 `window.postMessage`，将 `jsonrpc: '2.0'`、`openbitfun/` 方法前缀或 `openbitfun:` 类型前缀的消息转给 `window.nsh.postMessage(JSON.stringify(data))` 发去宿主；并提供 `window.__obfSpaceDeliver(data)` 以 `MessageEvent('message', { data, source: window })` 形式把宿主回包重新派发回本窗口的 `message` 监听器，完成 `_rpc` 的 Promise resolve。在 Web 远控中 `preShim` 已提前定义了面向外层 frame 的 `window.nsh.postMessage`，与外层 `deliver` 消息配合完整流程。
 
 **虚拟 origin 与相对路径请求的真实去向**
 - 原生桥**不拦截、不重定向**页面里的相对路径 `fetch('/api/v1/...')`。未包装的原生 `fetch` 行为取决于文档 URL 与 CSP：
   - 桌面未设 `baseUrl` 时文档为内存 HTML / `srcdoc` 语义，URL 为 `about:srcdoc`、origin 为 opaque（`"null"`）；以它为基准解析相对路径 `/api/v1/...` 得不到可路由的 http(s) 后端地址（解析结果落在 `about:` 或无效基址上），请求直接失败。桌面超 2 MiB 给了 `baseUrl`（`https://miniapp-<nonce>.invalid/`）时，相对路径会解析到不存在的 `.invalid` 域名，DNS 解析失败。
   - 即使显式写绝对地址 `fetch('http://127.0.0.1:<port>/api/v1/...')`，页面还受 CSP 与 CORS 双重约束：编译 CSP `connect-src` 只在 `net.allow` 原样字符串恰好构成合法源表达式时放行该端口；而在远控 `WebHostedMiniAppFrame` 下，内层 `srcdoc` 文档继承外层文档 CSP，外层 `MINIAPP_FRAME_CSP` 为 `default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data: https:; style-src 'unsafe-inline' blob: data: https:; img-src 'self' blob: data: https:; font-src 'self' data: https:; connect-src 'self' blob: data: https:; media-src blob: data: https:; worker-src blob:; frame-src blob: data:; object-src 'none'; base-uri 'self' blob: data:; form-action 'none'; frame-ancestors 'self'`——其 `connect-src` **不含 `http:`**，`form-action` 为 `'none'`，`frame-src` 仅允许 `blob:` 和 `data:`。
-- 种子 OpenAlgo MiniApp 为什么能正常请求后端（`scripts/openalgo-miniapp-entry.tsx`）：
+- 种子 OpenAlgo MiniApp 正常请求后端的机制（`scripts/openalgo-miniapp-entry.tsx`）：
   - 页面侧自行包装 `w.fetch`、`w.XMLHttpRequest`（`BridgeXHR`）、`w.EventSource`、`w.WebSocket`（`BridgeWebSocket`）和 `w.open`，这是种子前端自己写的适配层，不是 OpenBitFun 原生桥提供的功能。
   - `useBridge(u, raw)` 的判定（`BASE = 'http://127.0.0.1/'` 作解析基准）：非 `blob:`/`data:`/`ws:`/`wss:`，且满足 `u.protocol === 'about:'`、或 `raw` 以单 `/` 开头（非 `//`）、或 `isLoopback(u.hostname)`（`127.0.0.1` / `localhost` / `[::1]`）。命中后由 `toPath` 取 `pathname + search`（`about:` 特判提取路径段），调用 `w.app.call('http', { method, path, headers, body 或 bodyBase64, stream, timeoutMs? })` 交给 worker 的 `http` 方法。
   - worker 请求完成后，页面侧用 `r.bodyBase64` 解码（或 `new TextEncoder().encode(r.body || '')`）组装 `new Response(bytes, { status: r.status || 200, headers: cleanHeaders(r.headers) })`；若 `r.stream === true`，则用 `ReadableStream` 读取 `app.on('worker:stream', ...)` 收到的 `{ id, dataBase64, done, error }` 分片。未命中 `useBridge` 的外部 https 请求走原始 `_origFetch`（此时受 `connect-src` 约束）。
@@ -1425,7 +1425,7 @@ def get_history(
 
 #### 6.5.2 种子当前的登录交接链（`__openalgoOpenBrokerLogin` 与回窗同步）
 
-种子通过 `scripts/openalgo-miniapp.mjs` 与 `scripts/openalgo-miniapp-entry.tsx` 的组合，把上游 `BrokerSelect` 点击登录接到「同一系统浏览器顶层容器完成 OAuth，worker session 随后经原生会话接口同步」的闭环上：
+种子通过 `scripts/openalgo-miniapp.mjs` 与 `scripts/openalgo-miniapp-entry.tsx` 的组合，把上游 `BrokerSelect` 点击登录接到「同一系统浏览器顶层容器完成 OAuth，worker session 随后经原生会话接口同步」的完整流程上：
 
 - **worker 侧职责收敛**（`crates/seams/edge/assets/openalgo/worker.js`）：
   - 导出方法：`http`、`doc`、`ensureBackend`、`backendInfo`、`wsOpen`、`wsSend`、`wsClose`、`streamClose`。
@@ -1441,9 +1441,9 @@ def get_history(
      - 若返回 JSON `status === 'success'`，执行 `await syncBrokerSession()` 后 `nav(d.redirect || '/dashboard')`；`totp_required` 转 `nav('/login')`；429 转 `nav('/rate-limited')`；401/403 转 `nav('/login')`；带 `code` 的错误转 `nav('/broker?error=...')`。
      - 若是普通 HTML 表单/TOTP 页面，取 `x-openalgo-final-path` 非 `/login` 前缀时先 `syncBrokerSession()`，再 `nav(finalPath)`。
   2. `raw` 本身为非 loopback 的外部 `https://` 授权地址，或上述桥内响应指向外部地址：调用 `openNativeBrokerEntry()`。
-- **系统浏览器同容器闭环 `openNativeBrokerEntry()`**：
+- **系统浏览器同容器会话链 `openNativeBrokerEntry()`**：
   - 先 `await call('backendInfo', {})` 取得真实后端 loopback 基址 `baseUrl`，置 `externalLoginPending = true`、清空节流时间戳，然后 `openExternalUrl(baseUrl + '/broker')`（即 `window.app.system.openExternal('http://127.0.0.1:<port>/broker')`）在系统浏览器顶层打开后端原生 React 选券商页 `/broker`（对应上游 `blueprints/react_app.py` 的 `react_broker` 路由）。
-  - **为什么不直接把外部 OAuth URL 交给系统浏览器**：`POST /auth/broker/login` 写入的 `session["user"]` 与 `session["broker_login"]` nonce 保存在发起请求的 cookie 容器中。若从 worker 桥拿到外部授权 URL 直接交给系统浏览器，系统浏览器缺少 worker 的 session cookie，回调到 `_broker_callback` 时会因 `"user" not in session` 被重定向到登录页，或因 `has_pending_login` 找不到 nonce marker 抛 `BrokerLoginRefused`。
+  - **不直接把外部 OAuth URL 交给系统浏览器的原因**：`POST /auth/broker/login` 写入的 `session["user"]` 与 `session["broker_login"]` nonce 保存在发起请求的 cookie 容器中。若从 worker 桥拿到外部授权 URL 直接交给系统浏览器，系统浏览器缺少 worker 的 session cookie，回调到 `_broker_callback` 时会因 `"user" not in session` 被重定向到登录页，或因 `has_pending_login` 找不到 nonce marker 抛 `BrokerLoginRefused`。
   - 改为打开后端原生 `/broker` 页后：若系统浏览器尚未登录 OpenAlgo，先在该页跳转的登录页输入 OpenAlgo 用户名密码（或 TOTP）完成原生登录；随后在该系统浏览器内点击券商登录，由该浏览器原生执行 `POST /auth/broker/login`（写入同一浏览器 cookie 的 `broker_login` nonce）→ 整页跳券商授权 → 券商顶层 GET 回调 `REDIRECT_URL`（`http://127.0.0.1:<port>/<broker>/callback`，`align_host_env` 已把 `HOST_SERVER` 对齐到真实端口）→ `_broker_callback` 通过 `"user"` 与 `nonce` 校验 → `handle_auth_success`/`upsert_auth` 把券商 token 加密写入数据库。发起、授权、回调全程在同一系统浏览器顶层 cookie 容器内完成，`SameSite=Lax` 对跨站顶层 GET 正常携带 session cookie，`X-Frame-Options: DENY` 与 CSP `frame-ancestors 'self'` 不构成阻碍。
 - **回到 MiniApp 的会话同步 `resumeBrokerAfterReturn()`**：
   - 触发源（全部无 `setInterval` 高频轮询，带 ≥30 秒节流且 `resumeInFlight` 单飞去重）：宿主桥 `app.onActivate`（由 `bindActivateOnce` 模块级单次注册）、窗口 `focus` 事件、`visibilitychange`（变为 `visible` 时）。触发时同步派发可关闭的轻提示状态（`openalgo-auth-notice` 事件，提示用户「在系统浏览器登录后回到本窗口会自动同步」或「需在 MiniApp 内登录一次以同步」）。
@@ -1453,7 +1453,7 @@ def get_history(
     3. 若 `sd.authenticated` 为真、尚未 `logged_in` 且 `externalLoginPending` 为真：调用一次 `POST /auth/broker/resume`（上游 `resume_broker_session` 要求 session `"user"`，限流 `5/min` 与 `25/hour`）。遇 HTTP 429 设置 `resumeCooldownUntil = Date.now() + 10*60*1000`（冷却 10 分钟不自动重试）；遇 401 提示在 MiniApp 内登录且不循环重试；HTTP 200 成功后调用 `syncBrokerSession()` 把 `api_key` 写入 `useAuthStore` 并清除提示。
   - 外部 OAuth 的回调地址可达性前提：系统浏览器完成回调要求 `REDIRECT_URL` 对该系统浏览器可达。`openalgo_start.py` `align_host_env(port)` 保证 `HOST_SERVER` 端口等于真实监听端口；桌面本机 loopback 场景回调 `http://127.0.0.1:<port>/<broker>/callback` 天然可达。
 
-#### 6.5.3 外部 OAuth 闭环的原生契约要点（桌面 WebView 与 NSH 远控）
+#### 6.5.3 外部 OAuth 完整流程的原生契约要点（桌面 WebView 与 NSH 远控）
 
 - **同 cookie 容器原则**：发起 `/auth/broker/login`（产生 `session["user"]` 与 `session["broker_login"]` nonce）与回调 `/<broker>/callback` 必须处于同一 cookie 容器；OpenBitFun 原生桥没有向系统浏览器写入 cookie 或与系统浏览器共享 cookie jar 的接口，因此用「在系统浏览器打开后端原生 Web 入口 `/broker`」而非「在 worker 发起后把外部 OAuth URL 丢给系统浏览器」来满足该原则。
 - **跨 cookie 容器同步靠 DB token 与原生会话接口，不靠共享 cookie**：券商 token 的唯一真相在数据库（`upsert_auth`/`get_auth_token` 加密读写）；worker session 与系统浏览器 session 各自独立。worker 通过 `GET /auth/session-status`、`POST /auth/broker/resume` 以及用户在 MiniApp 内 `/login`（触发 `login()` 内 `_try_resume_broker_session`）取得 `logged_in` 会话和 `api_key`。
@@ -1462,12 +1462,12 @@ def get_history(
 
 ### 6.6 跨形态统一结论与远控物理网络边界
 
-综合第 4 节（4.3、4.5、4.7）与 6.5 节源码事实，当前跨形态闭环结论如下：
+综合第 4 节（4.3、4.5、4.7）与 6.5 节源码事实，当前跨形态完整流程结论如下：
 
 1. **桌面 WebView（客户端即宿主本机）**：MiniApp 内点击外部 OAuth 券商登录 → `__openalgoOpenBrokerLogin` 识别外部跳转 → `openNativeBrokerEntry` 经 `backendInfo` 取得 `http://127.0.0.1:<真实port>` 并调 `window.app.system.openExternal` 在桌面系统浏览器打开 `http://127.0.0.1:<port>/broker` → 用户在系统浏览器完成 OpenAlgo 登录与券商授权、回调 → 回到 MiniApp 窗口触发 `onActivate`/`focus`/`visibilitychange` → `resumeBrokerAfterReturn` 经 `/auth/session-status`（已 `logged_in`）或 `POST /auth/broker/resume`（已有 `"user"`）或引导 `/login`（worker 无 `"user"`）完成 worker session 同步，`syncBrokerSession()` 更新 `useAuthStore` 后，数据面 `/api/v1/*` 经 worker 携带显式 `apikey` 调用。普通 `https://` 外链（非券商登录跳转）与界面右下角文档/AGPL 链接统一由 `entry.tsx` 捕获阶段 `<a>` 拦截与 `w.open` 包装走 `window.app.system.openExternal(原完整 URL)` 原址打开。
 2. **NSH 远控（手机 App / 远控浏览器）的物理网络边界**：`system.openExternal` 属于 `spaceFrame.ts` `LOCAL_METHODS`，在**运行界面的客户端本端设备**执行；而 `worker.js` 与 `backendInfo()` 返回的 `http://127.0.0.1:<port>` 位于**宿主设备**上。
    - 手机在本地系统浏览器打开 `http://127.0.0.1:<port>/broker` 时，`127.0.0.1` 指向**手机自身**，物理上无法访问宿主桌面的 loopback 端口；若 `REDIRECT_URL` 配为 `127.0.0.1` 或 `localhost`，券商 OAuth 回调同样回不到宿主。
-   - 因此代码不伪造「远控手机本地打开 `127.0.0.1` 即可完成外部 OAuth」的闭环。远控手机做外部 OAuth 的原生前提是：后端监听地址（`FLASK_HOST_IP` 等）与 `HOST_SERVER`/`REDIRECT_URL` 配成**手机网络可达的局域网 IP 或域名**（`align_host_env` 保留非 loopback 自定义 hostname 不覆写），券商开发者后台登记的回调 URL 与该 `REDIRECT_URL` 一致，并由能访问该地址的浏览器完成 OpenAlgo 登录与授权。同时注意当前 `openNativeBrokerEntry` 传给 `openExternal` 的是 `backendInfo()` 的 loopback `baseUrl`，远控手机若经此按钮拉起本地浏览器无法打开 loopback `/broker` 时，应由用户在手机浏览器手动输入可达局域网/域名基址的 `/broker` 地址（或直接访问后端可达 Web 入口）完成登录授权。
+   - 因此代码不伪造「远控手机本地打开 `127.0.0.1` 即可完成外部 OAuth」的完整流程。远控手机做外部 OAuth 的原生前提是：后端监听地址（`FLASK_HOST_IP` 等）与 `HOST_SERVER`/`REDIRECT_URL` 配成**手机网络可达的局域网 IP 或域名**（`align_host_env` 保留非 loopback 自定义 hostname 不覆写），券商开发者后台登记的回调 URL 与该 `REDIRECT_URL` 一致，并由能访问该地址的浏览器完成 OpenAlgo 登录与授权。同时注意当前 `openNativeBrokerEntry` 传给 `openExternal` 的是 `backendInfo()` 的 loopback `baseUrl`，远控手机若经此按钮拉起本地浏览器无法打开 loopback `/broker` 时，应由用户在手机浏览器手动输入可达局域网/域名基址的 `/broker` 地址（或直接访问后端可达 Web 入口）完成登录授权。
    - 若现场只有 loopback 可达条件：在**桌面端系统浏览器**完成外部 OAuth（token 已落 DB），远控 MiniApp 回到前台后按 `resumeBrokerAfterReturn` 原生链经 `/auth/broker/resume` 或在 MiniApp 内 `/login` 登录恢复 worker session 的 token 与 `api_key`；也可直接选用站内表单（`form`）或保存密钥直连（`saved_keys`）类券商模式。
 3. **为什么不把回调放进 `srcdoc` iframe**：`srcdoc`（opaque origin，远控下还嵌在 `MINIAPP_FRAME_CSP` 外层页内）中的 iframe 跳后端回调属于跨站子框架请求，`SameSite=Lax` 不携带 session cookie，且受 OpenAlgo `X-Frame-Options: DENY` / `frame-ancestors 'self'`、跨源 `/auth/*` 无 CORS、远控外层 CSP `frame-src blob: data:` 与 `form-action 'none'` 多重拦截，回调后的相对 302 还会破坏 MiniApp 宿主环境。
 4. **MCP 会话与数据面稳定性**：MCP 子进程与 worker 各自独立持有连接参数与 `apikey`，`/api/v1/*` 由 `apikey` 鉴权（蓝图豁免表单 CSRF）；`POST /auth/broker/login`、`/auth/broker/resume` 只改变对应 cookie 容器的 session，不终止其他 worker/MCP 的 API key 有效性。券商 `auth_token` 存 DB，MiniApp worker 重启或后端重启后可经 DB token 恢复会话。
@@ -1598,7 +1598,7 @@ def get_history(
 2. **首启与释放**：OpenBitFun 安装/启动内置 MiniApp 释放到所有版本共享的 `%APPDATA%\openbitfun\data\miniapps\openalgo\`（保留既有 `data/openalgo.db`、`.env`、`app/strategies/` 等用户数据），启动器 `openalgo_start.py` 在独立运行时目录构建/准备好后自启后端并写 `openalgo-runtime.json`（`port` 为真实 Flask 监听端口，支持端口顺延）。
 3. **MCP 连接**：`ConfigManager` 预置 `mcpServers.openalgo` → OpenBitFun 原生 stdio MCP 客户端以 `CREATE_NO_WINDOW` 启动 `python/python.exe openalgo_start.py --mcp app/mcp/mcpserver.py` → `run_mcp` 探活当前端口、解密数据库首条平台 API key → 同进程 `runpy` 执行未改动的原生 `mcpserver.py`。用户在 `/setup` 建号即自动产生 API key，在 `/apikey` 可复制/查看；改 MCP 配置或点重连即拉起新进程动态读取最新端口与 key。
 4. **数据、指标与策略**：前端 `apiClient` 显式携带 `useAuthStore.apiKey` 经 worker `http` 调 `/api/v1/*`；7 个自建源受原生 `validate_symbol`/`validate_symbol_exchange` 与 `SUPPORTED_INTERVALS` 约束，逐笔加密成交经本地 `query_agg_trades` 接口读取；四象/乾坤按 `SZ=0, DL=1` 使用常规 K 线、`oi`、`delta`。
-5. **外部 OAuth 与多语**：外部 OAuth 在系统浏览器后端原生 `/broker` 页内闭环，回 MiniApp 窗口后经 `/auth/session-status`、`/auth/broker/resume` 或 `/login` 原生链同步会话；语言切换由 `SpaceFrameSession`（`spaceFrame.ts`）单一广播 → `miniapp-i18n.ts` 词表查词 → `I18nRoot` 整树重渲染。
+5. **外部 OAuth 与多语**：外部 OAuth 在系统浏览器后端原生 `/broker` 页内完成，回 MiniApp 窗口后经 `/auth/session-status`、`/auth/broker/resume` 或 `/login` 原生链同步会话；语言切换由 `SpaceFrameSession`（`spaceFrame.ts`）单一广播 → `miniapp-i18n.ts` 词表查词 → `I18nRoot` 整树重渲染。
 
 ### 7.4 保护面与许可边界确认
 

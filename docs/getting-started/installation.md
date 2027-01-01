@@ -33,7 +33,7 @@
 
 ## 3. SmartScreen 提示与安装步骤
 
-本发行安装包**未做 Authenticode 代码签名**，Windows SmartScreen 可能弹出「Windows 已保护你的电脑 / 未知发布者」提示。这只代表缺少代码签名信誉，不代表文件被篡改；前提是第 2 步 SHA256 已与官方 `SHA256SUMS` 核对一致。
+本发行安装包**未做 Authenticode 代码签名**，Windows SmartScreen 可能弹出「Windows 已保护你的电脑 / 未知发布者」提示。该提示仅表示缺少代码签名信誉，不表示文件已被篡改；前提是第 2 步 SHA256 已与官方 `SHA256SUMS` 核对一致。
 
 在哈希匹配的前提下继续安装：
 
@@ -46,7 +46,7 @@
 
 安装目录内的主可执行文件名为 `openbitfun-desktop.exe`（继承原生二进制标识，不改名）。安装包旁边的 `resources\miniapps\openalgo\` 目录包含托管 `python\python.exe`、OpenAlgo 运行代码与前端资源，首次释放时由宿主拷入用户配置目录。
 
-> 安全提醒：如果 SmartScreen 提示的文件名与预期不符、或者你下载的是他人转发的压缩包/修改版 exe，即使界面允许继续运行也不要安装。
+> 安全提醒：若 SmartScreen 提示的文件名与预期不符，或文件来自他人转发的压缩包、修改版 exe，即使界面允许继续运行也不得安装。
 
 ## 4. 版本号说明：OpenLVPA `0.0.1` 与 NSH `2.0.0`
 
@@ -54,7 +54,7 @@
 - **NSH `2.0.0`** 是宿主桌面框架（OpenBitFun NSH 原生桌面内核）的基线版本。OpenLVPA `0.0.1` 建立在 NSH `2.0.0` 内核之上，并在其上合成 CodeBuddy/Qoder 适配、派发枚举扩展与 OpenAlgo 内置 MiniApp 定制。
 - 为避免破坏原生引用与共享用户配置目录，窗口标题、内部 crate 名、二进制名（`openbitfun-desktop`）、NSH app id（`com.openbitfun.desktop`）与 `dataNamespace`（`openbitfun`）保持原生继承不变。因此窗口标题或系统应用信息里看到 `OpenBitFun` 属于预期现象，发行版本号以 `0.0.1` 为准。
 
-**共享 AppId 卸载项与任务栏混组说明**：本安装包继承上游 Inno `AppId`（`com.openbitfun.desktop`），Windows「应用和功能 / 卸载」注册项 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{com.openbitfun.desktop}_is1` 与上游 OpenBitFun 2.x 桌面安装版为同一个。不建议与上游安装版同时混装在同一台机器后交叉卸载：后安装的一方会接管该 AppId 登记的卸载入口与卸载图标指向，卸载时会运行当前登记的卸载器并执行原生远控服务撤销/移除步骤（`openbitfun-rd-service.exe --revoke` / `--remove`）。本版快捷方式 `OpenLVPA.lnk` 与上游 `OpenBitFun.lnk` 文件名不同、互不覆盖，但两者运行时窗口 AppUserModelID 同为 `com.openbitfun.desktop`（快捷方式本身不写 AUMID），若同时运行会在任务栏归入同一组。用户配置目录始终固定共享 `%APPDATA%\openbitfun`（`path_manager.rs` 由 `data_namespace()` 决定，与 `bundleId`/AppId 无关，MiniApp 释放落点也共用此根）。卸载器本身不删用户数据目录，卸载或清理残留时请妥善备份，勿在清理时误删该目录（其中含个人数据库、`.env` 与密钥）。
+**共享 AppId 卸载项与任务栏混组说明**：本安装包继承上游 Inno `AppId`（`com.openbitfun.desktop`），Windows「应用和功能 / 卸载」注册项 `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{com.openbitfun.desktop}_is1` 与上游 OpenBitFun 2.x 桌面安装版为同一个。不建议与上游安装版同时混装在同一台机器后交叉卸载：后安装的一方会接管该 AppId 登记的卸载入口与卸载图标指向，卸载时会运行当前登记的卸载器并执行原生远控服务撤销/移除步骤（`openbitfun-rd-service.exe --revoke` / `--remove`）。本版快捷方式 `OpenLVPA.lnk` 与上游 `OpenBitFun.lnk` 文件名不同、互不覆盖，但两者运行时窗口 AppUserModelID 同为 `com.openbitfun.desktop`（快捷方式本身不写 AUMID），若同时运行会在任务栏归入同一组。用户配置目录始终固定共享 `%APPDATA%\openbitfun`（`path_manager.rs` 由 `data_namespace()` 决定，与 `bundleId`/AppId 无关，MiniApp 释放落点也共用此根）。卸载器本身不删用户数据目录，卸载或清理残留前须妥善备份，避免误删该目录（其中含个人数据库、`.env` 与密钥）。
 
 ## 5. 安装与启动后首次落地位置
 
@@ -83,11 +83,11 @@ OpenAlgo 界面本身没有悬浮的「启动 OpenAlgo」「停止后端」控�
 
 ## 7. 关于应用内自动更新
 
-本首版本地默认构建未接入 OpenLVPA 自有更新服务器与签名密钥，编译默认的更新检查端点仍指向上游 OpenBitFun 发布源。**不建议依赖应用内自动更新覆盖安装 OpenLVPA**；升级时请手动从 OpenLVPA GitHub Release 下载新版安装包、核对 `SHA256SUMS` 后覆盖安装。覆盖安装不会删除你的用户配置目录，重释放保留规则见 [目录与备份](../remote-i18n-ops/directories-and-backup.md)。
+本首版本地默认构建未接入 OpenLVPA 自有更新服务器与签名密钥，编译默认的更新检查端点仍指向上游 OpenBitFun 发布源。**不建议依赖应用内自动更新覆盖安装 OpenLVPA**；升级时请手动从 OpenLVPA GitHub Release 下载新版安装包、核对 `SHA256SUMS` 后覆盖安装。覆盖安装不会删除用户配置目录，重释放保留规则见 [目录与备份](../remote-i18n-ops/directories-and-backup.md)。
 
-## 常见卡点与下一步
+## 常见问题与后续步骤
 
-- SmartScreen 拦截或哈希不一致：先看 [下载核验说明](../releasing/verify-downloads.zh-CN.md)；若官方 `SHA256SUMS` 与你的计算值不同，停止安装并到仓库 Issue 反馈（不要附安装包之外的敏感信息）。
+- SmartScreen 拦截或哈希不一致：先查看 [下载核验说明](../releasing/verify-downloads.zh-CN.md)；若官方 `SHA256SUMS` 与本地计算值不同，停止安装并到仓库 Issue 反馈（不要附安装包之外的敏感信息）。
 - 打开空间后看不到 OpenAlgo 卡片或显示旧版：检查 `%APPDATA%\openbitfun\data\miniapps\openalgo` 是否被其它版本占用或 `local_override` 标记保留，详见 [故障排查与 FAQ](../remote-i18n-ops/troubleshooting-and-faq.md)。
 - 下一步：阅读 [首次运行、建号与 API Key](first-run-and-apikey.md)，完成 `/setup` 建管理员、`/apikey` 生成 API Key 与三语切换。
 

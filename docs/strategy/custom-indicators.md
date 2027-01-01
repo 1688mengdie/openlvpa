@@ -19,8 +19,8 @@ OpenAlgo 的自定义指标机制允许把 JavaScript ES module 文件放进指�
 
 ### 重释放保留规则
 
-- `app/strategies/` 第一层目录整体在 `openalgo_user_path` 守卫内，`seed_openalgo_runtime` 的 `openalgo_sync_tree` 同步跳过它（且同步本身不删除目标多余文件），你自己放在 `app/strategies/indicators/` 的其它 `.js` 指标文件不会被覆盖。
-- **例外**：内置的 `sixiang.js` 与 `qiankun.js` 在每次重释放时会**强制覆写**为种子内置版本（`builtin/mod.rs` 的强制内置指标同步列表）。不要手改用户目录里这两个文件来定制公式（属保护面，且会被覆写丢失）。若要改自己的指标副本，请换一个新的文件名和 `id`。
+- `app/strategies/` 第一层目录整体在 `openalgo_user_path` 守卫内，`seed_openalgo_runtime` 的 `openalgo_sync_tree` 同步跳过它（且同步本身不删除目标多余文件），用户放在 `app/strategies/indicators/` 的其它 `.js` 指标文件不会被覆盖。
+- **例外**：内置的 `sixiang.js` 与 `qiankun.js` 在每次重释放时会**强制覆写**为种子内置版本（`builtin/mod.rs` 的强制内置指标同步列表）。不要直接修改用户目录里这两个文件来定制公式（属保护面，且会被覆写丢失）。若要改自己的指标副本，请换一个新的文件名和 `id`。
 
 ## 2. 非沙箱权限风险（重要安全提示）
 
@@ -32,11 +32,11 @@ OpenAlgo 的自定义指标机制允许把 JavaScript ES module 文件放进指�
 | 权限 | **无沙箱、全权限**：可读 DOM、读本地存储、带当前登录 session 直接调用 `/api/v1/*`（包括下单写接口）与任意同源/跨源请求 | **沙箱**：无网络、无文件、无 DOM 权限，只能发内建指令 |
 | 安全要求 | **只安装可信来源的代码**；安装前通读源码 | 语言级隔离，但仍需自行核对交易逻辑风险 |
 
-`custom_indicators.py` 只是原样以 `text/javascript` 提供文件，不做代码审查也不做权限隔离。第三方 `.js` 指标如果夹带恶意代码，可能利用你的已登录会话发起下单或读取敏感数据。
+`custom_indicators.py` 只是原样以 `text/javascript` 提供文件，不做代码审查也不做权限隔离。第三方 `.js` 指标如果夹带恶意代码，可能利用当前已登录会话发起下单或读取敏感数据。
 
 ## 3. 指标元数据与导出契约
 
-文件必须 **default-export 一个函数**，参数对象里取 `registerIndicator`（需要源序列取值时还有 `sourceValues`）。参考上游官方 `docs/custom-indicators.md` 的最小示例章节 最小示例：
+文件必须 **default-export 一个函数**，参数对象里取 `registerIndicator`（需要源序列取值时还有 `sourceValues`）。参考上游官方 `docs/custom-indicators.md` 的最小示例：
 
 ```js
 export default function ({ registerIndicator, sourceValues }) {
@@ -71,7 +71,7 @@ export default function ({ registerIndicator, sourceValues }) {
 ### 字段逐项说明
 
 - 顶层字段：
-  - `id`（字符串）：指标唯一标识，建议与文件名主题对应且不撞内置 id。
+  - `id`（字符串）：指标唯一标识，建议与文件名主题对应且不与内置 id 冲突。
   - `name`（字符串）：选择器与图例显示名。
   - `category`：填 `'Custom'`。
   - `placement`：`'onchart'`（主图叠加，如 K 线染色/均线）或 `'pane'`（独立副图面板，如四象副图）。
@@ -80,7 +80,7 @@ export default function ({ registerIndicator, sourceValues }) {
 - `calc(bars, settings, store)`：
   - `bars` 元素形如 `{ time, open, high, low, close, volume, ... }`（`time` 为 UTC 秒时间戳；宿主提供时还可能带 `oi`/`delta`）。
   - 返回值：对每个 plot key 返回一个与 `bars.length` **严格相等长度**的数组。
-  - **缺失与预热期用 `null`**，不要用 `0` 冒充缺失：`0` 在原生渲染里是有效数值（会画在 0 轴上），`null` 才会按缺口跳过不画。
+  - **缺失与预热期用 `null`**，不要用 `0` 代替缺失：`0` 在原生渲染里是有效数值（会画在 0 轴上），`null` 才会按缺口跳过不画。
 - 进阶可选成员（四象/乾坤有使用，普通指标按需选用）：`attach(ctx)`（挂载时启动异步取数、定时刷新与事件清理，用 `AbortController` 在清理时中止请求；`ctx.store` 存实例私有状态，`ctx.settings()` 读参数，`ctx.bars()` 读当前 bars，`ctx.interval()`/`ctx.dataContext?.()` 读当前图表周期与交易所标的）、`draws`（自定义画布图形如 `box`/`line`）、`table`（右上角状态表）、`barColors`（主图 K 线着色）。需要走行情接口时可参考四象用同源 `fetch('/api/v1/history', ...)`（POST 带 `symbol, exchange, interval, start_date, end_date`），不写死任何本地端口。
 
 ## 4. 添加后在哪里设置与移除

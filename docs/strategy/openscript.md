@@ -72,13 +72,13 @@ if crossDown(fast, slow)
 - **数量按整手（units/lots）**：服务端 runner 只接受整数手数/单位下单，拒绝按金额或净值百分比 sizing 的订单。
 - **合约与周期不可原地改**：修改部署的标的或周期应视为一次新部署。
 - **inputs 启动时读取**：改部署参数 `inputs` 后须重启该部署才会生效。
-- **运行比浏览器标签页活得久**：关闭网页或刷新页面**不会**停止服务端部署的策略。
+- **运行生命周期独立于浏览器标签页**：关闭网页或刷新页面**不会**停止服务端部署的策略。
 
 ### 生命周期按钮语义
 
 - **Pause**：结束运行进程，**保留账户已有持仓不平仓**。
-- **Stop**（界面弹确认）：调 `POST /close/<deployment>` 平掉本部署持仓并停止运行（兼容旧路由 `/stop/` 只是 pause 的别名，不要指望它平仓）。
-- **Remove**：只删除已停止部署的配置与调度记录，**不平仓**。删配置前先确认持仓已处理。
+- **Stop**（界面弹确认）：调 `POST /close/<deployment>` 平掉本部署持仓并停止运行（兼容旧路由 `/stop/` 只是 pause 的别名，该路由不会平仓）。
+- **Remove**：只删除已停止部署的配置与调度记录，**不平仓**。删除配置前须先确认持仓已处理。
 - **运行中切换模式保护**：若持仓期间全局 Analyzer/Live 目的地发生切换，runner 会拒发下一笔订单并停止运行，要求人工核对持仓与目的地后再处理（`docs/openscript.md:354–358`）。
 
 ## 5. 沙箱安全模型与路由边界
@@ -102,11 +102,11 @@ if crossDown(fast, slow)
 |:--|:--|
 | 目录有 `.oscript` 但没有对应 `.program.json` | 上次保存编译未通过；回编辑器查看行号诊断，修正语法后 `Ctrl+S` 重新编译保存 |
 | 保存失败 / 返回 409 冲突 | `.program.json` 里 `source.hash` 与源码文本不匹配（如外部手改文件未重编）；在编辑器内重新编译并保存 |
-| `Run on chart` 有信号但账户没单 | 正常现象：`Run on chart` 只是历史回测，本来就不下单；要下单须显式 `Deploy` 后 `Start` |
+| `Run on chart` 有信号但账户没单 | 正常现象：`Run on chart` 仅执行历史回测，不产生委托；下单须显式 `Deploy` 后 `Start` |
 | `Start live` 失败或一直不下单 | 依次检查：右上角 Live/Analyzer badge 是否符合预期、OpenAlgo 券商会话是否已登录有效、`product` 是否在 `CNC`/`NRML`/`MIS`、数量是否为正整数手、inputs 是否已在重启部署后刷新 |
 | 改了 inputs 没反应 | inputs 只在启动时读取，修改后须停止并重新 `Start` 该部署 |
-| 点 `Pause` 或 `Remove` 后持仓还在 | `Pause` 与 `Remove` 本来就不平仓；确认风险后使用 `Stop`（Close and stop）或手动平仓 |
-| 定时调度不触发 | 检查时间是否误填成北京时间（应按 IST 减 2.5 小时）、`stop_time` 是否早于 `start_time`、当日是否交易所节假日（用 `get_holidays`/`check_holiday` 核对） |
+| 点 `Pause` 或 `Remove` 后持仓还在 | `Pause` 与 `Remove` 均不平仓；确认风险后使用 `Stop`（Close and stop）或手动平仓 |
+| 定时调度不触发 | 检查时间是否误填为北京时间（应按 IST 减 2.5 小时）、`stop_time` 是否早于 `start_time`、当日是否交易所节假日（用 `get_holidays`/`check_holiday` 核对） |
 | 升级后脚本不见了 | `app/strategies/openscript/` 受守卫保护不会被重释放清理；请排查是否被误删、整目录重置或放在其它目录，再从外部备份恢复或在 Scripts 界面重新保存编译 |
 
 ## 相关文档

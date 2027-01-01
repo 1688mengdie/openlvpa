@@ -77,7 +77,7 @@
 > **保护 L0 现用环境**：L0 本机可能正在运行 NSH 桌面端、掘金终端（`goldminer3.exe` / `gmterm-serv.exe`），用户配置根 `%APPDATA%\openbitfun`（`G:\C_Link\Users\Administrator\AppData\Roaming\openbitfun`）下的 `data/miniapps/openalgo` 存有约 54GB 历史数据。
 > **严禁**为了验收去杀 L0 进程、重启掘金终端、删除或覆盖 L0 的 `data/miniapps/openalgo` 或其他配置目录。
 
-### 1. 为什么要同时设置两个隔离变量
+### 1. 同时设置两个隔离变量的原因
 
 源码 `path_manager.rs` 中：
 - `OPENBITFUN_USER_ROOT` 决定用户配置根（MiniApp 释放目录 `data/miniapps/openalgo`、会话与配置所在处）；
@@ -108,7 +108,7 @@ New-Item -ItemType Directory -Force $env:OPENBITFUN_USER_ROOT, $env:OPENBITFUN_H
 & "$Base\install\<实际安装子目录>\openbitfun-desktop.exe"
 ```
 
-若用开发模式验证，也可在 `.lvpa/` 下运行 `pnpm run desktop:dev -- --isolated-data`（上游 NSH 自带的隔离数据参数），但仍建议同时设置上面两个环境变量双保险。注意验证期间不要在该隔离实例里启动依赖 L0 本机掘金终端独占会话的操作；掘金/天勤券商登录若需要单独验证，使用测试账号或只验证其报错与状态链路，不动 L0 已登录会话。
+若用开发模式验证，也可在 `.lvpa/` 下运行 `pnpm run desktop:dev -- --isolated-data`（上游 NSH 自带的隔离数据参数），但仍建议同时设置上述两个环境变量作为双重隔离保障。注意验证期间不要在该隔离实例里启动依赖 L0 本机掘金终端独占会话的操作；掘金/天勤券商登录若需要单独验证，使用测试账号或只验证其报错与状态链路，不动 L0 已登录会话。
 
 ### 3. 隔离验收执行清单（全部在隔离实例与隔离用户根下完成）
 
