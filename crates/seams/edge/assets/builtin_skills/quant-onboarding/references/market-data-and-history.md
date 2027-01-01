@@ -97,7 +97,19 @@
 - **`delta`（主动买卖量）口径**：
   - 国内有真实逐笔 side 的源按原生字段给；天勤 `cntqsdk` 原生不提供全市场 side，OpenLVPA 采用实时盘口价差法估算（成交价≥卖一记主动买、≤买一记主动卖），真实累积在本地 `cn_delta_est.db` 并标注为估算来源。
   - **在线会话之前未累积的时段没有历史 `delta`**，返回 `null`/缺口是正常事实，**不会用后补猜测值或 0 填充**。
-- **加密 `aggTrades` 逐笔归档**：`POST /api/v1/history` 传 `"interval": "aggTrades"`（仅 `CRYPTO`）时读取本地已归档的逐笔表，用于精细成交分析；归档受磁盘空间安全闸保护，磁盘不足时暂停新归档，不回填假数据。
+- **加密 `aggTrades` 逐笔归档与读取**：`interval` 取合法 K 线周期（如 `"5m"`，仍受 `SUPPORTED_INTERVALS` `OneOf` 校验，`aggTrades` 不是合法 `interval`）；逐笔数据通过 `POST /api/v1/history` 请求体携带有效 `apikey`、`symbol`、`exchange`（`CRYPTO`）、合法 `interval`、`start_date`/`end_date`（`YYYY-MM-DD`，按 UTC 日界解析）与 `"data_type": "aggTrades"` 获取。后端先校验 `apikey`（无效返回 HTTP 403），再按需归档并读取本地 `agg_trades` 表（`interval` 不用于逐笔分桶），成功返回 HTTP 200 `{"status": "success", "data_type": "aggTrades", "data_source": "cnhistory_agg_trades", "data": [...逐笔记录...]}`；归档受磁盘空间安全闸保护，磁盘不足时暂停新归档，不回填假数据。请求示例：
+
+  ```json
+  {
+    "apikey": "<你的64位API_KEY>",
+    "symbol": "BTCUSDT",
+    "exchange": "CRYPTO",
+    "interval": "5m",
+    "start_date": "2026-12-01",
+    "end_date": "2026-12-02",
+    "data_type": "aggTrades"
+  }
+  ```
 
 ## 4. 自定义指标与 Agent 怎么取数
 
