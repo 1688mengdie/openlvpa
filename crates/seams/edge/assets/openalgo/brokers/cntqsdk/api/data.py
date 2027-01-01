@@ -197,15 +197,11 @@ class BrokerData:
         out = out[out["open"].notna() & (out["open"] > 0)]
         out = out[(out["timestamp"] >= start_ts) & (out["timestamp"] <= end_ts)].reset_index(drop=True)
         out["volume"] = out["volume"].astype("Int64")
-        try:
-            buckets = delta_est.read_buckets(symbol, exchange, start_ts * 1000, end_ts * 1000, interval)
-        except ValueError:
-            buckets = None
-        step_ms = secs * 1000
+        buckets = delta_est.read_buckets(symbol, exchange, start_ts * 1000, end_ts * 1000, interval)
         deltas, sources = [], []
         for ts in out["timestamp"]:
-            bt = (int(ts) * 1000 + delta_est.SH_OFFSET_MS) // step_ms * step_ms - delta_est.SH_OFFSET_MS
-            seg = buckets.get(bt) if buckets is not None else None
+            bt = delta_est.bucket_start_ms(int(ts) * 1000, interval)
+            seg = buckets.get(bt)
             deltas.append(float(seg[0] - seg[1]) if seg is not None else None)
             sources.append("quote_rule_estimated" if seg is not None else None)
         out["oi"] = pd.Series([None if v is None or (isinstance(v, float) and math.isnan(v)) else v for v in out["oi"]], index=out.index, dtype=object)

@@ -9,8 +9,10 @@ BUCKET_MS = {
     "1m": 60_000, "2m": 120_000, "3m": 180_000, "5m": 300_000, "10m": 600_000,
     "15m": 900_000, "20m": 1_200_000, "30m": 1_800_000, "1h": 3_600_000,
     "2h": 7_200_000, "3h": 10_800_000, "4h": 14_400_000, "1d": 86_400_000, "D": 86_400_000,
+    "W": 604_800_000, "1w": 604_800_000,
 }
 SH_OFFSET_MS = 8 * 3_600_000
+WEEK_ANCHOR_MS = 4 * 86_400_000 - SH_OFFSET_MS
 
 
 def _default_root():
@@ -29,6 +31,15 @@ def _bucket_ms(interval):
     if interval not in BUCKET_MS:
         raise ValueError(f"Delta estimation does not support interval: {interval}")
     return BUCKET_MS[interval]
+
+
+def bucket_start_ms(ts_ms, interval):
+    step = _bucket_ms(interval)
+    ts = int(ts_ms)
+    if interval in ("W", "1w"):
+        return (ts - WEEK_ANCHOR_MS) // step * step + WEEK_ANCHOR_MS
+    return (ts + SH_OFFSET_MS) // step * step - SH_OFFSET_MS
+
 
 SCHEMA = (
     "CREATE TABLE IF NOT EXISTS bars("
@@ -99,9 +110,9 @@ def read_buckets(symbol, exchange, start_ms=None, end_ms=None, interval="1m", ro
     finally:
         conn.close()
     out = {}
-    first_bucket = ((int(start_ms) + SH_OFFSET_MS) // step * step - SH_OFFSET_MS) if start_ms is not None else None
+    first_bucket = bucket_start_ms(start_ms, interval) if start_ms is not None else None
     for ts, b, s in rows:
-        bt = (int(ts) + SH_OFFSET_MS) // step * step - SH_OFFSET_MS
+        bt = bucket_start_ms(ts, interval)
         if first_bucket is not None and bt < first_bucket:
             continue
         cur = out.get(bt)
