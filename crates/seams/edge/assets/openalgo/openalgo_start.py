@@ -3,7 +3,6 @@ import hashlib
 import json
 import os
 import socket
-import ssl
 import subprocess
 import sys
 import time
@@ -150,13 +149,8 @@ def run_child(port):
 
 def _clean_child_env(env):
     cleaned = dict(env)
-    if "SSL_CERT_FILE" in cleaned:
-        try:
-            ssl.create_default_context(cafile=cleaned["SSL_CERT_FILE"])
-        except (OSError, ssl.SSLError, ValueError):
-            cleaned.pop("SSL_CERT_FILE", None)
-    if "REQUESTS_CA_BUNDLE" in cleaned and not Path(cleaned["REQUESTS_CA_BUNDLE"]).is_file():
-        cleaned.pop("REQUESTS_CA_BUNDLE", None)
+    for key in ("SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+        cleaned.pop(key, None)
     return cleaned
 
 

@@ -58,7 +58,7 @@ _TL = threading.local()
 def _session():
     if not hasattr(_TL, "s"):
         s = requests.Session()
-        s.trust_env = False
+        s.trust_env = bool(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy"))
         _TL.s = s
     return _TL.s
 

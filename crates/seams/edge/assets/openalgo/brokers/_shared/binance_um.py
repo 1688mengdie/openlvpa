@@ -1,3 +1,4 @@
+import os
 import time
 from datetime import datetime, timezone
 
@@ -11,7 +12,7 @@ ARCHIVE_UM_MIRRORS = (
 )
 OI_PERIODS = ("5m", "15m", "30m", "1h", "2h", "4h", "6h", "12h", "1d")
 SESSION = requests.Session()
-SESSION.trust_env = False
+SESSION.trust_env = bool(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy"))
 SESSION.headers.update({"User-Agent": "OpenLVPA-BinanceUM/1.0"})
 logger = __import__("logging").getLogger(__name__)
 

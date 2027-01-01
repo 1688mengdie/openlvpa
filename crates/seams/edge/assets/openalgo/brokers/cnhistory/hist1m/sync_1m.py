@@ -184,6 +184,84 @@ def _sync_oi(conn, symbol):
         logger.warning("openInterest snapshot %s unavailable: %s", symbol, exc)
 
 
+def _insert_agg_rows(conn, rows):
+    if rows:
+        with conn:
+            conn.executemany("INSERT OR IGNORE INTO agg_trades VALUES (?,?,?,?,?,?)", rows)
+    return len(rows)
+
+
+def _agg_trades_from_archive(conn, base, sym, start_ms, end_ms, max_days=2, advance_cursor=True):
+    today_start = (int(time.time() * 1000) // 86_400_000) * 86_400_000
+    if start_ms is not None:
+        cur_day = (int(start_ms) // 86_400_000) * 86_400_000
+    else:
+        row = conn.execute(
+            "SELECT MAX(ts) FROM agg_trades WHERE symbol=?", (sym,)
+        ).fetchone()
+        cur_day = (int(row[0]) // 86_400_000) * 86_400_000 if row and row[0] is not None else today_start - max_days * 86_400_000
+    end_day = min(int(end_ms), today_start - 1) if end_ms is not None else today_start - 1
+    total = 0
+    days = 0
+    while cur_day < today_start and cur_day <= end_day and days < max_days:
+        if not disk_ok(base):
+            break
+        ds = datetime.fromtimestamp(cur_day / 1000, timezone.utc).strftime("%Y-%m-%d")
+        day_s = max(cur_day, int(start_ms)) if start_ms is not None else cur_day
+        day_e = min(cur_day + 86_400_000 - 1, end_day)
+        parsed = None
+        not_found = 0
+        for mbase in ARCHIVE_UM_MIRRORS:
+            url = f"{mbase}/daily/aggTrades/{sym}/{sym}-aggTrades-{ds}.zip"
+            try:
+                r = download._session().get(url, timeout=30)
+                if r.status_code == 404:
+                    not_found += 1
+                    continue
+                r.raise_for_status()
+                rows = []
+                with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+                    names = [n for n in zf.namelist() if n.endswith(".csv")]
+                    if not names:
+                        raise ValueError(f"No CSV in aggTrades archive: {ds}")
+                    with zf.open(names[0]) as fh:
+                        for row in csv.reader(io.TextIOWrapper(fh, encoding="utf-8")):
+                            if len(row) < 7 or not row[0].strip().isdigit():
+                                continue
+                            ts = int(row[5])
+                            if ts > 10 ** 14:
+                                ts //= 1000
+                            elif ts < 10 ** 11:
+                                ts *= 1000
+                            if day_s <= ts <= day_e:
+                                is_maker = 1 if str(row[6]).strip().lower() in ("1", "true") else 0
+                                rows.append((sym, int(row[0]), ts, float(row[1]), float(row[2]), is_maker))
+                parsed = rows
+                break
+            except Exception as exc:
+                logger.warning("aggTrades archive fetch/parse failed %s: %s", url, exc)
+                continue
+        if parsed is None:
+            if not_found == len(ARCHIVE_UM_MIRRORS):
+                cur_day += 86_400_000
+                continue
+            break
+        if parsed:
+            _insert_agg_rows(conn, parsed)
+            total += len(parsed)
+            if advance_cursor:
+                max_seen = max(r[1] for r in parsed) + 1
+                old_cur = store.meta_get(conn, f"agg_cursor:{sym}")
+                try:
+                    next_cur = max(int(old_cur), max_seen)
+                except (TypeError, ValueError):
+                    next_cur = max_seen
+                store.meta_set(conn, f"agg_cursor:{sym}", str(next_cur))
+        days += 1
+        cur_day += 86_400_000
+    return total
+
+
 def archive_agg_trades(symbol, start_ms=None, end_ms=None, root=None, conn=None, max_pages=2):
     own = conn is None
     base = Path(root) if root is not None else store.default_dir()
@@ -205,19 +283,24 @@ def archive_agg_trades(symbol, start_ms=None, end_ms=None, root=None, conn=None,
                     params["startTime"] = int(start_ms)
                 if end_ms is not None:
                     params["endTime"] = int(end_ms)
-            trades = _fapi_get("/fapi/v1/aggTrades", params)
+            try:
+                trades = _fapi_get("/fapi/v1/aggTrades", params)
+            except Exception as exc:
+                logger.warning("aggTrades REST unavailable for %s, trying official UM archive: %s", sym, exc)
+                trades = None
+            if trades is None:
+                total += _agg_trades_from_archive(conn, base, sym, start_ms, end_ms, advance_cursor=start_ms is None)
+                break
             if not isinstance(trades, list) or not trades:
                 break
             rows = [
                 (sym, int(t["a"]), int(t["T"]), float(t["p"]), float(t["q"]), 1 if t.get("m") else 0)
                 for t in trades
             ]
-            with conn:
-                conn.executemany("INSERT OR IGNORE INTO agg_trades VALUES (?,?,?,?,?,?)", rows)
-            total += len(rows)
+            total += _insert_agg_rows(conn, rows)
             from_id = int(trades[-1]["a"]) + 1
             if start_ms is None:
-                store.meta_set(conn, f"agg_cursor:{sym}", from_id)
+                store.meta_set(conn, f"agg_cursor:{sym}", str(from_id))
             if len(trades) < 1000 or (end_ms is not None and int(trades[-1]["T"]) >= int(end_ms)):
                 break
         return total
@@ -249,8 +332,7 @@ def _agg_trades_rest_segment(conn, key, sym, seg_s, seg_e, from_id, phase, day_d
         next_fid = last_a + 1
         finished = last_t > seg_e or first_t > seg_e or (len(trades) < 1000 and last_t >= min(seg_e, int(time.time() * 1000) - 5000))
         with conn:
-            if rows:
-                conn.executemany("INSERT OR IGNORE INTO agg_trades VALUES (?,?,?,?,?,?)", rows)
+            _insert_agg_rows(conn, rows)
             conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?,?)",
                          (key, json.dumps({"date": day_ds, "phase": phase, "from_id": None if finished else next_fid})))
         total += len(rows)
@@ -323,7 +405,7 @@ def archive_agg_trades_range(symbol, start_ms, end_ms, root=None, conn=None):
                                 is_maker = 1 if str(row[6]).strip().lower() in ("1", "true") else 0
                                 rows.append((sym, int(row[0]), ts, float(row[1]), float(row[2]), is_maker))
                 with conn:
-                    conn.executemany("INSERT OR IGNORE INTO agg_trades VALUES (?,?,?,?,?,?)", rows)
+                    _insert_agg_rows(conn, rows)
                     conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?,?)",
                                  (key, json.dumps({"date": next_ds, "phase": "archive", "from_id": None})))
                 total += len(rows)
@@ -358,24 +440,35 @@ def sync_crypto_once(root):
         for sym in syms:
             if not disk_ok(root):
                 return
-            row = conn.execute("SELECT MAX(ts) FROM bars WHERE symbol=? AND exchange='CRYPTO'", (sym,)).fetchone()
-            cur_ms = int(row[0]) + 60_000 if row and row[0] else now_ms - 3 * 86_400_000
-            for _ in range(3):
-                if cur_ms >= now_ms - 60_000 or not disk_ok(root):
-                    break
-                rows = fetch_klines(sym, cur_ms, 1500)
-                if not rows:
-                    break
-                store.insert_bars(conn, rows)
-                nxt = int(rows[-1][2]) + 60_000
-                if nxt <= cur_ms:
-                    break
-                cur_ms = nxt
-                time.sleep(0.15)
-            _sync_oi(conn, sym)
-            if not cursor_set(conn, sym):
-                store.meta_set(conn, f"agg_cursor:{sym}", _latest_agg_id(sym) or "")
-            archive_agg_trades(sym, root=root, conn=conn, max_pages=2)
+            try:
+                row = conn.execute("SELECT MAX(ts) FROM bars WHERE symbol=? AND exchange='CRYPTO'", (sym,)).fetchone()
+                cur_ms = int(row[0]) + 60_000 if row and row[0] else now_ms - 3 * 86_400_000
+                for _ in range(3):
+                    if cur_ms >= now_ms - 60_000 or not disk_ok(root):
+                        break
+                    rows = fetch_klines(sym, cur_ms, 1500)
+                    if not rows:
+                        break
+                    store.insert_bars(conn, rows)
+                    nxt = int(rows[-1][2]) + 60_000
+                    if nxt <= cur_ms:
+                        break
+                    cur_ms = nxt
+                    time.sleep(0.15)
+            except Exception as exc:
+                logger.warning("1m klines sync failed for %s: %s", sym, exc)
+            try:
+                _sync_oi(conn, sym)
+            except Exception as exc:
+                logger.warning("openInterest sync failed for %s: %s", sym, exc)
+            try:
+                if not cursor_set(conn, sym):
+                    init_cur = _latest_agg_id(sym)
+                    if init_cur is not None:
+                        store.meta_set(conn, f"agg_cursor:{sym}", str(init_cur))
+                archive_agg_trades(sym, root=root, conn=conn, max_pages=2)
+            except Exception as exc:
+                logger.warning("aggTrades sync failed for %s: %s", sym, exc)
     finally:
         conn.close()
 
