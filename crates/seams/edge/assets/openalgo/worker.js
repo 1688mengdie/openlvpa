@@ -228,16 +228,18 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
         const headers = await makeHeaders(curMethod, curBase);
         const ctKey = Object.keys(headers).find((k) => k.toLowerCase() === 'content-type');
         const reqContentType = ctKey ? String(headers[ctKey]) : '';
-        if (hop === 0 && curBody !== undefined && !['GET', 'HEAD', 'OPTIONS'].includes(curMethod)) {
+        if (curBody !== undefined && !['GET', 'HEAD', 'OPTIONS'].includes(curMethod)) {
           const nextBody = rewriteCsrfBody(curBody, reqContentType, headers['X-CSRFToken']);
           if (nextBody !== curBody) {
             curBody = nextBody;
-            preparedBody = nextBody;
+            if (hop === 0) preparedBody = nextBody;
             for (const key of Object.keys(headers)) {
               if (key.toLowerCase() === 'content-length') delete headers[key];
             }
-            for (const key of Object.keys(curBase)) {
-              if (key.toLowerCase() === 'content-length') delete curBase[key];
+            if (hop === 0) {
+              for (const key of Object.keys(curBase)) {
+                if (key.toLowerCase() === 'content-length') delete curBase[key];
+              }
             }
           }
         }
@@ -246,12 +248,10 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
           storeCookies(r, hopGen, isLogout);
           if (isLogout) csrfCache = { cookie: '', token: '' };
         });
-        const ct = reqContentType;
         const loc = res.headers.location;
         if (!csrfRetried && !['GET', 'HEAD', 'OPTIONS'].includes(curMethod) && (
           res.status === 403
           || (res.status === 400 && /csrf/i.test(res.body || ''))
-          || ((res.status === 302 || res.status === 303) && /\/auth\/login(?:[?#]|$)/.test(String(loc || '')) && /form/i.test(ct))
         )) {
           csrfCache = { cookie: '', token: '' };
           return sendNative(method, rawPath, preparedBody, baseHeaders, params, true, deadline);
