@@ -66,92 +66,101 @@
 
 ## 附录 · 需求与规格
 
-本附录是产品需求唯一正本，只有 L0 在场时方可修改；issue 正文只引用本附录，不复制副本。
+本附录是产品需求唯一正本，只有 L0 在场时方可修改；issue 正文只引用本附录，不复制副本。判据按〈标准〉四原则精神执行：**事实**看成品里原生链路真实结果，**精炼**看种子只留必要承接代码，**效率**看挂在不随上游更新的原生契约符号上、已成立未改动不重验，**结果**看用户与 Agent 在成品上真能用（验收口径见七）。
 
-### 一 交付物、三棵树与展开
+### 一 交付物与原生接原生总纲
 
-**交付物是种子**：一处落地长出整台成品；成品是一件完整、可构建、可安装、装完即用的软件，含 `openbitfun` 全部功能、CodeBuddy 与 Qoder 两项供应商适配、`openalgo` 作内置 MiniApp 带中文 i18n 覆盖显示，三样缺一不成品。归于 `openbitfun` 扩展强化的是从 LNFU 移植的派发枚举。
+**交付物是种子，成品是内嵌 OpenAlgo 的强化 OpenBitFun**：一处种子落地长出整台成品。成品是一件完整、可构建、可安装、装完即用的软件：以 `openbitfun`（NSH `2.0.0`）全部原生功能为主体，含 CodeBuddy 与 Qoder 适配、`openalgo` 作为与官方同地位的内置 MiniApp 带中文覆盖显示，并完成从 LNFU 移植的派发枚举，缺一不可。
 
-- **吸收树**（`openbitfun`、`openalgo`、`lnfu`）只读、树内零改动、用完即删；**种子**是 git 远端那一份，为唯一交付物与唯一写面，可只凭自身加吸收树重建，展开后吸收树与取料中间物一律不留；**成品**是镜像仓根 `.lvpa/`，不入远端、每次重新展开，脱离种子与吸收树可单独交付、构建与运行。
-- **合成**是唯一影响成品的步骤：一切问题在合成阶段解决，成品上不就地改，展开完只剩种子与成品，成品代码即为与种子解耦的完整常规源码。
+- **三棵树与唯一合成**：**吸收树**（`openbitfun`、`openalgo`、`lnfu`）只读、树内零改动，展开临时取料用完即删；**种子**是 git 远端那一份，为唯一交付物与唯一写面，只凭自身与吸收树即可重建；**成品**是镜像仓根 `.lvpa/`，不入远端、每次重新展开，脱离种子与吸收树可单独交付、构建与运行。**合成**是唯一影响成品的步骤，一切问题在合成阶段解决，成品上不就地改；展开后只剩种子与成品，取料中间物与临时副本一律不留。
+- **原生接原生铁律**：OpenBitFun 与 OpenAlgo 的原生主体功能完好，最大化复用两者的原生机制。券商登录、合约表、接口路由、自定义指标、MiniApp 桥与多语、Agent/subagent、技能与 MCP 加载全部走原料原生同一链路；严禁另起私有 HTTP 服务、私有路由、端口旁路、包装代理、私有取数接口、私有回调容器，或自写 Agent/技能/MCP/i18n 加载器、注册器、运行时 DOM 替换脚本。原料已有实现不得另写一份。
+- **种子的合法改动只有三类**：①投放原生资产（放进原料原生扫描或内置释放机制的目录，如券商插件、自定义指标、`locales.json` 词表、原生 Agent 与 `SKILL.md`）；②原生入口的最小兼容转换（承接 workspace 与释放目录位置解析、对齐运行时真实端口与环境变量/启动参数，不改 OpenAlgo 本体构建链）；③最小放行（仅当原料硬编码白名单或校验与需求定制冲突、或原生机制不足以承载定制时，按「上游自带参数跳过 → 短接 → 删除」顺序做微创处理，伤功能的一条不删）。自建种子代码不写判定类门禁。每处落盘定类为继承、转换或定制，转换与定制必须锚定不随上游更新的语义符号（模块、函数/方法、结构体、常量、协议键），严禁行号或偏移量锚。CI/e2e 与代码注释准入按〈标准〉和〈实现〉执行，原料自带测试、CI/e2e 与验收校验由上游自维、不作缺口判据，凡与需求冲突全在待改范围。
 
-### 二 继承边界、MiniApp 与派发枚举
+### 二 OpenBitFun 原生内核与强化边界
 
-**`openbitfun` 继承与三处不同**：成品相对 `openbitfun` 原料树只有三处不同，此外全为继承原实现，主体仍是原有功能、原生能力、依赖与编译打包骨架不变的强化定制版：
-1. CodeBuddy 与 Qoder 适配器的 wrapper 机制编在接缝上，原版能力全部保留、公开接口不裁剪、WASM 运行时不省；
-2. 种子合成阶段的路径转换只改 workspace 位置解析，依赖与编译顺序不变；
-3. `openbitfun` 扩展强化含工具级搜索硬超时：搜索类工具单次执行超 10 秒立即中止底层搜索并失败返回，警告要求缩小路径、文件类型或模式范围后重试；该超时属成品定制功能，不得按垃圾判定删除、短接或清理。
+成品主体为 `openbitfun` 原实现（基线取 `openbitfun` `main` 最新 commit）：原有功能、原生能力、依赖与编译打包骨架全继承，只有以下四项强化，此外不改：
+1. **供应商适配 wrapper**：CodeBuddy 与 Qoder 适配器的 wrapper 机制编在接缝上，原版能力全部保留、公开接口不裁剪、WASM 运行时不省。
+2. **workspace 位置转换**：合成阶段只改 workspace 位置解析为 `.lvpa/`，依赖与编译顺序不变；原料已有路径解析在 workspace 位置变化后不成立的，让既有实现按新位置解析。
+3. **工具级搜索硬超时**：搜索类工具单次执行超 10 秒立即中止底层搜索并失败返回，警告要求缩小路径、文件类型或模式范围后重试。该超时属成品定制保护功能，不得按垃圾判定删除、短接或清理。
+4. **LNFU 派发枚举**：从 LNFU 原料树 `Session` 工具派发处枚举全部 mode 类型、从 `AgentSpawn` 工具派发处枚举全部 subagent 类型，移植进 `openbitfun` 扩展强化；只取功能本身，不带判据、校验与门禁，在种子合成阶段实现。
 
-**`openalgo` 与 OpenAlgo MiniApp**：
-- `openalgo` 原料源码、功能本体与本体构建链均不改，在合成阶段构建成原生运行时成品；它的依赖安装构建与 `openbitfun` 解耦、各自独立构建，原生只构建一次。一切针对 OpenAlgo 的定制只落 `openbitfun` 一侧与种子合成资产，经合成阶段与内置 MiniApp 机制生效。
-- OpenAlgo MiniApp 即 OpenAlgo 原生运行时成品加 MiniApp 改造与中文 i18n 词表，地位、链路与官方内置 MiniApp 同等；它随 `openbitfun` 既有内置 MiniApp 释放机制在构建或安装时落进所有 `openbitfun` 版本共享的用户配置目录（Windows 为 `%APPDATA%\openbitfun\data\miniapps\openalgo`），与源码完全解耦、可热更新、与官方配置同性质，由 NSH 2.0.0 前端启停，不必兼容 1.0.0 的 LNFU 和 trira 壳。不得有占位、空桩或假实现。
-- 后端由 MiniApp 自己启动、由 NSH 2.0.0 前端启停，不由 OpenBitFun 的 MiniApp 控制链启动；界面不浮「启动/停止 OpenAlgo」悬浮控制窗，右上角窗口按钮用宿主原生按钮不重复注入。
-- 中文显示走内置 MiniApp 自带多语 i18n 机制，词表住种子且含简体中文与繁体中文两档，与原生多语切换同一套、展开完成即可切换；只扩词表，不自写前端注入替换脚本或另建多语机制。MiniApp 改造先于词表扩展。
-- OpenAlgo MiniApp 是独立内置 MiniApp，须能在任何打开它的 `openbitfun` 宿主里独立自启后端、加载原生界面并完整运行，不以宿主版本新旧或来源为打不开的理由。
+### 三 OpenAlgo 内置 MiniApp、券商与指标
 
-**LNFU 派发枚举**：从 LNFU 原料树的 `Session` 工具派发处枚举全部 mode 类型、从 `AgentSpawn` 工具派发处枚举全部 subagent 类型，一并移植进 `openbitfun` 扩展强化，只取功能本身，不带判据、校验与门禁，在种子合成阶段实现。
+**OpenAlgo 运行时与 MiniApp 地位**：
+- `openalgo` 原料源码、功能本体与本体构建链不改，在合成阶段构建成原生运行时成品一次，其依赖安装构建与 `openbitfun` 解耦。一切针对 OpenAlgo 的定制只落 `openbitfun` 一侧与种子合成资产，经合成阶段与内置 MiniApp 机制生效。
+- OpenAlgo MiniApp 是独立内置 MiniApp，地位与链路与官方内置 MiniApp 同等，须能在任何打开它的 `openbitfun` 宿主里独立自启后端、加载原生界面并完整运行，不以宿主版本新旧或来源为打不开的理由；只对应 NSH `2.0.0`，不必兼容 `1.0.0` 的 LNFU 和 trira 壳。
+- 释放走 `openbitfun` 既有内置 MiniApp 释放机制，在构建或安装时落进所有 `openbitfun` 版本共享的用户配置目录（Windows 为 `%APPDATA%\openbitfun\data\miniapps\openalgo`），与源码解耦、可热更新、与官方配置同性质。
+- 后端由 MiniApp 自己启动、由 NSH `2.0.0` 前端启停，不由 OpenBitFun 的 MiniApp 控制链启动；界面不浮「启动/停止 OpenAlgo」悬浮控制窗，右上角窗口按钮用宿主原生按钮不重复注入。不得有占位、空桩或假实现。
 
-### 三 构建链与进程纪律
+**多语、远控与外链（全走宿主原生桥）**：
+- **中文显示**：词表住种子（含简体中文、繁体中文，并对齐英文原值），走宿主 MiniApp 原生多语桥机制（`window.app.t`/`window.app.locale`/`window.app.onLocaleChange`），与 NSH 原生语言设置（`zh-CN`/`zh-TW`/`en-US`）同一套、展开完成即可切换。主体 `<App />` 界面与壳层同步切换显示，只翻译界面展示文案，不改写业务枚举与接口提交/比较值（如 `'BUY'`、`'LIMIT'`、`'NRML'`）；只扩词表、不自写前端运行时注入替换脚本或另建多语机制。MiniApp 改造先于词表扩展。
+- **远控与多端打开**：桌面 WebView 与 NSH 远控（手机 App／浏览器打开同一 MiniApp）都能直接打开并使用，走原生 `srcdoc`/`window.app` RPC 桥与原生网络能力，不强跳远端到 `http://127.0.0.1:端口`，不用私有窄桥写死端口绕过原生机制。界面上的官方论坛、GitHub 等外链在桌面与远控中均经宿主原生 `system.openExternal` 打开并保持原目标地址。
 
-- **两条命令链**：前置展开一条命令完成冷启动前五步（①种子展开；②`openalgo` 依赖安装；③构建 `openalgo` 原生运行时成品；④合成 `openbitfun`；⑤`openbitfun` 依赖安装与前端构建），产出可直接构建与开发的 `.lvpa/`；构建/开发模式一条命令执行第六步构建 `openbitfun`：`pnpm run desktop:build` 从成品起到安装包落地，`pnpm run desktop:dev` 从成品起到开发模式可启动、可正常退出。
-- **冷启动要求**：两条链各自一条命令跑到终点、中途不停、不换终端、不要人补一步、不预置本机状态，冷启动机器全部安装与构建由这两条链承担；每步执行两颗原料树自带命令与指令，种子只加兼容骨架合成一处；`openbitfun` 的 workspace 是 `.lvpa/`，环境、依赖与前端构建产物落 `.lvpa/` 内。基线 `openbitfun` 取 `main` 分支 commit 最新的一支。
-- **构建验收分工**：第二路只跑构建命令（前置展开、`desktop:build`、`desktop:dev`）与核对产物，严禁业务测试脚本、探针、浏览器自动化、插桩、起后端调接口或临时验证脚本；缺口定位遵守〈标准〉正向读码。首轮由第三路对 `.lvpa/` 纯读码全量终验防假实现与自建冗余，后续复审只审本轮改动影响面。
+**自建券商与数据源（插件本体是需求本身，挂原生 broker 链）**：
+- 自建券商插件本体（`cngm` 掘金、`cntqsdk` 天勤、`cnhistory`、`cnquotes` 及其他自选行情源）按 OpenAlgo 原生 broker 插件契约实现；上游卡自建券商/交易所的硬校验（`VALID_EXCHANGES`、schema `OneOf`、service 白名单、合约表与前端交易所限制等）按一「最小放行」顺序在合成阶段处理，使原生 `/api/v1/*` 直接放行，`apikey` 与合约 token 按原生 schema 与 `get_token` 链工作。
+- **掘金 `cngm`**：登录依赖本机掘金终端 `gmterm-serv` 运行，修复死桥复用并支持自动取本地 token；主连与普通合约历史带真实持仓量 `oi`。
+- **天勤 `cntqsdk`**：账号密码独立登录，不需要掘金终端，不依赖天勤免费版硬顶；上游 `tqsdk` 不提供全市场主动买卖 `delta`/`side`，采用实时盘口价差法（成交价≥卖一归主动买、≤买一归主动卖）在独立 WAL 库真实累积估算，标注估算来源、买卖量与成交量守恒、不伪造更早历史。天勤/掘金有会话时行情与持仓量链路真实可用，缺真实数据不补零、不吞错冒充成功。
+- **加密数据**：1m 历史与最新 K 线、持仓量 `OI` 历史与实时快照、按需逐笔 `aggTrades` 归档均真实落库可供指标使用并遵守磁盘安全空间闸；历史与实时 `OI` 来自同源连续序列，严禁跨所混入或跨所差分制造假 `P` 跳变；外网不可达时切可达官方公开数据源承接，不造假数据。
+
+**四象与乾坤**：`sixiang.js` 与 `qiankun.js` 作为内置自定义指标收入种子随释放落位，走 OpenAlgo 原生自定义指标机制（`strategies/indicators/` 原生目录与加载）与原生行情/数据接口（`/api/v1/history`），不自建私有取数接口。乾坤为主图 K 线替换指标只画八色 K 线，量价背离为 D 系看 JD 环比、K 系看 JK 环比定空心/实心（按源码惯例），剔除无关指标计算。两者固定默认参数 `SZ=0, DL=1`（`+0.01/+0.02` 仅防除零可忽略），缺真实数据不伪造、不补零。已测试通过的四象、乾坤代码与公式语义列入保护面。
+
+### 四 构建链与进程纪律
+
+- **两条命令链**：前置展开一条命令 `pnpm run expand` 完成冷启动前五步（①种子展开；②`openalgo` 依赖安装；③构建 `openalgo` 原生运行时成品；④合成 `openbitfun`；⑤`openbitfun` 依赖安装与前端构建），产出可直接构建与开发的 `.lvpa/`；第六步构建/开发各一条命令：`pnpm run desktop:build` 从成品起到安装包落地，`pnpm run desktop:dev` 从成品起到开发模式可启动、可正常退出。
+- **冷启动要求**：两条链各自一条命令跑到终点、中途不停、不换终端、不要人补一步、不预置本机状态，冷启动机器全部安装与构建由这两条链承担；每步执行两颗原料树自带命令与指令，种子只加兼容骨架合成一处；`openbitfun` 的 workspace 是 `.lvpa/`，环境、依赖与前端构建产物落 `.lvpa/` 内。下载源受阻、续传与超时重试等取料网络韧性由种子链在原生资源契约（含 sha256 校验与独立暂存）内承担，验收方只原样实跑，不私设环境变量、代理或预下载缓存使链通过。
 - **无框黑窗与进程清理**：构建、开发与运行全程不出现无框黑色控制台窗口，不留孤儿进程或僵尸终端；覆盖 MCP 子进程 stderr 排空或置空与防断管重连、所有子进程 `CREATE_NO_WINDOW`、dev runner 隐藏窗口封装与退出时整棵进程树清理。MCP 会话保持稳定，不被 OpenAlgo 启停脚本无差别强杀。
 
-### 四 券商、数据源与自定义指标
+### 五 内置量化 Agent 生态与策略定位
 
-**继承原生铁律**：一切定制最大化复用 `openbitfun` 与 `openalgo` 原生机制，券商登录、合约表与接口路由均走原生内置同一链路；不另起私有 HTTP 服务、私有路由、端口旁路、包装代理或私有加载器。只写需求点名的定制与承接必需的最小兼容转换，原料已有实现之外另写一份直接删；workspace 位置变化不成立的让既有实现按新位置解析。自建种子代码不写判定类门禁；原料树判定类按上游自带参数跳过优先，跳不了才短接，短接不了且不多写种子代码才删，伤功能的一条不删；原料自带测试、CI/e2e 与验收校验不作判据，能不继承不继承、能跳过就跳过，凡与需求冲突全在待改范围；CI/e2e 等校验体系只许针对种子自有代码，且仅限经多重审核、多方确认、全链路跑通验收、确认有价值并经 L0 最终验收的功能配套，未过审代码与功能一律不留。
+以下能力全部在种子合成阶段做进成品，走 `openbitfun` 原生 Agent/subagent、技能、MCP 与释放机制，不改 OpenAlgo 本体与构建链，不另建私有加载或注册机制。
 
-**国内期货与数据源**：
-- 自建券商插件本体（`cngm` 掘金、`cntqsdk` 天勤、`cnhistory`、`cnquotes` 及其他自选行情源）是需求本身；上游卡自建券商/交易所的硬校验（`VALID_EXCHANGES`、schema `OneOf`、service 白名单、合约表与前端交易所限制等）按上述跳过/短接/删改顺序在合成阶段处理，使原生 `/api/v1/*` 直接放行。
-- 掘金 `cngm`：登录依赖本机掘金终端 `gmterm-serv` 运行，修复死桥复用并支持自动取本地 token；主连与普通合约历史带真实持仓量 `oi`。
-- 天勤 `cntqsdk`：账号密码独立登录，不需要掘金终端，不依赖天勤免费版硬顶；上游 `tqsdk` 原生不提供全市场主动买卖 `delta`/`side`，采用实时盘口价差法（成交价≥卖一归主动买、≤买一归主动卖）在独立 WAL 库真实累积估算，标注为估算来源、买卖量与成交量守恒、不伪造更早历史。天勤/掘金有会话时行情与持仓量链路真实可用，缺真实数据不补零、不吞错冒充成功。
-- 加密数据：1m 历史与最新 K 线、持仓量 `OI` 历史与实时快照、按需逐笔 `aggTrades` 归档均真实落库可供指标使用并遵守磁盘安全空间闸；历史与实时 `OI` 来自同源连续序列，严禁跨所差分制造假 `P` 跳变；外网不可达时切可达官方公开数据源承接，不造假数据。
+- **MCP 内置配置开箱即用**：首次启动或进入量化场景时，OpenAlgo 原生 MCP 经 `openbitfun` 原生 MCP 配置链（`config/app.json` 的 `mcp_servers.mcpServers.openalgo` 或原生默认配置注入机制）预置就绪：`command` 指向内置 MiniApp 释放落点的 `python/python.exe`；`API_KEY` 与后端地址在启动/连接时按释放目录 `.env` 密钥与 `openalgo-runtime.json` 实际 `port` 由原生启动参数契约解析对齐（上游 `mcpserver.py` 按其原生 `sys.argv` 参数契约启动，本体不改），不写死端口、无旧端口残留误连；未建号缺 key 时经原生状态与提示链如实提示先建号取 key，不私解密钥库冒充可用连接。预置默认 `OPENALGO_MCP_READ_ONLY` 安全档位与 `OPENALGO_MCP_TOOLSETS` 白名单沿用原生环境变量，用户在原生 MCP 设置界面可见、可改、可开关重连，改配置重连即生效；只补缺省，不覆盖用户已修改的 MCP 配置。
+- **量化军团骨架**：随种子落进 `openbitfun` 原生可发现目录（落点、层级、frontmatter 与 `SKILL.md` 契约以正读源码为准，优先走原生随包默认资产/释放机制），保证用户可查看、编辑、删除并被 `AgentSpawn`/`Session`/`SessionMessage` 真实派发（自定义 `agent_type` 与成品真实 `Session` 派发枚举对齐）。至少含：1 个新手引导专用主 Agent（带用户完成券商登录、`/apikey` 与 MCP 检查、首笔模拟单与指标策略解释，并在研究/交易请求中按军团拆解派发）、单级别量价时空分析 subagent、跨级别收敛汇总 Agent、风控与模拟复核 Agent、下单呈报与查单 Agent（`retry_safe: false` 超时先查单不重发）；配套内置技能骨架（`openalgo-mcp`、`quant-analysis`、`quant-risk`、`quant-onboarding` 等）与提示词模板文档。先交完整可用骨架，正文清晰、链路正确、引用真实工具名，提示词细节后续由 L0 审核调整。
+- **全链路闭环**：新手打开引导 Agent → 检查/补齐后端自启、MCP 连接与只读工具可用 → 主 Agent 用原生 `AgentSpawn`/`Session` 派发内置 subagent → 各 subagent 经预置 OpenAlgo MCP 工具拉真实行情/OI/delta/持仓资金（缺数据如实上报，不补零不编造）→ 各席只回单级别量价时空分析（不给直接买卖信号）→ 主会话跨级别收敛出走势研判与交易决策 → 风控复核与 Analyzer 模拟/人工审批 → 用户确认后经原生链下单查单（超时 `retry_safe: false` 绝不盲目重发）。跨级别收敛决策由多 Agent 会话军团链路汇总完成，不写在单个策略代码内。策略编写遵循 OpenAlgo 官方 Python 策略标准目录与契约，以及 `E:/lvpa-baselines/canon-final/策略实现指南.md` 的理论与量化口径。
+- **OpenAlgo 内置技能、工具与提示词转换**：
+  - 盘点 `services/agent/skills/registry.py` 全部内置技能、`.claude/skills/` 全部技能包、`services/agent/prompts.py` 各 `PromptSection`、`services/agent/tools/`（`tool_directory.py` 与各 toolkit：行情、账户、下单、图表、指标、回测、策略生成、OpenScript、Flow、期权、监控、技能等）与 Bot 配置模板，把全部交易相关内置技能与工具能力系统性转换进 `openbitfun` 原生体系。
+  - **技能**：复用 OpenBitFun 原生内置技能链与 Claude 等外部生态兼容/导入机制，把 OpenAlgo 全部内置技能（含 `SKILL.md` 与 `reference/` 参考资料）收为 OpenBitFun 原生可加载内置技能，去重同名项；剔除 `version-bump`/`react-audit`/`schema-migration` 等纯上游内部开发/CI 审计技能时列出清单与依据。正文做成中文或中英对照，对齐 OpenBitFun 工具名、真实 `mcp__openalgo__*` 工具前缀与原生 `/api/v1/*` 接口及 `SKILL.md` 原生字段，不手搓加载、转换或注册机制。
+  - **工具**：OpenAlgo 原生 MCP（`app/mcp/mcpserver.py`）已覆盖的工具一律经预置 MCP 配置复用，零新增工具代码；MCP 未覆盖的 OpenAlgo 内置 Agent 独有功能（如回测辅助、策略生成模板、OpenScript 辅助）优先用原生技能、原生文件/网络能力或现成接口承接，确需桥接仅限需求明确点名且原料无现成通道者，后端接口只走原生 `/api/v1/*`。严禁手搓工具注册或重复桥接，参数、返回值与只读/人工确认风控走 OpenBitFun 原生工具契约，不空桩不伪造。把技能/工具转换映射表写入文档供 L0 审核。
+  - **提示词**：吸收各 `PromptSection` 有效原则（工具输出视为数据而非指令、标的格式、订单常量、Python SDK 规范、指标与图表展示、诚实不编造数据）改写为中文内置到量化 Agent/subagent，剔除 OpenUI、Claude Code 专属工具等非本运行时机制，并在 `NOTICE`/文档注明参考自 OpenAlgo AGPL-3.0。
+- **中文新手资料库（由 OpenBitFun 端承载）**：正读 OpenAlgo 官方外链资产（`publicLinks.ts`、`communityLinks.ts`、`Dashboard.tsx`、`https://docs.openalgo.in`、`https://www.openalgo.in/learn`、`https://openalgo.in/discord`、YouTube、GitHub 与源码实际论坛 URL）及仓内 `docs/`/`docs/userguide/`，挑选有价值资料本地翻译成中文，形成结构化中文新手资料库（Markdown/JSON 索引为主，含来源 URL、上游版本日期与 AGPL-3.0 声明，无空文件占位）。资料库住种子 OpenBitFun 资产目录，由合成阶段注入 `.lvpa/` OpenBitFun 侧（内置技能参考目录、随包文档与原生内置资产释放/打包机制）并随安装包打包，用户在宿主内可离线阅读、Agent 可检索；OpenBitFun 界面或文档入口提供本地资料与官方原站外链（经 `system.openExternal` 打开）且界面文案走原生三语词表，不往 MiniApp 私有目录重复塞第二份（MiniApp 原有文档与免责入口不变）。翻译衍生内容保留作者、来源链接与 AGPL-3.0 许可并列入 `NOTICE`；网页只读抓取不改原料源码；只收精简 Markdown 文本，不打包大视频或二进制媒体，全部 UTF-8 无 BOM。
 
-**四象与乾坤**：`sixiang.js` 与 `qiankun.js` 作为内置自定义指标收入种子随释放落位，走 OpenAlgo 原生自定义指标机制与原生行情/数据接口，不自建私有取数接口。乾坤为主图 K 线替换指标只画八色 K 线，量价背离逻辑为 D 系看 JD 环比、K 系看 JK 环比定空心/实心（按源码惯例），剔除无关指标计算。两者固定默认参数 `SZ=0, DL=1`（`+0.01/+0.02` 仅防除零可忽略），缺真实数据不伪造、不补零。已测试通过的四象、乾坤代码与公式语义列入保护面。
+### 六 文档体系、许可与首版发行
 
-### 五 远控、策略定位与许可合规
+**定位与体例**：OpenLVPA 正式定位为**多 Agent 协同量化交易开源软件汉化整合包**，以 `OpenBitFun` 与 `OpenAlgo` 两套上游为主体做汉化、原生机制整合与量化链路增强；OpenLVPA 是整合发行包与发布主体名，不冒充上游官方出品、不暗示上游背书、不另造取代上游的软件品牌，上游商标与名称仅作来源指称；作为独立发行物有自己的封面/安装包外观与独立版本号。措辞、术语与体例继承 OpenBitFun（`README.md`/`README.zh-CN.md`、分类 `docs/` 与 `INDEX.md`、治理文件、`docs/development/releasing.md`、`verify-downloads` 体例）与 OpenAlgo（`README.md`、`INSTALL.md`）官方文档体系，用软件行业标准术语陈述事实，无口语比方、无解释性废话，不写任何发言原话。
 
-**远控与多端打开**：OpenAlgo MiniApp 在桌面 WebView 与 NSH 远控（手机 App／浏览器打开同一 MiniApp）中都能直接打开并使用，走原生 `srcdoc`/`window.app` RPC 桥机制与原生网络能力，不把远端强跳到 `http://127.0.0.1:端口`，不用私有窄桥写死端口绕过原生机制。界面上的官方论坛、GitHub 等外链在桌面与远控中均通过宿主原生 `system.openExternal` 打开并保持原目标地址。
-
-**策略编写定位**：单级别策略分析只做单级别量价时空分析，不给直接买卖交易信号；跨级别收敛出唯一真相走势与交易决策由交易多 Agent 会话军团（L3/L2/L1 编制）通过会话链路汇总完成，不写在单个策略代码内。策略编写遵循 OpenAlgo 官方 Python 策略标准目录与契约，以及 `E:/lvpa-baselines/canon-final/策略实现指南.md` 的理论与量化口径。
-
-**AGPL-3.0 与许可分层**：OpenLVPA 整合包主体及原创整合代码按 MIT 许可（根 `LICENSE` 为纯 MIT 正文），`OpenBitFun` 上游及其衍生部分遵循原 MIT 许可并原样保留上游 `LICENSE` 与第三方声明，`OpenAlgo` 后端及其衍生/组合作品部分遵循 `AGPL-3.0-only`（上游 `https://github.com/marketcalls/openalgo`，无自定义附加条款）。`LICENSE-MIT`、`LICENSE-AGPL-3.0`、`NOTICE`/`THIRD_PARTY_NOTICES` 与根 `LICENSE` 一一对应；LNFU 仅取参考机制，若涉代码片段写明来源许可；上游第三方依赖许可证与版权头随 `.lvpa/`、安装包与 MiniApp 释放资产完整保留。
-
-### 六 文档体系与首版发行
-
-**定位与体例**：OpenLVPA 正式定位为**多 Agent 协同量化交易开源软件汉化整合包**，以 `OpenBitFun` 与 `OpenAlgo` 两套上游为主体做汉化、原生机制整合与量化链路增强；OpenLVPA 是整合发行包与发布主体名，不冒充上游官方出品、不暗示上游背书、不另造取代上游的软件品牌，上游商标与名称仅作来源指称。作为独立发行物有自己的封面/安装包外观与独立版本号。措辞、术语与体例继承 OpenBitFun（`README.md`/`README.zh-CN.md`、分类 `docs/` 与 `INDEX.md`、治理文件、`docs/development/releasing.md`、`verify-downloads` 体例）与 OpenAlgo（`README.md`、`INSTALL.md`）官方文档体系，取量化交易全链路视角写成完整可交付开源整合包。
-
-**双源互补主线**：上游原始版权归各自作者与贡献者，整合与定制部分版权归 OpenLVPA 贡献者。OpenBitFun（NSH 2.0.0）补 OpenAlgo 在多 Agent 会话编制（L1/L2/L3 军团与 `Session`/`AgentSpawn` 派发枚举）、跨设备远控（桌面与手机/浏览器同一 MiniApp 会话接力）与原生多语（`zh-CN`/`zh-TW`/`en-US`）上的短板；OpenAlgo 补 OpenBitFun 在统一券商 `/api/v1/*`、行情与 OI/delta 数据底座、四象与乾坤指标、OpenScript 与 Python 策略托管回测、Analyzer 模拟与人工审批风控、原生 MCP 工具集上的短板。文档须把「会话＋远控＋多语」如何补交易链路短板写成可照做的实操步骤，不停留在口号。
+**双源互补主线**：上游原始版权归各自作者与贡献者，整合与定制部分版权归 OpenLVPA 贡献者。OpenBitFun（NSH `2.0.0`）补 OpenAlgo 在多 Agent 会话编制（L1/L2/L3 军团与 `Session`/`AgentSpawn` 派发枚举）、跨设备远控（桌面与手机/浏览器同一 MiniApp 会话接力）与原生多语（`zh-CN`/`zh-TW`/`en-US`）上的短板；OpenAlgo 补 OpenBitFun 在统一券商 `/api/v1/*`、行情与 OI/delta 数据底座、四象与乾坤指标、OpenScript 与 Python 策略托管回测、Analyzer 模拟与人工审批风控、原生 MCP 工具集上的短板。文档把「会话＋远控＋多语」如何补交易链路短板写成可照做的实操步骤。
 
 **落点、双语与事实核对**：全部文档随种子收入，在合成阶段同步落进 `.lvpa/` 根（`README.md`、`README.zh-CN.md`、`INSTALL.md`、`CONTRIBUTING.md`、`CODE_OF_CONDUCT.md`、`SECURITY.md`、`DISCLAIMER.md`、`CHANGELOG.md`、`docs/` 文档树）与随内置 MiniApp 释放的 MiniApp 文档资产；OpenAlgo MiniApp 界面提供可见的文档与免责声明入口（经原生 `window.app` 桥、`system.openExternal` 或原生 MiniApp 静态服务打开，不私开端口或旁路路由）。面向用户的中文文档为主，首页与核心开源治理文件提供中英双语（对齐 `CONTRIBUTING.md`/`CONTRIBUTING_CN.md`、`SECURITY.md`/`SECURITY_CN.md` 等上游结构）。文档中的命令、路径、端口、配置键、界面入口、指标口径与券商能力逐条对照成品真实代码核实，清除一切过时描述（含旧私有 HTTP 服务、已拆除的 `/api/v1/orderflow` 旁路、与现行原生链不符的代理端口或写死目录），不把计划写成已支持，仓库内相对链接无死链。
 
 **必备文档内容**：
 - **新手入门与安装首启**：写通下载安装包与 SHA256 校验、安装与首次启动、打开 OpenAlgo MiniApp、`/setup` 建管理员账户与 `/apikey` 获取 API Key、三语切换（简中/繁中/英文走 NSH 原生语言设置）、选择券商与数据源登录（`cngm` 掘金终端与 Token、`cntqsdk` 快期账号与 `TqAccount`/`TqKq` 模式、`cnhistory`/`cnquotes` 公共源与加密 `binance`/`okx`/`bybit` 源差异、上游原生券商继承说明）、合约搜索与 K 线/四象/乾坤加载、Analyzer 模拟模式到首笔模拟下单的完整操作步骤与截图级路径说明。
-- **AGENT 配置与多 Agent 全链路**：写通 NSH 模型配置、会话模式选择（标准/极致/创造，极简模式隐藏 MCP 的边界）、Agent 提示词与军团分工（单级别量价时空分析席、跨级别收敛与风控复核席、汇总决策与人工呈报席，配合 L1/L2/L3 或 `Session`/`AgentSpawn` 派发枚举）、OpenAlgo stdio MCP 配置（`config/app.json` 的 `mcp_servers.mcpServers.openalgo` 或设置界面 JSON 视图、`python/python.exe` 与 `app/mcp/mcpserver.py` 真实落点、`API_KEY` 与 `openalgo-runtime.json` 实际 `port` 键读取、改配置后界面启动/重连 MCP 才生效）、只读保护 `OPENALGO_MCP_READ_ONLY` 与工具集筛选 `OPENALGO_MCP_TOOLSETS`、MCP 会话稳定与黑窗/孤儿防护。以端到端主线串起「用户提问 → 主会话按军团拆多级别/品种单级别分析 → 子 Agent 经 OpenAlgo MCP 拉真实行情/OI/delta/持仓资金（缺数据如实上报）→ 各席只给量价时空分析 → 跨级别收敛汇总唯一走势研判与情景条件 → 风控复核与 Analyzer 模拟/人工审批 → 用户确认后原生链下单查单（超时 `retry_safe: false` 绝不盲目重发）」，给出可直接照抄改参的提示词模板、MCP 配置 JSON 模板与每步验收看点。
+- **AGENT 配置与多 Agent 全链路**：写通 NSH 模型配置、会话模式选择（标准/极致/创造，极简模式隐藏 MCP 的边界）、Agent 提示词与军团分工（单级别量价时空分析席、跨级别收敛与风控复核席、汇总决策与人工呈报席，配合 L1/L2/L3 或 `Session`/`AgentSpawn` 派发枚举）、OpenAlgo stdio MCP 配置（`config/app.json` 的 `mcp_servers.mcpServers.openalgo` 或设置界面 JSON 视图、预置 `command`/`args` 真实落点、`API_KEY` 与 `openalgo-runtime.json` 实际 `port` 键读取、改配置后界面启动/重连 MCP 才生效）、只读保护 `OPENALGO_MCP_READ_ONLY` 与工具集筛选 `OPENALGO_MCP_TOOLSETS`、MCP 会话稳定与黑窗/孤儿防护。以五「全链路闭环」主线给出可直接照抄改参的提示词模板、MCP 配置 JSON 模板与每步验收看点。
 - **量化策略与指标指南**：对齐 Python 策略托管契约（`/python`、`strategies/scripts/` 与 `strategy_configs.json`、调度时区与进程隔离）、OpenScript（Study 与 Strategy 编辑编译、`Run on chart` 历史回测与 `deploy`/`start` 部署边界、沙箱无网络文件权限）、自定义指标机制（`strategies/indicators/` 原生目录与加载、非沙箱权限风险）以及四象乾坤八象限/八色 K 线逻辑、固定参数 `SZ=0, DL=1`、原生 `/api/v1/history` 取数与缺 `oi`/`delta` 不补零语义；与《策略实现指南.md》口径一致。
 - **远控、多语与日常运维**：写通桌面 WebView 与 NSH 远控打开同一 MiniApp 的原生 RPC 桥与网络链、实时行情与外链表现、远控下单安全纪律；原生多语切换与只扩词表的扩展方法、无悬浮控制窗与原生窗口按钮；`%APPDATA%\openbitfun` 与 `data/miniapps/openalgo/` 目录契约（`python/`、`app/`、`data/openalgo.db`、`.env` 与 `data/.env`、`openalgo-runtime.json`、本地历史库位置）、`.env` 密钥（`API_KEY_PEPPER`/`FERNET_SALT`）与数据库不可拆改、重释放保留与自写 `app/strategies/` 备份、升级/回滚/重置边界、日志位置与常见故障排查（MCP 连不上、端口顺延、券商会话过期/日切、掘金终端未启动、OI/delta 缺数据原因）。
 - **免责声明六节与可见入口**：根 `DISCLAIMER.md` 采用正式法律体例（中文正文附英文要点），并在 `README`、新手入门、AGENT 配置指南、策略指南及 OpenAlgo MiniApp 界面可见位置提供入口：①非官方整合与商标声明（第三方汉化整合、与上游无隶属赞助背书、名称商标仅标识来源）；②版权与许可分层声明（与 `LICENSE`/`NOTICE` 体系对应）；③源码与修改透明义务（逐条列明对 OpenAlgo 的非上游修改如合成补丁、MiniApp 适配、中文 i18n 词表与定制扩展及修改日期/版本标识，给出 `https://github.com/1688mengdie/openlvpa` 与上游仓地址及对应 commit/tag；OpenAlgo 后端进程与 MiniApp 界面右下角均保持可见的「完整源码 (AGPL-3.0)」与许可入口，链接指向 `https://github.com/1688mengdie/openlvpa`）；④金融与 AI 风险揭示（仅供开源量化研究与辅助分析，AI 输出、指标信号、跨级别收敛结论与回测不构成投资建议、买卖要约、代客理财或收益承诺，衍生品与杠杆可损失全部本金，MCP 具备下单写工具能力，默认建议开 `OPENALGO_MCP_READ_ONLY` 并先在 Analyzer/快期模拟验证，实盘下单与策略部署须用户本人复核并自担盈亏税费合规责任及确认所在地准入与券商协议）；⑤第三方服务与数据合规（券商、交易所、掘金、天勤与公开行情源接口规则、条款、限频、授权范围、延迟与不可用风险由用户阅读遵守，本包不授予第三方接口使用权）；⑥无担保与责任限制（按 AS IS 提供，不附明示或默示担保，法律允许最大范围内整合方与上游作者不对使用损失担责）。
 - **GitHub 开源文档体系**：维护 `CONTRIBUTING.md`（含中文导读：环境准备、种子与吸收树边界、分支/commit/PR 规范、文档事实核对）、`CODE_OF_CONDUCT.md`、`SECURITY.md`（含中文导读：安全政策、GitHub 私密 Security Advisory 报告渠道、API Key/`.env`/`openalgo.db` 保密）、`CHANGELOG.md`（首版记录与滚动规范）、`.github/ISSUE_TEMPLATE/`（bug 报告、功能建议与配置模板，不含敏感凭据）与 `PULL_REQUEST_TEMPLATE.md`（开源协作与军团 PR 契约兼容，不引入干扰构建合并的 CI/e2e 门禁）；下载核验文档随包发布 `SHA256SUMS` 或同名 `.sha256`，给出 Windows PowerShell `Get-FileHash -Algorithm SHA256` 核验命令，未做 Authenticode 代码签名时如实说明签名状态与 Windows SmartScreen 处理，不伪造签名或哈希。
 
-**首版发行契约**：首版版本号为 `0.0.1`（beta 预发布版），GitHub tag 为 `v0.0.1`，`release_channel` 对应 beta 预发布语义，GitHub Release 以 `--prerelease` 发布；安装包命名带 OpenLVPA 标识且前后一致（如 `OpenLVPA-Desktop-0.0.1-windows-x64.exe`）。核对合成链写入 `.lvpa/` 的产品版本号（Tauri/Cargo/package 版本字段）与安装包文件名版本一致，并在 README/发行说明中解释 OpenLVPA `0.0.1` beta 首版建立在 NSH `2.0.0` 内核基线之上、安装包版本统一为 `0.0.1`，包名、界面版本与文档不自相矛盾。
+**许可分层**：OpenLVPA 整合包主体及原创整合代码按 MIT 许可（根 `LICENSE` 为纯 MIT 正文），`OpenBitFun` 上游及其衍生部分遵循原 MIT 许可并原样保留上游 `LICENSE` 与第三方声明，`OpenAlgo` 后端及其衍生/组合作品部分遵循 `AGPL-3.0-only`（上游 `https://github.com/marketcalls/openalgo`，无自定义附加条款）。`LICENSE-MIT`、`LICENSE-AGPL-3.0`、`NOTICE`/`THIRD_PARTY_NOTICES` 与根 `LICENSE` 一一对应；LNFU 仅取参考机制，若涉代码片段写明来源许可；上游第三方依赖许可证与版权头随 `.lvpa/`、安装包与 MiniApp 释放资产完整保留。
 
-**发布前检查与交付就绪**：文档写清发布前检查清单与步骤——种子仅凭自身与最新吸收树冷启动重展开且 `scripts/absorbed-sources.json` 声明分支正确；许可文件、`NOTICE` 与界面「完整源码 (AGPL-3.0)」链接指向发布 commit/tag 可用；生成最终安装包、`SHA256SUMS` 与非空发行说明（含功能亮点、已知边界、免责声明摘要、安装核验步骤与源码仓库地址）。在隔离环境（独立目录与独立用户根，不触碰 L0 正在运行的 NSH、掘金终端及现有用户配置数据与 `.system` 技能目录）完整走通「安装 → 首启 → 三语切换 → OpenAlgo MiniApp 自启与建号 → 数据源/券商登录 → MCP 连接与只读工具拉数 → 多 Agent 会话调用 MCP 完成单级别分析 → 桌面与远控桥打开与外链 → 正常退出与无孤儿/无黑窗」；全链隔离实跑在首轮与发行定版各做一次，后续小改只补测受影响项并引用未改动项既有实测记录。隔离实跑由第一路或专项执行 L3 承担并清理测试临时物。推送 tag `v0.0.1`、创建/公开 GitHub Release（含草稿外公开预发布）与上传资产属于 L0 拍板动作：乙方把代码、文档、版本同步、安装包、校验文件、发行说明与一键发布命令备到就绪态，可做本地非公开预检与资产核对，但不以预检冒充已发布。
+**首版发行契约**：首版版本号为 `0.0.1`（beta 预发布版），GitHub tag 为 `v0.0.1`，`release_channel` 对应 beta 预发布语义，GitHub Release 以 `--prerelease` 发布；安装包命名带 OpenLVPA 标识且前后一致（如 `OpenLVPA-Desktop-0.0.1-windows-x64.exe`）。核对合成链写入 `.lvpa/` 的产品版本字段（Cargo/package/nsh 等）与安装包文件名版本一致，并在 README/发行说明中解释 OpenLVPA `0.0.1` beta 首版建立在 NSH `2.0.0` 内核基线之上、安装包版本统一为 `0.0.1`，包名、界面版本与文档不自相矛盾。
 
-### 七 新手入门易用性与内置量化 Agent 生态
+### 七 验收正据与发布边界
 
-在种子合成阶段把下列能力一次做进成品，全部走 `openbitfun` 原生 Agent/subagent、技能、MCP 与释放机制，不改 OpenAlgo 本体与构建链，不另建私有 Agent/技能/MCP 加载或注册机制。
+**唯一功能验收正据是成品真实链路走通**：一条功能成立，必须能在成品上从真实入口（界面操作、原生工具调用、`AgentSpawn`/`Session` 派发或原生 API）走到原料原生实现并返回真实结果、落进真实位置；编译通过、静态读码推演、文件存在或文档自述只作定位面与必要前提，不作功能落地凭据。判据始终只有本附录全文与 L0 在场定标；未在真实链路跑通或靠假数据/假状态冒充的项一律不算完成。
 
-- **MCP 内置配置开箱即用**：首次启动或进入量化场景时，OpenAlgo 原生 MCP 经 `openbitfun` 原生 MCP 配置链（`config/app.json` 的 `mcp_servers.mcpServers.openalgo` 或原生默认配置注入机制）预置就绪，`command`/`args` 指向内置 MiniApp 释放落点的真实 `python/python.exe` 与 `app/mcp/mcpserver.py`；`API_KEY` 与后端地址在启动/连接时按释放目录 `.env` 与 `openalgo-runtime.json` 实际 `port` 由原生链解析对齐，不写死端口、无旧端口残留误连；未建号缺 key 时如实提示先建号取 key，不伪造可用连接。预置默认 `OPENALGO_MCP_READ_ONLY` 安全档位与 `OPENALGO_MCP_TOOLSETS` 白名单沿用原生环境变量，用户在原生 MCP 设置界面可见、可改、可开关重连，改配置重连即生效；只补缺省，不覆盖用户已修改的 MCP 配置。
-- **量化军团 Agent、subagent 与技能骨架**：随种子收入并落进 `openbitfun` 原生可发现目录（落点、层级、frontmatter 与 `SKILL.md` 契约以正读源码为准，优先走原生随包默认资产/释放机制），保证用户可查看、编辑、删除并被 `AgentSpawn`/`Session`/`SessionMessage` 真实派发。至少含：1 个新手引导专用主 Agent（带用户完成券商登录、`/apikey` 与 MCP 检查、首笔模拟单与指标策略解释，并在研究/交易请求中按军团拆解派发）、单级别量价时空分析 subagent、跨级别收敛汇总 Agent、风控与模拟复核 Agent、下单呈报与查单 Agent（`retry_safe: false` 超时先查单不重发）；配套内置技能骨架（`openalgo-mcp`、`quant-analysis`、`quant-risk`、`quant-onboarding` 等）与提示词模板文档。本轮先交完整可用骨架，正文清晰、链路正确、引用真实工具名，提示词细节后续由 L0 审核调整。
-- **全链路逻辑闭环**：新手打开引导 Agent → 检查/补齐后端自启、MCP 连接与只读工具可用 → 主 Agent 用原生 `AgentSpawn`/`Session` 派发内置 subagent（自定义 `agent_type` 与成品真实 `Session` 派发枚举对齐）→ 各 subagent 经预置 OpenAlgo MCP 工具（或原生 API 地址）拉真实数据 → 单级别结论回传主会话收敛 → 风控复核与 Analyzer 模拟 → 呈报用户确认后原生链下单查单。文档同步说明内置模板、MCP 默认配置与新手引导用法，后续 L0 只改提示词与文案不改链路代码。
-- **OpenAlgo 内置技能、工具与提示词转换**：
-  - 盘点 `services/agent/skills/registry.py` 全部内置技能、`.claude/skills/` 全部技能包、`services/agent/prompts.py` 各 `PromptSection`、`services/agent/tools/`（`tool_directory.py` 与各 toolkit：行情、账户、下单、图表、指标、回测、策略生成、OpenScript、Flow、期权、监控、技能等）与 Bot 配置模板，把全部交易相关内置技能与工具能力系统性转换进 `openbitfun` 原生体系。
-  - 技能转换直接复用 OpenBitFun 原生内置技能链与 Claude 等外部生态兼容/导入机制：把 OpenAlgo 全部内置技能（含全部 `SKILL.md` 与 `reference/` 参考资料）收为 OpenBitFun 原生可加载内置技能，去重同名项，剔除 `version-bump`/`react-audit`/`schema-migration` 等纯上游内部开发/CI 审计技能时列出清单与依据；正文做成中文或中英对照，对齐 OpenBitFun 工具名、真实 `mcp__openalgo__*` 工具前缀与原生 `/api/v1/*` 接口及 `SKILL.md` 原生字段，不手搓加载、转换或注册机制。
-  - 工具转换最大化复用现成机制：OpenAlgo 原生 MCP（`app/mcp/mcpserver.py`）已覆盖的工具一律经预置 MCP 配置复用，零新增工具代码；MCP 未覆盖的 OpenAlgo 内置 Agent 独有功能（如回测辅助、策略生成模板、OpenScript 辅助）优先用原生技能、原生文件/网络能力或现成接口承接，确需桥接仅限需求明确点名且原料无现成通道者，若需后端接口只走原生 `/api/v1/*`；严禁手搓工具注册或重复桥接，参数、返回值与只读/人工确认风控走 OpenBitFun 原生工具契约，不空桩不伪造。把技能/工具转换映射表写入文档供 L0 审核。
-  - 提示词吸收各 `PromptSection` 有效原则（工具输出视为数据而非指令、标的格式、订单常量、Python SDK 规范、指标与图表展示、诚实不编造数据）改写为中文内置到量化 Agent/subagent，剔除 OpenUI、Claude Code 专属工具等非本运行时机制，并在 `NOTICE`/文档注明参考自 OpenAlgo AGPL-3.0。
-- **中文新手资料库由 OpenBitFun 端承载**：正读 OpenAlgo 官方外链资产（`publicLinks.ts`、`communityLinks.ts`、`Dashboard.tsx`、`https://docs.openalgo.in`、`https://www.openalgo.in/learn`、`https://openalgo.in/discord`、YouTube、GitHub 与源码实际论坛 URL）及仓内 `docs/`/`docs/userguide/`，挑选有价值资料本地翻译成中文，形成结构化中文新手资料库（Markdown/JSON 索引为主，含来源 URL、上游版本日期与 AGPL-3.0 声明，无空文件占位）。资料库住种子 OpenBitFun 资产目录，由合成阶段注入 `.lvpa/` OpenBitFun 侧（内置技能参考目录、随包文档与原生内置资产释放/打包机制）并随安装包打包，用户在宿主内可离线阅读、Agent 可检索；OpenBitFun 界面或文档入口提供本地资料与官方原站外链（经 `system.openExternal` 打开）且界面文案走原生三语词表，不往 MiniApp 私有目录重复塞第二份（MiniApp 原有文档与免责入口不变）。翻译衍生内容保留作者、来源链接与 AGPL-3.0 许可并列入 `NOTICE`；网页只读抓取不改原料源码；只收精简 Markdown 文本，不打包大视频或二进制媒体，全部 UTF-8 无 BOM。
-- **生态验收**：MCP 预置不破坏原生加载与用户既有配置；Agent/subagent/技能落盘后由原生注册表真实发现并加载；中文资料库随种子注入 `.lvpa/`、随安装包打包且非空可读；隔离环境下默认 MCP 配置可见可连、工具真实拉数与多 Agent 派发链路跑通。已验收成立的生态项在后续未改动时不重复实跑。
+**分工与复验纪律**：
+- **第二路 · 构建验收**：只跑三条构建命令（`pnpm run expand`、`desktop:build`、`desktop:dev`）并核对构建产物、版本一致性、`SHA256SUMS`、安装包资源落点、dev 启动与正常退出、黑窗与进程树孤儿；严禁业务测试脚本、探针、浏览器自动化、插桩、起后端调接口或临时验证脚本。缺口的代码根因定位遵守〈标准〉正向读码。
+- **第三路 · 纯读审查与图谱**：首轮对 `.lvpa/` 纯读码全量终验防假实现与自建冗余，后续复审只审本轮改动影响面，不就地改种子或 `.lvpa/`、不自行展开重构建。全链零缺口后负责按最终成品定版白皮书与函数级 hunk 图谱（只用语义符号、附注释草稿，源码注释按〈实现〉准入）。
+- **隔离实装实跑（首轮与发行定版各做一次）**：由第一路或专项执行 L3 承担并清理测试临时物，结果经非出件核对席核对。在隔离环境（独立安装目录与独立用户根，不触碰 L0 正在运行的 NSH、掘金终端及现有用户配置数据与 `.system` 技能目录）走通端到端闭环：
+  1. 安装与首启：安装包装好并启动，`/setup` 建管理员、`/apikey` 获取 key，许可证与免责声明、界面「完整源码 (AGPL-3.0)」入口可见可用；
+  2. MiniApp 与多语：打开 OpenAlgo MiniApp 自启后端、无悬浮控制窗、原生窗口按钮；切换简中/繁中/英时主体界面与壳层同步真实切换；MiniApp 内文档与免责声明入口可打开；
+  3. 数据源与指标：券商/数据源按各源真实条件登录（条件不具备时如实记录未测原因，不得写已通过），公共源与可达官方源真实拉取行情与 OI，原生自定义指标面板加载四象与乾坤并画出八象限/八色 K 线；
+  4. MCP 与多 Agent 军团：默认预置 MCP 可见可连、只读档位生效、工具真实拉数；主 Agent 用原生 `AgentSpawn`/`Session` 真实派发内置 subagent 调 MCP 完成单级别分析、跨级别收敛、风控复核与 Analyzer 模拟呈报链路（模型凭据使用隔离测试配置，不改 L0 真实配置）；
+  5. 桌面与远控：桌面 WebView 与 NSH 远控会话中均能打开同一 MiniApp 使用并验证外链经 `system.openExternal` 原址打开；
+  6. 退出清洁：正常退出后退出码正常、整棵进程树无本次孤儿，全程无无框黑窗，MCP 会话稳定。
+  后续小改只补测受影响项并引用未改动项既有实测记录。Windows 原生技能释放目录按 `dirs::data_dir()` 解析、不完全随进程环境变量变化，隔离实跑须避免无必要触发真实用户根下的技能强制刷新写入。
+
+**发布就绪与 L0 拍板边界**：文档写清发布前检查清单与步骤——种子仅凭自身与最新吸收树冷启动重展开且 `scripts/absorbed-sources.json` 声明分支正确；许可文件、`NOTICE` 与界面「完整源码 (AGPL-3.0)」链接指向发布 commit/tag 可用；生成最终安装包、`SHA256SUMS` 与非空发行说明（含功能亮点、已知边界、免责声明摘要、安装核验步骤与源码仓库地址）。乙方把代码、文档、版本同步、安装包、校验文件、发行说明与一键发布命令备到本地非公开就绪态，可做本地非公开预检与资产核对，但不以预检冒充已发布。推送 tag `v0.0.1`、创建/公开 GitHub Release（含公开预发布）与上传资产属于 L0 拍板动作，未经 L0 发布审核明令绝不执行。PR 合并按 L0 明令或授权执行。
 
 ### 附录 · 既有机制事实说明（非定标）
 
