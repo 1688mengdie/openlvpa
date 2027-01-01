@@ -41,7 +41,7 @@ def contract_row(symbol, exchange, name, brsymbol, lotsize, itype, token=None, t
     }
 
 
-def upsert_contracts(rows):
+def upsert_contracts(rows, prune_crypto=False):
     dedup = {}
     for row in rows or []:
         row = dict(row)
@@ -56,7 +56,7 @@ def upsert_contracts(rows):
     try:
         existing = {(r.symbol, r.exchange): r for r in sess.query(SymToken).filter(SymToken.exchange.in_(exchanges)).all()}
         for key, obj in list(existing.items()):
-            if obj.exchange == "CRYPTO" and str(obj.instrumenttype or "") == "perpetual" and key not in dedup:
+            if prune_crypto and obj.exchange == "CRYPTO" and str(obj.instrumenttype or "") == "PERPFUT" and key not in dedup:
                 sess.delete(obj)
         new_rows = []
         for key, row in dedup.items():
@@ -109,4 +109,6 @@ def sync_crypto_perp_contracts(fetch_json):
                 tick_size = float(f["tickSize"])
                 break
         rows.append(contract_row(s, "CRYPTO", s, s, lotsize, "PERPFUT", token=s, tick_size=tick_size))
-    return upsert_contracts(rows)
+    if not rows:
+        raise RuntimeError("Binance UM exchangeInfo contained no live USDT PERPETUAL symbols")
+    return upsert_contracts(rows, prune_crypto=True)

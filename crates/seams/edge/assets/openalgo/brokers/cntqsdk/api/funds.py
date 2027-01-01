@@ -12,11 +12,15 @@ def get_margin_data(auth_token):
     def _fetch():
         session.api.wait_update(deadline=time.time() + 0.5)
         acc = session.api.get_account()
+        collateral = getattr(acc, "collateral", 0)
+        unrealized = getattr(acc, "float_profit", 0)
+        realized = getattr(acc, "close_profit", 0)
         return {
-            "availablecash": str(round(clean_float(acc.available), 2)),
-            "collateral": "0",
-            "m2mcash": str(round(clean_float(acc.margin), 2)),
-            "netcash": str(round(clean_float(acc.balance), 2)),
+            "availablecash": f"{clean_float(getattr(acc, 'available', None)):.2f}",
+            "collateral": f"{clean_float(collateral):.2f}",
+            "m2munrealized": f"{clean_float(unrealized):.2f}",
+            "m2mrealized": f"{clean_float(realized):.2f}",
+            "utiliseddebits": f"{clean_float(getattr(acc, 'margin', 0)):.2f}",
         }
 
     return session.call(_fetch)

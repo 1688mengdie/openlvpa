@@ -26,16 +26,21 @@ function stripPythonCaches(dir) {
 }
 
 export const CUSTOM_BROKERS = ['cngm', 'cntqsdk', 'cnhistory', 'cnquotes', 'binance', 'okx', 'bybit'];
-const REMOVED_BROKERS = new Set(['baostock', 'pytdx', 'tushare', 'stooq', 'finnhub', 'twelvedata', 'yfinance', 'moex']);
-
 export function mergeEnvText(text) {
-  const body = text.split(/\r?\n/).filter((line) => !/^[ \t]*(?:export[ \t]+)?FLASK_PORT[ \t]*=/.test(line)).join('\n');
+  const body = text
+    .split(/\r?\n/)
+    .filter((line) => !/^[ \t]*(?:export[ \t]+)?(?:FLASK_PORT|REDIRECT_URL)[ \t]*=/.test(line))
+    .map((line) => {
+      const m = line.match(/^([ \t]*(?:export[ \t]+)?(BROKER_API_KEY|BROKER_API_SECRET|BROKER_API_KEY_MARKET|BROKER_API_SECRET_MARKET)[ \t]*=[ \t]*)(['"]?)([^'"\r\n#]*)(['"]?)([ \t]*(?:#.*)?)$/);
+      if (m && m[4].trim().startsWith('YOUR_BROKER_')) return `${m[1]}''`;
+      return line;
+    })
+    .join('\n');
   const key = /^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=.*$/m;
   const m = body.match(/^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=[ \t]*['"]?([^'"\r\n]*)/m);
   const brokers = (m ? m[1] : '').split(',').map((b) => b.trim().toLowerCase()).filter(Boolean);
   for (const name of CUSTOM_BROKERS) if (!brokers.includes(name)) brokers.push(name);
-  const kept = brokers.filter((b) => !REMOVED_BROKERS.has(b));
-  const line = `VALID_BROKERS = '${kept.join(',')}'`;
+  const line = `VALID_BROKERS = '${brokers.join(',')}'`;
   return key.test(body) ? body.replace(key, () => line) : body.trimEnd() + '\n' + line + '\n';
 }
 
@@ -51,7 +56,13 @@ export function installOpenAlgoDependencies(project, environment) {
     return name.startsWith('cpython-') && st.isDirectory() && !st.isSymbolicLink();
   });
   const pyExe = join(pythonDir, home, 'python.exe');
-  run('uv', ['pip', 'install', '--python', pyExe, '--break-system-packages', '.'], source, environment);
+  const overridesPath = join(root, 'uv-overrides.txt');
+  writeFileSync(overridesPath, 'protobuf==6.33.5\ncachetools==7.1.7\nsetuptools==84.1.0\n', 'utf8');
+  try {
+    run('uv', ['pip', 'install', '--python', pyExe, '--break-system-packages', '--overrides', overridesPath, '.', 'tqsdk==3.10.6', 'gm==3.0.185'], source, environment);
+  } finally {
+    rmSync(overridesPath, { force: true });
+  }
   for (const name of readdirSync(pythonDir)) {
     const at = join(pythonDir, name);
     if (lstatSync(at).isSymbolicLink()) {
@@ -94,10 +105,6 @@ export function buildOpenAlgoRuntime(project, environment) {
     cpSync(join(seedBrokers, name), join(app, 'broker', name), { recursive: true });
   }
   patchOpenAlgoNativeDataRoutes(app);
-  run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'tqdeps'), '--no-deps', 'tqsdk==3.10.6', 'tqsdk_ctpse==1.2.1', 'tqsdk_sm==1.0.5', 'sgqlc==19', 'shinny_structlog==0.0.4'], source, environment);
-  stripPythonCaches(join(app, 'tqdeps'));
-  run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'gmdeps'), '--no-deps', 'gm==3.0.185'], source, environment);
-  stripPythonCaches(join(app, 'gmdeps'));
   const frontend = join(app, 'frontend');
   const env = { ...environment, OPENUI_TELEMETRY_DISABLED: '1' };
   try {
@@ -161,64 +168,19 @@ function patchOpenAlgoNativeDataRoutes(app) {
     '    EXCHANGE_CRYPTO,\n    "SH", "SZ", "BJ", "SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX",\n]',
   );
   replaceOnce(
-    'utils/constants.py',
-    '    "D",\n    "W",\n    "M",\n    "Q",\n    "Y",\n]',
-    '    "D",\n    "W",\n    "M",\n    "Q",\n    "Y",\n    "aggTrades",\n]',
-  );
-  replaceOnce(
     'utils/broker_keys.py',
     '    "zerodha": "Zerodha",\n}',
     '    "zerodha": "Zerodha",\n    "cngm": "CNGM 掘金",\n    "cntqsdk": "TqSdk 天勤",\n    "cnhistory": "CNHistory",\n    "cnquotes": "CNQuotes",\n    "binance": "Binance",\n    "okx": "OKX",\n    "bybit": "Bybit"\n}',
   );
   replaceOnce(
-    'utils/broker_keys.py',
-    '    if stored is None or not stored.api_key:\n        return None\n',
-    '    if broker in ("cngm", "cnhistory", "cnquotes", "binance", "okx", "bybit") and (stored is None or not stored.api_key):\n        return BrokerKeys(\n            broker=broker,\n            source="public",\n            api_key="",\n            api_secret="",\n            api_key_market="",\n            api_secret_market="",\n            redirect_url=default_redirect_url(broker),\n        )\n    if stored is None or not stored.api_key:\n        return None\n',
-  );
-  replaceOnce(
-    'blueprints/broker_config.py',
-    '    configured = bool(values.get("api_key"))\n',
-    '    configured = bool(values.get("api_key")) or broker in ("cngm", "cnhistory", "cnquotes", "binance", "okx", "bybit")\n',
-  );
-  replaceOnce(
     'utils/broker_setup_guide.py',
     '    },\n}\n\n\ndef guide(broker):',
-    '    },\n    "cngm": {\n        "name": "CNGM 掘金",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Signs in automatically with the local Goldminer terminal (gmterm-serv) token. Optionally save a GM Token as API Key and your GM account_id as API Secret for order placement.",\n        "redirect_hint": "",\n    },\n    "cntqsdk": {\n        "name": "TqSdk 天勤",\n        "sign_in": "saved_keys",\n        "fields": ({"key": "api_key", "label": "TqSdk Account", "hint": "TqSdk account username (API Key slot).", "secret": False, "required": True}, {"key": "api_secret", "label": "TqSdk Password", "hint": "TqSdk account password (API Secret slot).", "secret": True, "required": True},),\n        "banner": "Sign in with your TqSdk (Kuaiqi) account and password. Uses TqAuth with TqKq simulation by default; set TQ_BROKER_ID, TQ_ACCOUNT_ID and TQ_ACCOUNT_PASSWORD in .env for TqAccount.",\n        "redirect_hint": "",\n    },\n    "cnhistory": {\n        "name": "CNHistory",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public CNHistory market data: no broker API key or secret is required. Login checks public quote availability and opens a market-data session.",\n        "redirect_hint": "",\n    },\n    "cnquotes": {\n        "name": "CNQuotes",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public CNQuotes market data: no broker API key or secret is required. Login checks public quote availability and opens a market-data session.",\n        "redirect_hint": "",\n    },\n    "binance": {\n        "name": "Binance",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public Binance perpetual market data only: no API key is required. Login checks Binance public server time. This feed is read-only and does not place orders.",\n        "redirect_hint": "",\n    },\n    "okx": {\n        "name": "OKX",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public OKX perpetual market data only: no API key is required. Login checks OKX public server time. This feed is read-only and does not place orders.",\n        "redirect_hint": "",\n    },\n    "bybit": {\n        "name": "Bybit",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public Bybit perpetual market data only: no API key is required. Login checks Bybit public server time. This feed is read-only and does not place orders.",\n        "redirect_hint": "",\n    },\n}\n\n\ndef guide(broker):',
-  );
-  replaceOnce(
-    'utils/broker_login.py',
-    '        "rmoney",\n    }\n)',
-    '        "rmoney",\n        "cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit",\n    }\n)',
-  );
-  replaceOnce(
-    'blueprints/brlogin.py',
-    '    else:\n        code = request.args.get("code") or request.args.get("request_token")\n        logger.debug("Generic broker - callback code present: %s", bool(code))',
-    '    elif broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n        auth_token, error_message = auth_function(None)\n        forward_url = "broker.html"\n\n    else:\n        code = request.args.get("code") or request.args.get("request_token")\n        logger.debug("Generic broker - callback code present: %s", bool(code))',
-  );
-  replaceOnce(
-    'services/history_service.py',
-    '    # Validate symbol and exchange before making broker API call\n    is_valid, error_msg = validate_symbol_exchange(symbol, exchange)\n    if not is_valid:\n        return False, {"status": "error", "message": error_msg}, 400\n',
-    '    # Validate symbol and exchange before making broker API call\n    if broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n        is_valid, error_msg = exchange.upper() in VALID_EXCHANGES, None\n    else:\n        is_valid, error_msg = validate_symbol_exchange(symbol, exchange)\n    if not is_valid:\n        return False, {"status": "error", "message": error_msg or "Unsupported exchange"}, 400\n',
-  );
-  replaceOnce(
-    'services/quotes_service.py',
-    '    # Validate symbol and exchange before making broker API call\n    is_valid, error_msg = validate_symbol_exchange(symbol, exchange)\n    if not is_valid:\n        return False, {"status": "error", "message": error_msg}, 400\n',
-    '    # Validate symbol and exchange before making broker API call\n    if broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n        is_valid, error_msg = exchange.upper() in VALID_EXCHANGES, None\n    else:\n        is_valid, error_msg = validate_symbol_exchange(symbol, exchange)\n    if not is_valid:\n        return False, {"status": "error", "message": error_msg or "Unsupported exchange"}, 400\n',
-  );
-  replaceOnce(
-    'services/depth_service.py',
-    '    # Validate symbol and exchange before making broker API call\n    is_valid, error_msg = validate_symbol_exchange(symbol, exchange)\n    if not is_valid:\n        return False, {"status": "error", "message": error_msg}, 400\n',
-    '    # Validate symbol and exchange before making broker API call\n    if broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n        is_valid, error_msg = exchange.upper() in VALID_EXCHANGES, None\n    else:\n        is_valid, error_msg = validate_symbol_exchange(symbol, exchange)\n    if not is_valid:\n        return False, {"status": "error", "message": error_msg or "Unsupported exchange"}, 400\n',
-  );
-  replaceOnce(
-    'services/quotes_service.py',
-    '    all_valid, validated_symbols, first_error = validate_symbols_bulk(symbols)\n',
-    '    if broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n        validated_symbols = []\n        for item in symbols:\n            ex_ok = str(item.get("exchange") or "").upper() in VALID_EXCHANGES\n            err = None if ex_ok else "Unsupported exchange"\n            validated_symbols.append({**item, "valid": ex_ok, "error": err})\n        all_valid = all(i["valid"] for i in validated_symbols)\n        first_error = None if all_valid else "Unsupported exchange"\n    else:\n        all_valid, validated_symbols, first_error = validate_symbols_bulk(symbols)\n',
+    '    },\n    "cngm": {\n        "name": "CNGM 掘金",\n        "sign_in": "saved_keys",\n        "fields": ({"key": "api_key", "label": "GM Token", "hint": "GM token from myquant.cn. Leave blank to use the local Goldminer terminal token.", "secret": False, "required": False}, {"key": "api_secret", "label": "GM Account ID", "hint": "Optional GM account_id required for order placement; leave blank for market data only.", "secret": False, "required": False}),\n        "banner": "Signs in with the saved GM Token and optional GM Account ID, or with the local Goldminer terminal (gmterm-serv) token when left blank.",\n        "redirect_hint": "",\n    },\n    "cntqsdk": {\n        "name": "TqSdk 天勤",\n        "sign_in": "saved_keys",\n        "fields": ({"key": "api_key", "label": "TqSdk Account", "hint": "TqSdk account username (API Key slot).", "secret": False, "required": True}, {"key": "api_secret", "label": "TqSdk Password", "hint": "TqSdk account password (API Secret slot).", "secret": True, "required": True},),\n        "banner": "Sign in with your TqSdk (Kuaiqi) account and password. Uses TqAuth with TqKq simulation by default; set TQ_BROKER_ID, TQ_ACCOUNT_ID and TQ_ACCOUNT_PASSWORD in .env for TqAccount.",\n        "redirect_hint": "",\n    },\n    "cnhistory": {\n        "name": "CNHistory",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public CNHistory market data: no broker API key or secret is required. Login checks public quote availability and opens a market-data session.",\n        "redirect_hint": "",\n    },\n    "cnquotes": {\n        "name": "CNQuotes",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public CNQuotes market data: no broker API key or secret is required. Login checks public quote availability and opens a market-data session.",\n        "redirect_hint": "",\n    },\n    "binance": {\n        "name": "Binance",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public Binance perpetual market data only: no API key is required. Login checks Binance public server time. This feed is read-only and does not place orders.",\n        "redirect_hint": "",\n    },\n    "okx": {\n        "name": "OKX",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public OKX perpetual market data only: no API key is required. Login checks OKX public server time. This feed is read-only and does not place orders.",\n        "redirect_hint": "",\n    },\n    "bybit": {\n        "name": "Bybit",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public Bybit perpetual market data only: no API key is required. Login checks Bybit public server time. This feed is read-only and does not place orders.",\n        "redirect_hint": "",\n    },\n}\n\n\ndef guide(broker):',
   );
   replaceOnce(
     'services/history_service.py',
     '        # Ensure all responses include \'oi\' field, set to 0 if not present\n        if "oi" not in df.columns:\n            df["oi"] = 0\n',
-    '        # Ensure all responses include \'oi\' field; custom brokers keep missing oi as None instead of 0\n        if broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n            values = df["oi"].tolist() if "oi" in df.columns else [None] * len(df)\n            df["oi"] = pd.Series([None if pd.isna(v) else v for v in values], index=df.index, dtype=object)\n        elif "oi" not in df.columns:\n            df["oi"] = 0\n',
+    '        if broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n            values = df["oi"].tolist() if "oi" in df.columns else [None] * len(df)\n            df["oi"] = pd.Series([None if pd.isna(v) else v for v in values], index=df.index, dtype=object)\n        elif "oi" not in df.columns:\n            df["oi"] = 0\n',
   );
   replaceOnce(
     'frontend/src/hooks/useSupportedExchanges.ts',
@@ -230,27 +192,6 @@ function patchOpenAlgoNativeDataRoutes(app) {
     'const FALLBACK_EXCHANGES = [\'NSE\', \'BSE\', \'NFO\', \'BFO\', \'CDS\', \'MCX\', \'CRYPTO\']',
     'const FALLBACK_EXCHANGES = [\'NSE\', \'BSE\', \'NFO\', \'BFO\', \'CDS\', \'MCX\', \'CRYPTO\', \'SH\', \'SZ\', \'BJ\', \'SHFE\', \'DCE\', \'CZCE\', \'CFFEX\', \'INE\', \'GFEX\']',
   );
-  // G04: cntqsdk resumes its in-memory session from stored broker credentials; report expiry honestly if it cannot.
-  replaceOnce(
-    'blueprints/auth.py',
-    '        # Get API key for the user\n',
-    '        if session.get("broker") == "cntqsdk":\n'
-    + '            from broker.cntqsdk.api.tq_session import get_session as _get_tq_session\n\n'
-    + '            if _get_tq_session(auth_token) is None:\n'
-    + '                logger.info(f"Session status: TqSdk session unavailable for user {session.get(\'user\')}")\n'
-    + '                return jsonify(\n'
-    + '                    {\n'
-    + '                        "status": "success",\n'
-    + '                        "authenticated": False,\n'
-    + '                        "logged_in": False,\n'
-    + '                        "user": session.get("user"),\n'
-    + '                        "broker": session.get("broker"),\n'
-    + '                        "broker_session_expired": True,\n'
-    + '                    }\n'
-    + '                ), 200\n\n'
-    + '        # Get API key for the user\n',
-  );
-  // G05: domestic CN brokers do not follow the Indian 03:00 IST rollover.
   replaceOnce(
     'utils/broker_keys.py',
     '    return broker_type(broker) == "crypto"\n',
@@ -266,7 +207,6 @@ function patchOpenAlgoNativeDataRoutes(app) {
     '    if crypto_login or is_session_expiry_disabled():\n',
     '    if crypto_login or broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes") or is_session_expiry_disabled():\n',
   );
-  // G07: strategy hosting exchanges, calendar windows and native exchange passthrough.
   replaceOnce(
     'database/market_calendar_db.py',
     'SUPPORTED_EXCHANGES = ["NSE", "BSE", "NFO", "BFO", "MCX", "BCD", "CDS", "NCO", "CRYPTO"]\n',
@@ -302,7 +242,6 @@ function patchOpenAlgoNativeDataRoutes(app) {
     + '    ("BJ", "Equity"),\n'
     + ']\n',
   );
-  // G15: broker/exchange constant tables.
   replaceOnce(
     'utils/constants.py',
     'CRYPTO_BROKERS: set[str] = {"coindcx", "deltaexchange"}\n',
@@ -323,7 +262,6 @@ function patchOpenAlgoNativeDataRoutes(app) {
     'F_AND_O_EXCHANGES = ["NFO", "BFO", "MCX", "CDS", "NCO", "BCD", "NCDEX", "CRYPTO"]\n',
     'F_AND_O_EXCHANGES = ["NFO", "BFO", "MCX", "CDS", "NCO", "BCD", "NCDEX", "CRYPTO", "SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX"]\n',
   );
-  // G14: domestic futures carry instrumenttype FUT without a FUT symbol suffix; group by segment.
   replaceOnce(
     'database/token_db_enhanced.py',
     '                if inst_type == "FUT" and not symbol_upper.endswith("FUT"):\n',
@@ -336,7 +274,6 @@ function patchOpenAlgoNativeDataRoutes(app) {
     + "  SHFE: 'Commodity',\n  DCE: 'Commodity',\n  CZCE: 'Commodity',\n  INE: 'Commodity',\n  GFEX: 'Commodity',\n"
     + "  CFFEX: 'F&O',\n  SH: 'Cash',\n  SZ: 'Cash',\n  BJ: 'Cash',\n}\n",
   );
-  // G13: domestic futures are NRML/MIS derivatives, matching broker position NRML.
   replaceOnce(
     'frontend/src/lib/trading/terminal.ts',
     "const DERIVATIVE_EXCHANGES = new Set(['NFO', 'BFO', 'CDS', 'BCD', 'MCX', 'NCO', 'NCDEX', 'CRYPTO'])\n",
@@ -348,108 +285,19 @@ function patchOpenAlgoNativeDataRoutes(app) {
     "  return exchange === 'SHFE' || exchange === 'DCE' || exchange === 'CZCE' || exchange === 'CFFEX' || exchange === 'INE' || exchange === 'GFEX' ? ['NRML', 'MIS'] : DERIVATIVE_EXCHANGES.has(exchange) ? ['MIS', 'NRML'] : ['MIS', 'CNC']\n",
   );
   replaceOnce(
-    'mcp/mcpserver.py',
-    'from openalgo import api, ta\n',
-    [
-      'from openalgo import api, ta',
-      '',
-      '',
-      'def _lvpa_runtime_port():',
-      '    try:',
-      '        from pathlib import Path',
-      '        raw = json.loads(Path(__file__).resolve().parents[2].joinpath("openalgo-runtime.json").read_text(encoding="utf-8")).get("port")',
-      '        return raw if isinstance(raw, int) and not isinstance(raw, bool) and 0 < raw <= 65535 else None',
-      '    except Exception:',
-      '        return None',
-      '',
-      '',
-      '_lvpa_stdio_runtime_port = False',
-      '',
-      '',
-      'def _lvpa_sync_host():',
-      '    global host',
-      '    if not _lvpa_stdio_runtime_port:',
-      '        return',
-      '    port = _lvpa_runtime_port()',
-      '    if port is not None and host != f"http://127.0.0.1:{port}":',
-      '        host = f"http://127.0.0.1:{port}"',
-      '        if client is not None:',
-      '            client.base_url = f"{host}/api/v1/"',
-      '',
-      '',
-    ].join('\n'),
+    'utils/broker_keys.py',
+    'def _resolve_or_refuse(broker):\n    keys = resolve(broker)\n    if keys is None:\n',
+    'def _resolve_or_refuse(broker):\n    keys = resolve(broker)\n    if keys is None and broker in ("cngm", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n        return BrokerKeys(\n            broker=broker,\n            source="public",\n            api_key="",\n            api_secret="",\n            api_key_market="",\n            api_secret_market="",\n            redirect_url=default_redirect_url(broker),\n        )\n    if keys is None:\n',
   );
   replaceOnce(
-    'mcp/mcpserver.py',
-    '    if len(sys.argv) < 3:\n        raise ValueError("API key and host must be provided as command line arguments")\n\n    api_key = sys.argv[1]\n    host = sys.argv[2]\n',
-    [
-      '    _lvpa_stdio_runtime_port = len(sys.argv) < 3',
-      '',
-      '    if len(sys.argv) < 3:',
-      '        import base64',
-      '        import hashlib',
-      '        import sqlite3',
-      '        from pathlib import Path',
-      '',
-      '        from cryptography.fernet import Fernet',
-      '        from dotenv import dotenv_values',
-      '',
-      '        release_root = Path(__file__).resolve().parents[2]',
-      '        app_dir = release_root / "app"',
-      '        port = _lvpa_runtime_port()',
-      '        if port is None:',
-      '            sys.stderr.write("OpenAlgo runtime port not available in openalgo-runtime.json; open OpenAlgo MiniApp to start the backend, then reconnect MCP.\\n")',
-      '            sys.stderr.flush()',
-      '            sys.exit(1)',
-      '        host = f"http://127.0.0.1:{port}"',
-      '        env_values = dotenv_values(app_dir / ".env")',
-      '        pepper = env_values.get("API_KEY_PEPPER") or os.getenv("API_KEY_PEPPER") or ""',
-      '        salt_raw = (env_values.get("FERNET_SALT") or os.getenv("FERNET_SALT") or "").strip()',
-      '        db_url = env_values.get("DATABASE_URL") or "sqlite:///db/openalgo.db"',
-      '        api_key = None',
-      '        try:',
-      '            salt = bytes.fromhex(salt_raw) if len(salt_raw) >= 32 else b"openalgo_static_salt"',
-      '        except ValueError:',
-      '            salt = b"openalgo_static_salt"',
-      '        try:',
-      '            if pepper:',
-      '                digest = hashlib.pbkdf2_hmac("sha256", pepper.encode(), salt, 100000, dklen=32)',
-      '                fernet = Fernet(base64.urlsafe_b64encode(digest))',
-      '                db_path = db_url.split("sqlite:///", 1)[1] if "sqlite:///" in db_url else "db/openalgo.db"',
-      '                db_path = Path(db_path)',
-      '                if not db_path.is_absolute():',
-      '                    db_path = app_dir / db_path',
-      '                if db_path.is_file():',
-      '                    conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True, timeout=2)',
-      '                    try:',
-      '                        rows = conn.execute("SELECT api_key_encrypted FROM api_keys ORDER BY id").fetchall()',
-      '                    finally:',
-      '                        conn.close()',
-      '                    for (enc,) in rows:',
-      '                        if not enc:',
-      '                            continue',
-      '                        try:',
-      '                            api_key = fernet.decrypt(enc.encode()).decode()',
-      '                            if api_key:',
-      '                                break',
-      '                        except Exception:',
-      '                            continue',
-      '        except Exception:',
-      '            api_key = None',
-      '        if not api_key:',
-      '            sys.stderr.write("[OpenAlgo MCP] API key not configured: create an account at /setup and generate a key at /apikey in OpenAlgo MiniApp.\\n")',
-      '            sys.stderr.flush()',
-      '            sys.exit(1)',
-      '    else:',
-      '        api_key = sys.argv[1]',
-      '        host = sys.argv[2]',
-      '',
-    ].join('\n'),
+    'utils/broker_keys.py',
+    '        keys = resolve(broker)\n        if keys is None:\n            return False\n',
+    '        keys = resolve(broker)\n        if keys is None:\n            return broker in ("cngm", "cnhistory", "cnquotes", "binance", "okx", "bybit")\n',
   );
   replaceOnce(
-    'mcp/mcpserver.py',
-    '        @functools.wraps(fn)\n        def wrapper(*args, **kwargs):\n            result = fn(*args, **kwargs)\n',
-    '        @functools.wraps(fn)\n        def wrapper(*args, **kwargs):\n            _lvpa_sync_host()\n            result = fn(*args, **kwargs)\n',
+    'frontend/src/pages/BrokerSelect.tsx',
+    '                  ) : broker.configured ? (\n',
+    "                  ) : broker.configured || ['cngm', 'cnhistory', 'cnquotes', 'binance', 'okx', 'bybit'].includes(broker.id) ? (\n",
   );
 }
 

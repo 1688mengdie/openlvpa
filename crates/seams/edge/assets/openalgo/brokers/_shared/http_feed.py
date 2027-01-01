@@ -107,12 +107,14 @@ def _normalize(bars):
     if df.empty:
         return pd.DataFrame(columns=COLUMNS)
     for col in COLUMNS:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
+        if col != "oi":
+            df[col] = pd.to_numeric(df[col], errors="coerce")
     df = df.dropna(subset=["close"]).drop_duplicates(subset=["timestamp"]).sort_values("timestamp")
     df["timestamp"] = df["timestamp"].astype(int)
     df["high"] = df[["high", "low", "close", "open"]].max(axis=1)
     df["low"] = df[["high", "low", "close", "open"]].min(axis=1)
     df["open"] = df["open"].clip(lower=df["low"], upper=df["high"])
+    df["oi"] = pd.Series([None if pd.isna(v) else float(v) for v in df["oi"]], index=df.index, dtype=object)
     return df[COLUMNS].reset_index(drop=True)
 
 
@@ -213,10 +215,10 @@ def persist_oi(ns, symbol, exchange, interval, df):
             conn.close()
 
 
-def make_quote(ltp, open_=0, high=0, low=0, prev_close=0, volume=0, oi=0, bid=0, ask=0):
+def make_quote(ltp, open_=0, high=0, low=0, prev_close=0, volume=0, oi=None, bid=0, ask=0):
     q = {
         "ltp": float(ltp or 0), "open": float(open_ or 0), "high": float(high or 0), "low": float(low or 0),
-        "prev_close": float(prev_close or 0), "volume": float(volume or 0), "oi": float(oi or 0),
+        "prev_close": float(prev_close or 0), "volume": float(volume or 0), "oi": (float(oi) if oi is not None else None),
         "bid": float(bid or 0), "ask": float(ask or 0),
     }
     return {k: q[k] for k in QUOTE_KEYS}
@@ -233,7 +235,7 @@ def depth_from_quote(q, bids=None, asks=None):
         "bids": bids, "asks": asks,
         "high": q.get("high", 0), "low": q.get("low", 0), "ltp": q.get("ltp", 0),
         "open": q.get("open", 0), "prev_close": q.get("prev_close", 0),
-        "volume": q.get("volume", 0), "oi": q.get("oi", 0),
+        "volume": q.get("volume", 0), "oi": q.get("oi"),
         "totalbuyqty": sum(b["quantity"] for b in bids),
         "totalsellqty": sum(a["quantity"] for a in asks),
     }
@@ -356,7 +358,7 @@ def make_ws_adapter(broker_id, fetch_quote, fetch_depth=None):
                         "high": raw["high"], "low": raw["low"], "close": raw["prev_close"],
                     }
                     if mode == 3:
-                        data["oi"] = raw.get("oi", 0)
+                        data["oi"] = raw.get("oi")
                         data["depth"] = {"buy": book["bids"], "sell": book["asks"]}
                         data["total_buy_quantity"] = book.get("totalbuyqty", 0)
                         data["total_sell_quantity"] = book.get("totalsellqty", 0)

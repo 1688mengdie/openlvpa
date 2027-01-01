@@ -147,17 +147,8 @@ def parse_sina_futures(content, symbol):
     return out
 
 
-def _load_tqsdk(root):
-    candidates = [Path(__file__).resolve().parents[3] / "tqdeps"] + [
-        p / "app" / "tqdeps" for p in list(Path(root).resolve().parents) + list(store.default_dir().resolve().parents)
-    ]
-    for deps in candidates:
-        if (deps / "tqsdk" / "__init__.py").is_file():
-            if str(deps) not in sys.path:
-                sys.path.append(str(deps))
-            break
+def _load_tqsdk(root=None):
     from tqsdk import TqApi, TqAuth, TqSim
-
     return TqApi, TqSim, TqAuth
 
 

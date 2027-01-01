@@ -1,6 +1,6 @@
 import pandas as pd
 
-from broker.cnquotes.api.cn_common import (
+from broker._shared.cn_common import (
     COLUMNS, TIMEFRAME_MAP, fetch_snapshots, get_cached_history,
 )
 from broker._shared.http_feed import QUOTE_KEYS, depth_from_quote
@@ -14,7 +14,7 @@ class BrokerData:
         self.timeframe_map = TIMEFRAME_MAP
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
-        df = get_cached_history(symbol, exchange, interval, start_date, end_date)
+        df = get_cached_history(symbol, exchange, interval, start_date, end_date, db_name="cnquotes_klines.db")
         out = df.loc[:, COLUMNS].copy() if all(c in df.columns for c in COLUMNS) else pd.DataFrame(columns=COLUMNS)
         if not out.empty:
             out["timestamp"] = out["timestamp"].astype("int64")

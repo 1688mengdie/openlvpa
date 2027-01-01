@@ -34,6 +34,7 @@ def _zip_day(base_url, category, filename):
     import io
     import zipfile
     url = f"{base_url.rstrip('/')}/daily/{category}/{filename}.zip"
+    last_err = None
     for mirror_root in ([base_url] if base_url != ARCHIVE_UM else ARCHIVE_UM_MIRRORS):
         alt = url.replace(base_url, mirror_root.rstrip('/'), 1)
         try:
@@ -56,8 +57,11 @@ def _zip_day(base_url, category, filename):
                             header = None
                         rows.append(row)
             return rows
-        except Exception:
+        except Exception as exc:
+            last_err = exc
             continue
+    if last_err is not None:
+        raise RuntimeError(f"Binance archive request failed for {filename}: {last_err}")
     return []
 
 

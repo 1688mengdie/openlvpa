@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from utils.httpx_client import get_httpx_client
 
 from broker._shared.contract_store import contract_row, upsert_contracts
-from broker.cnhistory.api.cn_common import FUT_PRODUCT_EXCHANGE, INDICES
+from broker._shared.cn_common import FUT_PRODUCT_EXCHANGE, INDICES, fetch_cn_future_months
 
 
 def _fetch_sina_node(node, max_pages):
@@ -49,4 +49,17 @@ def master_contract_download(*args, **kwargs):
     for prod, ex in FUT_PRODUCT_EXCHANGE.items():
         sym = f"{str(prod).upper()}0"
         rows[(sym, ex)] = contract_row(sym, ex, prod, sym, 1, "FUT")
-    return upsert_contracts(rows.values())
+    for oa_sym, ex, name in fetch_cn_future_months():
+        rows[(oa_sym, ex)] = contract_row(oa_sym, ex, name, oa_sym, 1, "FUT")
+    count = upsert_contracts(rows.values())
+    try:
+        from broker._shared.contract_store import sync_crypto_perp_contracts
+        def _fetch_json(url):
+            r = get_httpx_client().get(url, timeout=15)
+            r.raise_for_status()
+            return r.json()
+        count += sync_crypto_perp_contracts(_fetch_json)
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).warning("CRYPTO perpetual contract sync failed; domestic master contracts are saved: %s", exc)
+    return count

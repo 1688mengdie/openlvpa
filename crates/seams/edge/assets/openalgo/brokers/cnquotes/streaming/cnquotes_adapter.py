@@ -2,7 +2,7 @@ import os
 import threading
 import time
 
-from broker.cnquotes.api.cn_common import fetch_snapshots
+from broker._shared.cn_common import fetch_snapshots
 from websocket_proxy.base_adapter import BaseBrokerWebSocketAdapter
 
 _MODE_NAMES = {1: "LTP", 2: "QUOTE", 3: "DEPTH"}

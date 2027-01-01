@@ -91,16 +91,13 @@ def cancel_all_orders_api(order_data, auth_token):
     cancelled, failed = [], []
     targets = (order_data or {}).get("orders") or []
     if not targets:
-        try:
-            _, account_id = parse_auth_token(auth_token)
-            orders = _session_call("get_unfinished_orders", auth_token, {"account_id": account_id} if account_id else {})
-            targets = [{"orderid": str(o.get("cl_ord_id") or o.get("order_id"))} for o in (orders or [])]
-        except Exception as exc:
-            return [], [{"orderid": None, "message": str(exc)}]
+        _, account_id = parse_auth_token(auth_token)
+        orders = _session_call("get_unfinished_orders", auth_token, {"account_id": account_id} if account_id else {})
+        targets = [{"orderid": str(o.get("cl_ord_id") or o.get("order_id"))} for o in (orders or [])]
     for item in targets:
         body, code = cancel_order(item.get("orderid"), auth_token)
         if code == 200:
-            cancelled.append(item)
+            cancelled.append(str(item.get("orderid")))
         else:
             failed.append({"orderid": item.get("orderid"), "message": body.get("message")})
     return cancelled, failed

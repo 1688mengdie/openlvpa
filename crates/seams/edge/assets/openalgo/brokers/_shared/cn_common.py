@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 import sqlite3
 import threading
@@ -13,6 +14,11 @@ from utils.httpx_client import get_httpx_client
 
 FUT_EXCHANGES = {"SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"}
 STOCK_EXCHANGES = {"SH", "SZ", "BJ"}
+CRYPTO_EXCHANGES = frozenset({"CRYPTO", "BINANCE"})
+
+
+def is_crypto_exchange(exchange):
+    return str(exchange or "").strip().upper() in CRYPTO_EXCHANGES
 
 FUT_PRODUCT_EXCHANGE = {
     "RB": "SHFE", "HC": "SHFE", "CU": "SHFE", "AL": "SHFE", "ZN": "SHFE",
@@ -67,13 +73,19 @@ SINA_FUT_TYPE = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60}
 
 TZ_SH = ZoneInfo("Asia/Shanghai")
 COLUMNS = ["timestamp", "open", "high", "low", "close", "volume", "oi"]
-DB_PATH = Path(__file__).resolve().parents[3] / "db" / "cnquotes_klines.db"
+logger = logging.getLogger(__name__)
+DEFAULT_DB_NAME = "cnhistory_klines.db"
 _WRITE_LOCK = threading.Lock()
 
 
-def _db_conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+def _db_path(db_name=DEFAULT_DB_NAME):
+    return Path(__file__).resolve().parents[2] / "db" / db_name
+
+
+def _db_conn(db_name=DEFAULT_DB_NAME):
+    db_path = _db_path(db_name)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path), timeout=15)
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=15000")
     conn.execute(
@@ -243,7 +255,7 @@ def _fetch_tx_day(symbol, exchange, interval, start_ts, end_date_str):
         for item in arr:
             ts = _to_ts(item[0], True)
             oldest = ts if oldest is None else min(oldest, ts)
-            rows[ts] = (ts, float(item[1]), float(item[3]), float(item[4]), float(item[2]), float(item[5]) * 100, 0.0)
+            rows[ts] = (ts, float(item[1]), float(item[3]), float(item[4]), float(item[2]), float(item[5]) * 100, None)
         if len(arr) < 640 or (oldest and oldest <= start_ts):
             break
         oldest_str = datetime.fromtimestamp(oldest, TZ_SH).strftime("%Y-%m-%d")
@@ -275,7 +287,7 @@ def _fetch_tx_min(symbol, exchange, interval):
 
 
 def _fetch_sina_fut(symbol, interval, start_ts):
-    sym = str(symbol).strip().upper()
+    sym = _sina_fut_query(symbol)
     is_day = interval in ("D", "W", "M")
     headers = {"Referer": "https://finance.sina.com.cn", "User-Agent": "Mozilla/5.0"}
     all_rows = {}
@@ -328,18 +340,23 @@ def periods_cn():
 
 
 def fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts):
+    if is_crypto_exchange(exchange):
+        raise ValueError("CRYPTO history must use crypto 1m path")
     exchange = exchange.upper()
     if interval in ("D", "W", "M"):
         end_str = datetime.fromtimestamp(end_ts, TZ_SH).strftime("%Y-%m-%d")
         if exchange in FUT_EXCHANGES:
             return _fetch_sina_fut(symbol, interval, start_ts)
         rows = []
+        em_err = None
         try:
             rows = _fetch_em_klines(symbol, exchange, interval, start_ts, end_str)
-        except Exception:
-            rows = []
+        except Exception as exc:
+            em_err = exc
         if not rows:
             rows = _fetch_tx_day(symbol, exchange, interval, start_ts, end_str)
+            if not rows and em_err is not None:
+                raise em_err
         return rows
     if exchange in FUT_EXCHANGES:
         if interval not in SINA_FUT_TYPE:
@@ -348,12 +365,15 @@ def fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts):
     if interval not in EM_KLT and interval not in periods_cn():
         raise ValueError(f"Unsupported stock minute interval: {interval}")
     rows = []
+    em_err = None
     try:
         rows = _fetch_em_klines(symbol, exchange, interval, start_ts, "")
-    except Exception:
-        rows = []
+    except Exception as exc:
+        em_err = exc
     if not rows:
         rows = _fetch_tx_min(symbol, exchange, interval)
+        if not rows and em_err is not None:
+            raise em_err
     return rows
 
 
@@ -373,27 +393,53 @@ def _aggregate(rows, bucket_sec):
     return [tuple(buckets[k]) for k in sorted(buckets)]
 
 
-def get_cached_history(symbol, exchange, interval, start_date, end_date):
+def _sina_fut_query(symbol):
+    code = str(symbol).strip().upper()
+    m = re.fullmatch(r"([A-Z]+)(\d)(\d{2})", code)
+    if m:
+        year_tens = str(date.today().year % 100 // 10)
+        return m.group(1) + year_tens + m.group(2) + m.group(3)
+    return code
+
+
+def normalize_fut_oa_symbol(symbol, exchange):
+    m = re.fullmatch(r"([A-Za-z]+)(\d{3,4})", str(symbol).strip())
+    if not m:
+        return str(symbol).strip()
+    prod, digits = m.group(1), m.group(2)
+    ex = str(exchange).strip().upper()
+    if ex == "CZCE":
+        return prod.upper() + (digits[-3:] if len(digits) == 4 else digits)
+    return (prod.upper() if ex == "CFFEX" else prod.lower()) + digits
+
+
+def get_cached_history(symbol, exchange, interval, start_date, end_date, db_name=DEFAULT_DB_NAME):
+    if is_crypto_exchange(exchange):
+        raise ValueError("CRYPTO history must use crypto 1m path")
     exchange = exchange.upper()
     raw_symbol = str(symbol).strip()
-    symbol = normalize_stock_symbol(raw_symbol)[0] if exchange in STOCK_EXCHANGES else raw_symbol
+    if exchange in STOCK_EXCHANGES:
+        symbol = normalize_stock_symbol(raw_symbol)[0]
+    elif exchange in FUT_EXCHANGES:
+        symbol = normalize_fut_oa_symbol(raw_symbol, exchange)
+    else:
+        symbol = raw_symbol
     start_ts = _parse_window(start_date)
     end_ts = _parse_window(end_date, end=True)
     if interval in BASE_INTERVALS:
         base, bucket = BASE_INTERVALS[interval]
-        base_df = get_cached_history(symbol, exchange, base, start_date, end_date)
+        base_df = get_cached_history(symbol, exchange, base, start_date, end_date, db_name=db_name)
         rows = [tuple(r) for r in base_df.itertuples(index=False, name=None)] if not base_df.empty else []
         agg = [r for r in _aggregate(rows, bucket) if start_ts <= r[0] <= end_ts]
-        return pd.DataFrame(agg, columns=COLUMNS)
+        df = pd.DataFrame(agg, columns=COLUMNS)
+        df["oi"] = pd.Series([None if pd.isna(v) else v for v in df["oi"]], index=df.index, dtype=object)
+        return df
     if interval not in TIMEFRAME_MAP:
         raise ValueError(f"Unsupported cnhistory interval: {interval}")
     with _WRITE_LOCK:
-        with _db_conn() as conn:
+        with _db_conn(db_name) as conn:
             if not _is_covered(conn, symbol, exchange, interval, start_ts, end_ts):
-                try:
-                    fetched = fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts)
-                except Exception:
-                    fetched = None
+                fetched = fetch_klines_upstream(symbol, exchange, interval, start_ts, end_ts)
                 if fetched:
                     rows_in = sorted({r[0]: r for r in fetched}.values(), key=lambda r: r[0])
                     conn.executemany(
@@ -409,6 +455,7 @@ def get_cached_history(symbol, exchange, interval, start_date, end_date):
     if df.empty:
         return pd.DataFrame(columns=COLUMNS)
     df["timestamp"] = df["timestamp"].astype("int64")
+    df["oi"] = pd.Series([None if pd.isna(v) else v for v in df["oi"]], index=df.index, dtype=object)
     return df[COLUMNS]
 
 
@@ -433,6 +480,7 @@ def fetch_snapshots(pairs):
     result = {}
     stock_pairs = [(s, e) for s, e in pairs if e.upper() in STOCK_EXCHANGES]
     fut_pairs = [(s, e) for s, e in pairs if e.upper() in FUT_EXCHANGES]
+    crypto_pairs = [(s, e) for s, e in pairs if e.upper() in CRYPTO_EXCHANGES]
     headers = {"Referer": "https://qt.gtimg.cn/", "User-Agent": "Mozilla/5.0"}
     for i in range(0, len(stock_pairs), 50):
         batch = stock_pairs[i:i + 50]
@@ -465,7 +513,7 @@ def fetch_snapshots(pairs):
                     result[(s, e.upper())] = item
     if fut_pairs:
         headers_s = {"Referer": "https://finance.sina.com.cn", "User-Agent": "Mozilla/5.0"}
-        codes = ["nf_" + str(s).strip().upper() for s, _ in fut_pairs]
+        codes = ["nf_" + _sina_fut_query(s) for s, _ in fut_pairs]
         r = get_httpx_client().get("https://hq.sinajs.cn/list=" + ",".join(codes), headers=headers_s, timeout=10)
         r.raise_for_status()
         lines = r.content.decode("gbk", errors="replace").splitlines()
@@ -506,13 +554,46 @@ def fetch_snapshots(pairs):
                 "last_trade_quantity": 0,
             }
         for s, e in fut_pairs:
-            item = by_sym.get(str(s).strip().upper())
+            item = by_sym.get(_sina_fut_query(s))
             if item:
                 result[(s, e.upper())] = item
+    if crypto_pairs:
+        from broker._shared.binance_um import fapi_get as _fapi_get
+        try:
+            tickers = _fapi_get("/fapi/v1/ticker/24hr")
+        except Exception:
+            tickers = []
+        tmap = {t.get("symbol"): t for t in (tickers or []) if isinstance(t, dict)}
+        for s, e in crypto_pairs:
+            from broker._shared.contract_store import native_perp_symbol
+            sym = native_perp_symbol(s)
+            try:
+                t = tmap.get(sym) or _fapi_get("/fapi/v1/ticker/24hr", {"symbol": sym})
+                oi_val = None
+                try:
+                    oi_r = _fapi_get("/fapi/v1/openInterest", {"symbol": sym})
+                    if oi_r and oi_r.get("openInterest") is not None:
+                        oi_val = float(oi_r["openInterest"])
+                except Exception:
+                    oi_val = None
+                book = _fapi_get("/fapi/v1/depth", {"symbol": sym, "limit": 5})
+                bids = [{"price": float(b[0]), "quantity": float(b[1])} for b in (book.get("bids") or [])]
+                asks = [{"price": float(a[0]), "quantity": float(a[1])} for a in (book.get("asks") or [])]
+                if not bids or not asks:
+                    continue
+                result[(s, e.upper())] = {
+                    "open": _float(t.get("openPrice")), "high": _float(t.get("highPrice")),
+                    "low": _float(t.get("lowPrice")), "ltp": _float(t.get("lastPrice")),
+                    "prev_close": _float(t.get("openPrice")), "volume": _float(t.get("volume")),
+                    "oi": oi_val, "bid": bids[0]["price"], "ask": asks[0]["price"],
+                    "bids": bids, "asks": asks, "upper_circuit": None, "lower_circuit": None,
+                }
+            except Exception as exc:
+                logger.warning("crypto snapshot failed for %s: %s", sym, exc)
     return result
 
 
-def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), days_daily=365, days_min=90, workers=8):
+def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), days_daily=365, days_min=90, workers=8, db_name=DEFAULT_DB_NAME):
     t0 = time.monotonic()
     if symbols is None:
         pool = [(c, e) for c, e, _, _ in INDICES] + list(EXTRA_ETFS)
@@ -525,8 +606,8 @@ def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), day
                 ).all()
             finally:
                 sess.close()
-            seen = {('600519', 'SH'), ('600000', 'SH')}
-            picks = [('600519', 'SH'), ('600000', 'SH')]
+            seen = set()
+            picks = []
             for target_ex, quota in (('SH', 68), ('SZ', 70)):
                 cnt = 0
                 for c, e, n in sorted(stocks, key=lambda r: (r[0], r[1])):
@@ -539,8 +620,8 @@ def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), day
                     if cnt >= quota:
                         break
             pool += picks
-        except Exception:
-            pool += [('600519', 'SH'), ('600000', 'SH')]
+        except Exception as exc:
+            logger.warning("Failed to load stock pool from SymToken: %s", exc)
         pool += [(f"{str(prod).upper()}0", ex) for prod, ex in FUT_PRODUCT_EXCHANGE.items()]
         pool = list(dict.fromkeys(pool))[:260]
     else:
@@ -558,15 +639,20 @@ def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), day
         sym, ex, iv = item
         start_s, end_s = windows[iv]
         df = pd.DataFrame()
+        last_err = None
         for attempt in range(3):
             try:
-                df = get_cached_history(sym, ex, iv, start_s, end_s)
-            except Exception:
-                df = pd.DataFrame()
-            if not df.empty:
+                df = get_cached_history(sym, ex, iv, start_s, end_s, db_name=db_name)
+                last_err = None
+            except Exception as exc:
+                last_err = exc
+                logger.warning("preload %s.%s %s attempt %d failed: %s", sym, ex, iv, attempt + 1, exc)
+            if not df.empty or last_err is None:
                 break
             if attempt < 2:
                 time.sleep(0.5)
+        if last_err is not None:
+            raise last_err
         if df.empty:
             return iv, 0, None, None
         return iv, len(df), int(df["timestamp"].min()), int(df["timestamp"].max())
@@ -581,3 +667,63 @@ def preload_history(symbols=None, intervals=('D', '5m', '15m', '30m', '1h'), day
                     last_ts = hi if last_ts is None else max(last_ts, hi)
         time.sleep(0.3)
     return {"symbols": len(pool), "bars": stats, "first_ts": first_ts, "last_ts": last_ts, "elapsed": round(time.monotonic() - t0, 2)}
+
+
+def fetch_cn_future_months():
+    today = date.today()
+    months = []
+    y, m = today.year, today.month
+    for _ in range(20):
+        months.append(f"{y % 100:02d}{m:02d}")
+        m += 1
+        if m > 12:
+            y += 1
+            m = 1
+    lookup = {}
+    all_codes = []
+    for prod, ex in FUT_PRODUCT_EXCHANGE.items():
+        for ym in months:
+            oa_sym = normalize_fut_oa_symbol(prod + ym, ex)
+            sina_code = _sina_fut_query(oa_sym)
+            lookup[sina_code] = (oa_sym, ex)
+            if sina_code not in all_codes:
+                all_codes.append(sina_code)
+    headers = {"Referer": "https://finance.sina.com.cn", "User-Agent": "Mozilla/5.0"}
+    found = []
+    lock = threading.Lock()
+    errors = []
+
+    def probe(chunk):
+        try:
+            r = get_httpx_client().get(
+                "https://hq.sinajs.cn/list=" + ",".join(f"nf_{c}" for c in chunk),
+                headers=headers, timeout=10,
+            )
+            r.raise_for_status()
+        except Exception as exc:
+            errors.append(exc)
+            return
+        text = r.content.decode("gbk", errors="replace")
+        rows = []
+        for line in text.splitlines():
+            if '="' not in line or not line.startswith("var hq_str_nf_"):
+                continue
+            left, right = line.split('="', 1)
+            scode = left.split("hq_str_nf_")[-1].strip()
+            body = right.rsplit('"', 1)[0]
+            if not body.strip() or scode not in lookup:
+                continue
+            f = body.split(",")
+            if len(f) < 18 or not f[8]:
+                continue
+            oa_sym, ex = lookup[scode]
+            rows.append((oa_sym, ex, f[0].strip() or oa_sym))
+        with lock:
+            found.extend(rows)
+
+    chunks = [all_codes[i:i + 60] for i in range(0, len(all_codes), 60)]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(probe, chunks))
+    if not found and errors:
+        raise RuntimeError(f"Sina futures month contract quote probe failed: {errors[0]}")
+    return found

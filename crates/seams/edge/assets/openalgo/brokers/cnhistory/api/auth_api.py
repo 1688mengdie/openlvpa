@@ -1,4 +1,4 @@
-from broker.cnhistory.api.cn_common import fetch_snapshots
+from broker._shared.cn_common import fetch_snapshots
 
 
 def authenticate_broker(code=None):

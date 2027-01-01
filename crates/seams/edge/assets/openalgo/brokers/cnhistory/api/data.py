@@ -1,10 +1,11 @@
 import pandas as pd
 
-from broker.cnhistory.api.cn_common import (
+from broker._shared.cn_common import (
     COLUMNS,
     TIMEFRAME_MAP,
     fetch_snapshots,
     get_cached_history,
+    FUT_EXCHANGES,
     is_crypto_exchange,
 )
 from broker._shared.http_feed import QUOTE_KEYS, depth_from_quote
@@ -32,21 +33,13 @@ class BrokerData:
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
         from datetime import datetime, timezone
-        from broker.cnhistory.api.cn_common import _parse_window
-        from broker.cnhistory.hist1m.read import BUCKET_MS, get_local_1m_bars, get_local_crypto_bars, query_agg_trades
-        from broker.cnhistory.hist1m.sync_1m import archive_agg_trades_range, backfill_1m_range
+        from broker._shared.cn_common import _parse_window, normalize_fut_oa_symbol
+        from broker.cnhistory.hist1m.read import BUCKET_MS, get_local_1m_bars, get_local_crypto_bars
+        from broker.cnhistory.hist1m.sync_1m import backfill_1m_range
         ex = str(exchange or "").strip().upper()
-        if interval == "aggTrades":
-            if not is_crypto_exchange(ex):
-                raise ValueError(f"aggTrades only supported for CRYPTO, got {exchange}")
-            start_ms = _parse_window(start_date) * 1000
-            end_ms = _parse_window(end_date, end=True) * 1000 + 999
-            archive_agg_trades_range(symbol, start_ms, end_ms)
-            df = query_agg_trades(symbol, start_ms, end_ms)
-            if df.empty:
-                raise ValueError(f"No aggTrades data for {exchange}:{symbol}")
-            return df
         if is_crypto_exchange(ex):
+            from broker._shared.contract_store import native_perp_symbol
+            symbol = native_perp_symbol(symbol)
             iv = "1d" if interval == "D" else interval
             if iv not in BUCKET_MS and interval not in ("W", "M"):
                 raise ValueError(f"Unsupported CRYPTO interval: {interval}")
@@ -57,6 +50,8 @@ class BrokerData:
             if df is None or df.empty:
                 raise ValueError(f"No CRYPTO history data for {exchange}:{symbol}")
             return _normalize(df)
+        if ex in FUT_EXCHANGES:
+            symbol = normalize_fut_oa_symbol(symbol, ex)
         start_ms = _parse_window(start_date) * 1000
         end_ms = _parse_window(end_date, end=True) * 1000 + 999
         local_iv = "1d" if interval == "D" else interval
@@ -67,7 +62,6 @@ class BrokerData:
         if interval not in TIMEFRAME_MAP:
             raise ValueError(f"Unsupported cnhistory interval: {interval}")
         return _normalize(get_cached_history(symbol, exchange, interval, start_date, end_date))
-
     def get_quotes(self, symbol, exchange):
         snap = fetch_snapshots([(symbol, exchange)]).get((symbol, exchange.upper()))
         if not snap:

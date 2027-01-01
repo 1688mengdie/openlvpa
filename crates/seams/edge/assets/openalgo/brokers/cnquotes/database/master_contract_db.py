@@ -2,7 +2,7 @@ import time
 
 from utils.httpx_client import get_httpx_client
 
-from broker.cnquotes.api.cn_common import FUT_PRODUCT_EXCHANGE, INDICES
+from broker._shared.cn_common import FUT_PRODUCT_EXCHANGE, INDICES, fetch_cn_future_months
 from broker._shared.contract_store import contract_row, upsert_contracts
 
 
@@ -46,6 +46,8 @@ def master_contract_download(*args, **kwargs):
     for code, ex, name in shares:
         rows[(code, ex)] = contract_row(code, ex, name, code, 100, "EQUITY")
     for prod, ex in FUT_PRODUCT_EXCHANGE.items():
-        sym = f"{prod}0"
+        sym = f"{str(prod).upper()}0"
         rows[(sym, ex)] = contract_row(sym, ex, prod, sym, 1, "FUT")
+    for oa_sym, ex, name in fetch_cn_future_months():
+        rows[(oa_sym, ex)] = contract_row(oa_sym, ex, name, oa_sym, 1, "FUT")
     return upsert_contracts(rows.values())

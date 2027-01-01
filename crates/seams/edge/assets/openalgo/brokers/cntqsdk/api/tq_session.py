@@ -5,11 +5,6 @@ import sys
 import threading
 import time
 import uuid
-from pathlib import Path
-
-TQDEPS = Path(__file__).resolve().parents[3] / "tqdeps"
-if TQDEPS.is_dir() and str(TQDEPS) not in sys.path:
-    sys.path.append(str(TQDEPS))
 
 _IMPORT_ERROR = None
 try:

@@ -15,11 +15,20 @@ def get_margin_data(auth_token):
     avail = cash.get("available", cash.get("balance", cash.get("nav")))
     if avail is None:
         raise RuntimeError(f"GM cash response has no available/balance field: {sorted(cash.keys())}")
-    nav = cash.get("nav", cash.get("balance", avail))
-    margin = cash.get("used_bail", cash.get("frozen", 0))
+    used_margin = cash.get("used_bail", cash.get("margin", cash.get("frozen", 0)))
+    collateral = cash.get("collateral")
+    unrealized = cash.get("fpnl", cash.get("unrealized_pnl"))
+    realized = cash.get("realized_pnl", cash.get("close_profit"))
+    if unrealized is None or realized is None:
+        positions = gm_session.call("get_position", {"account_id": account_id}, token=token, account_id=account_id, timeout=30) or []
+        if unrealized is None:
+            unrealized = sum(clean_float(p.get("fpnl")) for p in positions if isinstance(p, dict))
+        if realized is None:
+            realized = sum(clean_float(p.get("realized_pnl")) for p in positions if isinstance(p, dict))
     return {
-        "availablecash": str(round(clean_float(avail), 2)),
-        "collateral": "0",
-        "m2mcash": str(round(clean_float(margin), 2)),
-        "netcash": str(round(clean_float(nav), 2)),
+        "availablecash": f"{clean_float(avail):.2f}",
+        "collateral": f"{clean_float(collateral):.2f}",
+        "m2munrealized": f"{clean_float(unrealized):.2f}",
+        "m2mrealized": f"{clean_float(realized):.2f}",
+        "utiliseddebits": f"{clean_float(used_margin):.2f}",
     }
