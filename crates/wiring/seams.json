@@ -394,30 +394,6 @@
           ]
         },
         {
-          "file": "ci/download-asset.mjs",
-          "head": "      '--disable', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',",
-          "replacement": "      '--disable', '--ssl-no-revoke', '--fail', '--silent', '--show-error', '--location', '--proto', '=https',"
-        },
-        {
-          "file": "ci/download-asset.mjs",
-          "head": "      '--connect-timeout', '15', '--speed-limit', '1024', '--speed-time', '30', '--max-time', '300',",
-          "replacement": "      '--connect-timeout', '30', '--speed-limit', '1024', '--speed-time', '60', '--max-time', '1800', '-C', '-',"
-        },
-        {
-          "file": "ci/download-asset.mjs",
-          "head": "  env = process.env, signal, download = transferAsset, attempts = 3, delayMs = 1500,",
-          "replacement": "  env = process.env, signal, download = transferAsset, attempts = 5, delayMs = 5000,"
-        },
-        {
-          "file": "ci/download-asset.mjs",
-          "remove": "      rmSync(partial, { force: true });"
-        },
-        {
-          "file": "ci/download-asset.mjs",
-          "head": "      if (attempt >= attempts || error.retry === false || tls) {",
-          "replacement": "      const rangeRefused = error.message === 'HTTP 416';\n      if (rangeRefused) rmSync(partial, { force: true });\n      if (attempt >= attempts || (error.retry === false && !rangeRefused) || tls) {"
-        },
-        {
           "file": "desktop-nsh-dev.mjs",
           "head": "import { spawn } from 'node:child_process';",
           "replacement": "import { spawn, spawnSync } from 'node:child_process';"
@@ -453,29 +429,9 @@
       "crate": "src/nsh-ui",
       "statements": [
         {
-          "file": "src/ui/miniAppFrame.tsx",
-          "head": "import { localizeHostError, tr } from \"../i18n\";",
-          "replacement": "import { currentLocale, localizeHostError, tr } from \"../i18n\";"
-        },
-        {
-          "file": "src/ui/miniAppFrame.tsx",
-          "head": "export function MiniAppFrame(props: { session: SpaceFrameSession }) {\n  const host = webHostContext();",
-          "replacement": "export function MiniAppFrame(props: { session: SpaceFrameSession }) {\n  const host = webHostContext();\n  effect(() => {\n    props.session.sendEvent(\"localeChange\", { locale: currentLocale() });\n  });"
-        },
-        {
-          "file": "src/miniAppWindows.tsx",
-          "head": "import { localizeHostError, tr } from \"./i18n\";",
-          "replacement": "import { currentLocale, localizeHostError, tr } from \"./i18n\";"
-        },
-        {
-          "file": "src/miniAppWindows.tsx",
-          "head": "  const displayTitle = () => session.bootstrap()?.chrome?.titlebar?.title || session.bootstrap()?.name || props.request.name;",
-          "replacement": "  effect(() => {\n    const loc = currentLocale();\n    deliver({ type: \"openbitfun:event\", event: \"localeChange\", payload: { locale: loc } });\n  });\n  const displayTitle = () => session.bootstrap()?.chrome?.titlebar?.title || session.bootstrap()?.name || props.request.name;"
-        },
-        {
           "file": "src/spaceFrame.ts",
           "head": "import { lifecycle, platform, signal } from \"nsh\";\nimport type { BinaryFileExport, FileDialogFilter, FileDialogOptions, TextFileExport } from \"./windowShell\";",
-          "replacement": "import { lifecycle, platform, signal } from \"nsh\";\nimport { currentLocale } from \"./i18n\";\nimport type { BinaryFileExport, FileDialogFilter, FileDialogOptions, TextFileExport } from \"./windowShell\";"
+          "replacement": "import { effect, lifecycle, platform, signal } from \"nsh\";\nimport { currentLocale } from \"./i18n\";\nimport type { BinaryFileExport, FileDialogFilter, FileDialogOptions, TextFileExport } from \"./windowShell\";"
         },
         {
           "file": "src/spaceFrame.ts",
@@ -582,6 +538,31 @@
             "  \"about.openalgoDocs\": \"OpenAlgo 官方文件\",",
             "  \"about.openalgoLearn\": \"OpenVarsity 官方教學\","
           ]
+        },
+        {
+          "file": "src/spaceFrame.ts",
+          "head": "export class SpaceFrameSession {",
+          "replacement": "const liveSpaceSessions = new Set<SpaceFrameSession>();\n\neffect(() => {\n  const locale = currentLocale();\n  for (const session of liveSpaceSessions) {\n    session.sendEvent(\"localeChange\", { locale });\n  }\n});\n\nexport class SpaceFrameSession {"
+        },
+        {
+          "file": "src/spaceFrame.ts",
+          "head": "  async open(appearanceMode?: string): Promise<void> {\n    const generation = ++this.generation;",
+          "replacement": "  async open(appearanceMode?: string): Promise<void> {\n    liveSpaceSessions.add(this);\n    const generation = ++this.generation;"
+        },
+        {
+          "file": "src/spaceFrame.ts",
+          "head": "      this.status.set(\"ready\");\n      this.event(\"activate\", {});",
+          "replacement": "      this.status.set(\"ready\");\n      this.event(\"localeChange\", { locale: currentLocale() });\n      this.event(\"activate\", {});"
+        },
+        {
+          "file": "src/spaceFrame.ts",
+          "head": "    this.status.set(\"closed\");\n    if (!wasOpen) return;",
+          "replacement": "    this.status.set(\"closed\");\n    if (!wasOpen) return;"
+        },
+        {
+          "file": "src/spaceFrame.ts",
+          "head": "  private stop(): void {\n    this.generation++;",
+          "replacement": "  private stop(): void {\n    liveSpaceSessions.delete(this);\n    this.generation++;"
         }
       ]
     },
