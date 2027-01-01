@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useContext, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './src/index.css';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -168,7 +168,16 @@ w.fetch = async (input: any, init: any = {}) => {
   }
   const bytes = r.bodyBase64 ? b64ToU8(r.bodyBase64) : new TextEncoder().encode(r.body ?? '');
   const empty = r.status === 204 || r.status === 304;
-  return new Response(empty ? null : bytes, { status: r.status || 200, headers: hdrs });
+  const redirected = hdrs['x-openalgo-redirected'] === '1';
+  const finalUrl = hdrs['x-openalgo-final-url'] || '';
+  delete hdrs['x-openalgo-redirected'];
+  delete hdrs['x-openalgo-final-url'];
+  const resp = new Response(empty ? null : bytes, { status: r.status || 200, headers: hdrs });
+  if (redirected) {
+    Object.defineProperty(resp, 'redirected', { value: true, configurable: true });
+    if (finalUrl) Object.defineProperty(resp, 'url', { value: finalUrl, configurable: true });
+  }
+  return resp;
 };
 
 w.__oaLoadCustomModule = async (url: string) => {
@@ -765,6 +774,7 @@ const DOC_CATEGORIES: Array<{ key: string; match: (k: string) => boolean }> = [
   { key: 'Remote access and operations', match: () => true },
 ];
 const DocsOverlay = ({ initialKey, onClose }: { initialKey: string; onClose: () => void }) => {
+  useContext(LocaleContext);
   const docs = DOC_INDEX;
   const keys = DOC_KEYS;
   const [current, setCurrent] = useState(initialKey && docs[initialKey] !== undefined ? initialKey : 'README.md');
@@ -806,7 +816,7 @@ const DocsOverlay = ({ initialKey, onClose }: { initialKey: string; onClose: () 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', borderBottom: '1px solid #2a303b', background: '#1b2029' }}>
           <strong style={{ fontSize: 14 }}>{t('User guide and documentation')}</strong>
           <span style={{ opacity: 0.65, fontSize: 12, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{current}</span>
-          <a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openExternalUrl('https://github.com/1688mengdie/openlvpa'); }} style={{ color: '#60a5fa', fontSize: 12, textDecoration: 'none' }}>完整源码 (AGPL-3.0)</a>
+          <a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openExternalUrl('https://github.com/1688mengdie/openlvpa'); }} style={{ color: '#60a5fa', fontSize: 12, textDecoration: 'none' }}>{t('Full source code (AGPL-3.0)')}</a>
           <button type="button" onClick={onClose} style={{ background: '#2b3342', color: '#e6e8eb', border: '1px solid #3c4658', borderRadius: 5, padding: '4px 12px', cursor: 'pointer', fontSize: 12 }}>{t('Close documentation')}</button>
         </div>
         <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
@@ -837,6 +847,7 @@ const DocsOverlay = ({ initialKey, onClose }: { initialKey: string; onClose: () 
   );
 };
 const DocsLauncher = () => {
+  useContext(LocaleContext);
   const [open, setOpen] = useState<string | null>(null);
   const btnStyle: any = { background: 'rgba(30,34,42,0.85)', color: '#d1d5db', border: '1px solid rgba(128,128,128,0.35)', borderRadius: 4, padding: '2px 8px', fontSize: 11, cursor: 'pointer' };
   return (
@@ -844,8 +855,8 @@ const DocsLauncher = () => {
       <div style={{ position: 'fixed', right: 8, bottom: 6, zIndex: 9999, display: 'flex', gap: 6, alignItems: 'center' }}>
         <button type="button" style={btnStyle} onClick={() => setOpen('README.md')}>{t('Open documentation')}</button>
         <button type="button" style={btnStyle} onClick={() => setOpen(DOC_INDEX['DISCLAIMER.md'] !== undefined ? 'DISCLAIMER.md' : 'README.md')}>{t('Disclaimer')}</button>
-        <a href="https://github.com/1688mengdie/openlvpa" onClick={(e) => { e.preventDefault(); openExternalUrl('https://github.com/1688mengdie/openlvpa'); }} style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>完整源码 (AGPL-3.0)</a>
-        <a href="https://github.com/1688mengdie/openlvpa/blob/main/LICENSE-AGPL-3.0" target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openExternalUrl('https://github.com/1688mengdie/openlvpa/blob/main/LICENSE-AGPL-3.0'); }} style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>许可 (License)</a>
+        <a href="https://github.com/1688mengdie/openlvpa" onClick={(e) => { e.preventDefault(); openExternalUrl('https://github.com/1688mengdie/openlvpa'); }} style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>{t('Full source code (AGPL-3.0)')}</a>
+        <a href="https://github.com/1688mengdie/openlvpa/blob/main/LICENSE-AGPL-3.0" target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openExternalUrl('https://github.com/1688mengdie/openlvpa/blob/main/LICENSE-AGPL-3.0'); }} style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>{t('License')}</a>
       </div>
       {open !== null ? <DocsOverlay initialKey={open} onClose={() => setOpen(null)} /> : null}
     </>

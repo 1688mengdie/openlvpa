@@ -253,6 +253,9 @@ def write_runtime(payload):
 
 def run_child(port):
     import runpy
+    cleaned_env = _clean_child_env(os.environ)
+    os.environ.clear()
+    os.environ.update(cleaned_env)
     print("完整源码 (AGPL-3.0): https://github.com/1688mengdie/openlvpa", flush=True)
     os.chdir(app_dir)
     sys.path.insert(0, str(app_dir))
@@ -273,7 +276,7 @@ def run_child(port):
 
 def _clean_child_env(env):
     cleaned = dict(env)
-    for key in ("SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+    for key in ("SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "OPENSSL_DIR", "OPENSSL_STATIC"):
         cleaned.pop(key, None)
     return cleaned
 

@@ -286,13 +286,8 @@ function patchOpenAlgoNativeDataRoutes(app) {
   );
   replaceOnce(
     'utils/broker_keys.py',
-    'def _resolve_or_refuse(broker):\n    keys = resolve(broker)\n    if keys is None:\n',
-    'def _resolve_or_refuse(broker):\n    keys = resolve(broker)\n    if keys is None and broker in ("cngm", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n        return BrokerKeys(\n            broker=broker,\n            source="public",\n            api_key="",\n            api_secret="",\n            api_key_market="",\n            api_secret_market="",\n            redirect_url=default_redirect_url(broker),\n        )\n    if keys is None:\n',
-  );
-  replaceOnce(
-    'utils/broker_keys.py',
-    '        keys = resolve(broker)\n        if keys is None:\n            return False\n',
-    '        keys = resolve(broker)\n        if keys is None:\n            return broker in ("cngm", "cnhistory", "cnquotes", "binance", "okx", "bybit")\n',
+    '    stored = get_broker_keys(broker)\n    if stored is None or not stored.api_key:\n        return None\n',
+    '    stored = get_broker_keys(broker)\n    if stored is None or not stored.api_key:\n        if broker in ("cngm", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n            return BrokerKeys(\n                broker=broker,\n                source="public",\n                api_key="",\n                api_secret="",\n                api_key_market="",\n                api_secret_market="",\n                redirect_url=default_redirect_url(broker),\n            )\n        return None\n',
   );
   replaceOnce(
     'frontend/src/pages/BrokerSelect.tsx',
@@ -323,7 +318,6 @@ function patchOpenAlgoNativeDataRoutes(app) {
     'services/history_service.py',
     '    if not isinstance(source, str) or source not in {"api", "db"}:\n        return (\n            False,\n            {"status": "error", "message": "Source must be either \'api\' or \'db\'."},\n            400,\n        )\n',
     '    if data_type == "aggTrades":\n' +
-    '        from database.auth_db import get_auth_token_broker\n' +
     '        if not api_key or get_auth_token_broker(api_key)[0] is None:\n' +
     '            return False, {"status": "error", "message": "Invalid openalgo apikey"}, 403\n' +
     '        from datetime import date, datetime, timezone\n' +

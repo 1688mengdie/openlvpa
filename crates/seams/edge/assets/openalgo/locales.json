@@ -71874,6 +71874,16 @@
     "zh-CN": "使用指南与文档",
     "zh-TW": "使用指南與文件"
   },
+  "Full source code (AGPL-3.0)": {
+    "en-US": "Full source code (AGPL-3.0)",
+    "zh-CN": "完整源码 (AGPL-3.0)",
+    "zh-TW": "完整原始碼 (AGPL-3.0)"
+  },
+  "License": {
+    "en-US": "License",
+    "zh-CN": "许可 (License)",
+    "zh-TW": "授權條款 (License)"
+  },
   "Close documentation": {
     "en-US": "Close",
     "zh-CN": "关闭",
