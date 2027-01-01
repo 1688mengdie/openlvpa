@@ -1,15 +1,15 @@
-import { StrictMode, useEffect, useState, useSyncExternalStore } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './src/index.css';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { installGlobalErrorReporter } from '@/utils/errorReporter';
+import { syncBrokerSession } from '@/components/auth/AuthSync';
 import App from './src/App.tsx';
-import SHELL_ROWS from './.miniapp-locales.json';
+import { t, I18nRoot } from './.miniapp-i18n';
 
 const w = globalThis as any;
 const BASE = 'http://127.0.0.1/';
 const call = (m: string, p: any = {}) => w.app.call(m, p || {});
-const t = (en: string) => w.app?.t?.(SHELL_ROWS[en] || { 'en-US': en }, en) ?? en;
 const _origFetch = w.fetch.bind(w);
 const _OrigXHR = w.XMLHttpRequest;
 const _OrigEventSource = w.EventSource;
@@ -134,8 +134,8 @@ w.fetch = async (input: any, init: any = {}) => {
   const signal = init.signal as AbortSignal | undefined;
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const r = await new Promise<any>((resolve, reject) => {
-    const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
-    const timer = setTimeout(() => { cleanup(); reject(new Error('OpenAlgo bridge http request timed out')); }, (params.timeoutMs || 120000) + 5000);
+    const cleanup = () => { if (timer) clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
+    const timer = params.stream ? null : setTimeout(() => { cleanup(); reject(new Error('OpenAlgo bridge http request timed out')); }, (params.timeoutMs || 120000) + 5000);
     const onAbort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
     signal?.addEventListener('abort', onAbort, { once: true });
     Promise.resolve(call('http', params)).then(
@@ -476,6 +476,138 @@ document.addEventListener('click', (e) => {
   }
 }, true);
 
+const EXTERNAL_LOGIN_KEY = 'The system browser does not share this MiniApp session. After it opens, sign in to OpenAlgo with your username and password in the system browser first if not logged in, then select the broker again to complete authorization; returning to this window will sync the broker session automatically.';
+const MINIAPP_LOGIN_KEY = 'Sign in to OpenAlgo in MiniApp once to sync the broker session.';
+let externalLoginPending = false;
+let authNotice: { kind: 'external' | 'login'; text: string } | null = null;
+let lastResumeAt = 0;
+let resumeCooldownUntil = 0;
+let resumeInFlight: Promise<void> | null = null;
+
+const notifyAuthState = () => {
+  w.dispatchEvent?.(new CustomEvent('openalgo-auth-notice'));
+};
+
+const openNativeBrokerEntry = async () => {
+  const info = await call('backendInfo', {});
+  const baseUrl = String(info?.baseUrl || '').replace(/\/+$/, '');
+  if (!baseUrl) throw new Error('OpenAlgo backend unavailable');
+  externalLoginPending = true;
+  lastResumeAt = 0;
+  openExternalUrl(baseUrl + '/broker');
+  authNotice = { kind: 'external', text: EXTERNAL_LOGIN_KEY };
+  notifyAuthState();
+};
+
+const resumeBrokerAfterReturn = (): Promise<void> => {
+  if (resumeInFlight) return resumeInFlight;
+  if (Date.now() < resumeCooldownUntil) return Promise.resolve();
+  if (Date.now() - lastResumeAt < 30000) return Promise.resolve();
+  lastResumeAt = Date.now();
+  resumeInFlight = (async () => {
+    try {
+      const st = await fetch('/auth/session-status', { credentials: 'include' });
+      const sd = st.ok ? await st.json() : null;
+      if (sd?.status === 'success' && sd.logged_in && sd.broker) {
+        await syncBrokerSession();
+        if (authNotice) { authNotice = null; notifyAuthState(); }
+        externalLoginPending = false;
+        return;
+      }
+      if (!sd?.authenticated) {
+        authNotice = { kind: 'login', text: MINIAPP_LOGIN_KEY };
+        notifyAuthState();
+        return;
+      }
+      if (!externalLoginPending) return;
+      const r = await fetch('/auth/broker/resume', { method: 'POST', credentials: 'include', headers: { Accept: 'application/json' } });
+      if (r.status === 429) {
+        resumeCooldownUntil = Date.now() + 10 * 60 * 1000;
+        return;
+      }
+      if (r.status === 401) {
+        authNotice = { kind: 'login', text: MINIAPP_LOGIN_KEY };
+        notifyAuthState();
+        return;
+      }
+      if (r.ok) {
+        const ok = await syncBrokerSession();
+        if (ok) {
+          externalLoginPending = false;
+          if (authNotice) { authNotice = null; notifyAuthState(); }
+        }
+      }
+    } catch {} finally {
+      resumeInFlight = null;
+    }
+  })();
+  return resumeInFlight;
+};
+
+w.__openalgoOpenBrokerLogin = async (raw: string, nav: (p: string) => void) => {
+  const s = String(raw || '/');
+  const u = parseUrl(s);
+  if ((s.startsWith('/') && !s.startsWith('//')) || isLoopback(u.hostname) || u.origin === location.origin) {
+    const p = u.pathname + u.search;
+    try {
+      const r = await fetch(p, { credentials: 'include', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+      const loc = r.headers.get('location');
+      if (loc) {
+        const lu = new URL(loc, BASE);
+        if (!isLoopback(lu.hostname)) {
+          await openNativeBrokerEntry();
+          return;
+        }
+      }
+      const ct = String(r.headers.get('content-type') || '');
+      if (ct.includes('application/json')) {
+        const d = await r.json();
+        if (r.ok && d?.status === 'success') {
+          await syncBrokerSession();
+          nav(d.redirect || '/dashboard');
+          return;
+        }
+        if (d?.status === 'totp_required') { nav('/login'); return; }
+        if (r.status === 429) { nav('/rate-limited'); return; }
+        if (d?.code) { nav('/broker?error=' + encodeURIComponent(d.code)); return; }
+        if (r.status === 401 || r.status === 403) { nav('/login'); return; }
+        nav('/broker');
+        return;
+      }
+      const text = ct.includes('text/html') ? await r.text() : '';
+      const m = text ? text.match(/window\.location(?:\.href\s*=\s*|\.replace\s*\(\s*)["']([^"']+)["']/) : null;
+      if (m) {
+        const tu = new URL(m[1], BASE);
+        if (!isLoopback(tu.hostname)) { await openNativeBrokerEntry(); return; }
+        nav(tu.pathname + tu.search);
+        return;
+      }
+      const fp = r.headers.get('x-openalgo-final-path') || p;
+      if (!fp.startsWith('/login')) await syncBrokerSession();
+      nav(fp);
+    } catch {
+      nav('/broker');
+    }
+    return;
+  }
+  try { await openNativeBrokerEntry(); } catch { nav('/broker'); }
+};
+
+w.__openalgoAuthNoticeSubscribe = (cb: () => void) => {
+  const handler = () => cb();
+  window.addEventListener('openalgo-auth-notice', handler);
+  return () => window.removeEventListener('openalgo-auth-notice', handler);
+};
+w.__openalgoAuthNoticeGet = () => authNotice;
+w.__openalgoAuthNoticeClear = () => { if (authNotice) { authNotice = null; notifyAuthState(); } };
+
+let activateBound = false;
+const bindActivateOnce = () => {
+  if (activateBound) return;
+  activateBound = true;
+  w.app?.onActivate?.(() => { void resumeBrokerAfterReturn(); });
+};
+
 const normLang = (l: string) => {
   const s = String(l || '');
   if (/^zh[-_](tw|hk|mo|hant)/i.test(s)) return 'zh-TW';
@@ -610,7 +742,6 @@ const DOC_CATEGORIES: Array<{ key: string; match: (k: string) => boolean }> = [
   { key: 'Remote access and operations', match: () => true },
 ];
 const DocsOverlay = ({ initialKey, onClose }: { initialKey: string; onClose: () => void }) => {
-  useSyncExternalStore(subscribeLocale, getLocale, getLocale);
   const docs = DOC_INDEX;
   const keys = DOC_KEYS;
   const [current, setCurrent] = useState(initialKey && docs[initialKey] !== undefined ? initialKey : 'README.md');
@@ -683,7 +814,6 @@ const DocsOverlay = ({ initialKey, onClose }: { initialKey: string; onClose: () 
   );
 };
 const DocsLauncher = () => {
-  useSyncExternalStore(subscribeLocale, getLocale, getLocale);
   const [open, setOpen] = useState<string | null>(null);
   const btnStyle: any = { background: 'rgba(30,34,42,0.85)', color: '#d1d5db', border: '1px solid rgba(128,128,128,0.35)', borderRadius: 4, padding: '2px 8px', fontSize: 11, cursor: 'pointer' };
   return (
@@ -701,17 +831,10 @@ const DocsLauncher = () => {
 
 installGlobalErrorReporter();
 const root = createRoot(document.getElementById('root')!);
-const localeListeners = new Set<() => void>();
-w.app.onLocaleChange(() => localeListeners.forEach((cb) => cb()));
-const subscribeLocale = (cb: () => void) => {
-  localeListeners.add(cb);
-  return () => { localeListeners.delete(cb); };
-};
-const getLocale = () => w.app?.locale || 'en-US';
 
 const Host = () => {
-  useSyncExternalStore(subscribeLocale, getLocale, getLocale);
   const [backendState, setBackendState] = useState<'starting' | 'ready' | 'offline'>('starting');
+  const [notice, setNotice] = useState<{ kind: 'external' | 'login'; text: string } | null>(null);
   useEffect(() => {
     let cancelled = false;
     const check = () => call('http', { method: 'GET', path: '/health/status', timeoutMs: 5000 })
@@ -722,20 +845,37 @@ const Host = () => {
     const timer = setInterval(() => { if (!cancelled) void check(); }, 3000);
     return () => { cancelled = true; clearInterval(timer); };
   }, []);
-  const banner = backendState === 'ready' ? '' : w.app.t(
-    backendState === 'starting'
-      ? { 'en-US': 'OpenAlgo backend starting...', 'zh-CN': 'OpenAlgo 后端启动中…', 'zh-TW': 'OpenAlgo 後端啟動中…' }
-      : { 'en-US': 'OpenAlgo backend offline, retrying...', 'zh-CN': 'OpenAlgo 后端未连接，正在重试…', 'zh-TW': 'OpenAlgo 後端未連接，正在重試…' },
-    backendState === 'starting' ? 'OpenAlgo backend starting...' : 'OpenAlgo backend offline, retrying...',
-  );
+  useEffect(() => {
+    const syncNotice = () => setNotice(w.__openalgoAuthNoticeGet());
+    const unsub = w.__openalgoAuthNoticeSubscribe(syncNotice);
+    syncNotice();
+    bindActivateOnce();
+    const onFocus = () => { void resumeBrokerAfterReturn(); };
+    const onVis = () => { if (document.visibilityState === 'visible') void resumeBrokerAfterReturn(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      unsub?.();
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
+  const banner = backendState === 'ready' ? '' : t(backendState === 'starting' ? 'OpenAlgo backend starting...' : 'OpenAlgo backend offline, retrying...');
   return (
     <StrictMode>
       <ErrorBoundary>
         <App />
         {banner ? <div style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 100001, textAlign: 'center', fontSize: 12, padding: '2px 8px', background: 'rgba(30,34,42,0.92)', color: '#d1d5db', pointerEvents: 'none' }}>{banner}</div> : null}
+        {notice ? (
+          <div style={{ position: 'fixed', top: 24, left: '50%', transform: 'translateX(-50%)', zIndex: 100002, fontSize: 12, padding: '6px 12px', background: 'rgba(30,34,42,0.95)', color: '#d1d5db', border: '1px solid rgba(128,128,128,0.4)', borderRadius: 6, display: 'flex', gap: 8, alignItems: 'center' }}>
+            <span>{t(notice.text)}</span>
+            {notice.kind === 'login' ? <button type="button" onClick={() => { setNotice(null); w.__openalgoNavigate?.('/login'); }} style={{ background: '#2b3342', color: '#e6e8eb', border: '1px solid #3c4658', borderRadius: 4, padding: '2px 8px', cursor: 'pointer', fontSize: 12 }}>{t('Sign in to sync')}</button> : null}
+            <button type="button" onClick={() => w.__openalgoAuthNoticeClear()} style={{ background: 'transparent', color: '#9ca3af', border: 'none', cursor: 'pointer', fontSize: 12 }}>×</button>
+          </div>
+        ) : null}
         <DocsLauncher />
       </ErrorBoundary>
     </StrictMode>
   );
 };
-root.render(<Host />);
+root.render(<I18nRoot><Host /></I18nRoot>);

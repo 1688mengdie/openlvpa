@@ -4,31 +4,19 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { run } from './target-dir.mjs';
 
-const norm = (s) => s.replace(/\s+/g, ' ').trim();
-
-const isPromptGuideFile = (file) => /[\\/]lib[\\/]agent[\\/](openuiViews|dashboardViews)\.ts$/.test(file);
-const isOwnComponent = (name) => typeof name === 'string' && /^[A-Z]/.test(name);
-
-function functionBodyOf(node, parent) {
-  if (node.type === 'FunctionDeclaration') return isOwnComponent(node.id?.name) ? node.body : null;
-  if ((node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') && node.body?.type === 'BlockStatement' && parent) {
-    if (parent.type === 'VariableDeclarator' && isOwnComponent(parent.id?.name)) return node.body;
-    if (parent.type === 'ExportDefaultDeclaration') return node.body;
-  }
-  return null;
-}
-
-export function miniappI18nPlugin(frontendDir, parserOverride) {
+export function miniappI18nPlugin(frontendDir, parserOverride, i18nModulePath) {
   const rootDir = resolve(frontendDir);
-  const parser = parserOverride || createRequire(join(rootDir, 'package.json'))('@babel/parser');
-  const localesPath = fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/locales.json', import.meta.url));
-  const locales = JSON.parse(readFileSync(localesPath, 'utf8'));
-  const rowOf = (key) => {
-    const row = locales[key];
-    if (!row || key === 'en-US' || !/[A-Za-z]/.test(key)) return null;
-    const out = { 'en-US': row['en-US'] || key, 'zh-CN': row['zh-CN'] || key, 'zh-TW': row['zh-TW'] || row['zh-CN'] || key };
-    return JSON.stringify(out).replace(/</g, '\\u003c');
+  const loadParser = () => {
+    for (const base of [join(rootDir, 'package.json'), join(dirname(rootDir), 'package.json'), import.meta.url]) {
+      try { return createRequire(base)('@babel/parser'); } catch {}
+    }
+    throw new Error('Cannot resolve @babel/parser for miniapp i18n plugin');
   };
+  const parser = parserOverride || loadParser();
+  const localesPath = fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/locales.json', import.meta.url));
+  const keys = new Set(Object.keys(JSON.parse(readFileSync(localesPath, 'utf8'))).filter((k) => k !== 'en-US'));
+  const norm = (s) => s.replace(/\s+/g, ' ').trim();
+  const textAttrs = ['placeholder', 'title', 'aria-label', 'alt', 'label'];
 
   return {
     name: 'openalgo-miniapp-i18n',
@@ -39,75 +27,89 @@ export function miniappI18nPlugin(frontendDir, parserOverride) {
       const file = resolve(clean);
       const rel = relative(rootDir, file);
       if (file.includes('node_modules') || rel.startsWith('..') || isAbsolute(rel)) return null;
-      if (!/\.tsx$/i.test(file) || /\.(test|spec|bench)\.tsx$/i.test(file) || isPromptGuideFile(file)) return null;
+      if (!/\.tsx$/i.test(file) || /\.(test|spec|bench)\.tsx$/i.test(file)) return null;
       const ast = parser.parse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'], errorRecovery: true });
-
-      const rowDecls = new Map();
-      const tCall = (key) => {
-        if (!rowDecls.has(key)) {
-          const rows = rowOf(key);
-          if (!rows) return null;
-          const name = `__oaRow${rowDecls.size}`;
-          rowDecls.set(key, { name, decl: `const ${name} = ${rows};` });
-        }
-        return `window.app.t(${rowDecls.get(key).name}, ${JSON.stringify(key)})`;
-      };
+      const usedNames = new Set();
+      for (const st of ast.program.body) {
+        if (st.type === 'ImportDeclaration') for (const sp of st.specifiers || []) usedNames.add(sp.local?.name);
+        const decl = st.type === 'ExportNamedDeclaration' ? st.declaration : st;
+        if (decl?.id?.name) usedNames.add(decl.id.name);
+        if (decl?.type === 'VariableDeclaration') for (const d of decl.declarations) if (d.id?.type === 'Identifier') usedNames.add(d.id.name);
+      }
+      let tName = 't';
+      while (usedNames.has(tName)) tName = '_' + tName;
+      const tc = (k, vars) => vars ? `${tName}(${JSON.stringify(k)}, [${vars.join(', ')}])` : `${tName}(${JSON.stringify(k)})`;
       const edits = [];
-      const usedBodies = new Set();
-      const addEdit = (start, end, text, owner) => {
-        edits.push({ start, end, text });
-        if (owner) usedBodies.add(owner);
-      };
-      const visit = (node, parent = null, owner = null, jsxCtx = null, inAttrValue = false) => {
+      const visit = (node, stack = [], parentKey = '') => {
         if (!node || typeof node.type !== 'string') return;
-        const nextOwner = functionBodyOf(node, parent) || owner;
-        let nextJsxCtx = jsxCtx;
-        if (node.type === 'JSXExpressionContainer') nextJsxCtx = inAttrValue ? 'skip-attr' : node;
-        else if (node.type === 'JSXAttribute') nextJsxCtx = ['placeholder', 'title', 'aria-label'].includes(node.name?.name) ? node : 'skip-attr';
-        else if (node.type === 'JSXElement' || node.type === 'JSXFragment') nextJsxCtx = null;
+        const parent = stack.length ? stack[stack.length - 1] : null;
+        const stackTypes = new Set(stack.map((s) => s.type));
+        let skipAttrExpr = false;
+        for (let i = stack.length - 1; i >= 0; i--) {
+          if (stack[i].type === 'JSXAttribute') {
+            skipAttrExpr = !textAttrs.includes(stack[i].name?.name);
+            break;
+          }
+        }
         if (node.type === 'JSXText') {
           const key = norm(node.value);
-          if (key.length >= 2 && key.length <= 200 && /[A-Za-z]/.test(key)) {
-            if (rowOf(key)) {
-              const lead = node.value.match(/^\s*/)[0];
-              const tail = node.value.match(/\s*$/)[0];
-              addEdit(node.start, node.end, lead + `{${tCall(key)}}` + tail, nextOwner);
+          if (key.length >= 2 && key.length <= 200 && /[A-Za-z]/.test(key) && keys.has(key)) {
+            const lead = node.value.match(/^\s*/)[0];
+            const tail = node.value.match(/\s*$/)[0];
+            edits.push({ start: node.start, end: node.end, text: `${lead}{${tc(key)}}${tail}` });
+          }
+        } else if (node.type === 'StringLiteral') {
+          const key = norm(node.value);
+          let ok = key.length >= 2 && key.length <= 200 && /[A-Za-z]/.test(key) && keys.has(key)
+            && !key.startsWith('/') && !/^http/i.test(key) && !key.startsWith('#') && !/\.(?:css|svg|png)(?:$|[?#])/i.test(key);
+          if (ok && (stackTypes.has('ImportDeclaration') || stackTypes.has('ExportNamedDeclaration') || stackTypes.has('ExportAllDeclaration') || stackTypes.has('TSImportType') || stackTypes.has('Directive'))) ok = false;
+          if (ok && ((parent?.type === 'CallExpression' && parent.callee?.type === 'Import') || parent?.type === 'ImportExpression')) ok = false;
+          if (ok && parent) {
+            if ((parent.type === 'MemberExpression' || parent.type === 'OptionalMemberExpression') && parentKey === 'property' && !parent.computed) ok = false;
+            if ((parent.type === 'Property' || parent.type === 'ObjectProperty' || parent.type === 'ObjectMethod') && parentKey === 'key' && !parent.computed) ok = false;
+            if ((parent.type === 'ClassMethod' || parent.type === 'ClassProperty' || parent.type === 'PropertyDefinition') && parentKey === 'key') ok = false;
+            if (parent.type === 'AssignmentExpression' && parentKey === 'left') ok = false;
+            if (parent.type === 'VariableDeclarator' && parentKey === 'id') ok = false;
+            if (parent.type === 'SwitchCase' && parentKey === 'test') ok = false;
+            if (parent.type === 'BinaryExpression' && ['===', '!==', '==', '!='].includes(parent.operator)) ok = false;
+            if (parent.type === 'TSTypeLiteral' || parent.type === 'TSLiteralType') ok = false;
+          }
+          for (const s of stack) {
+            if (s.type.startsWith('TS') || s.type === 'TypeAnnotation') { ok = false; break; }
+          }
+          let inTextAttr = false;
+          for (let i = stack.length - 1; i >= 0; i--) {
+            if (stack[i].type === 'JSXAttribute') {
+              inTextAttr = textAttrs.includes(stack[i].name?.name);
+              break;
             }
           }
-        } else if (node.type === 'TemplateLiteral' && parent?.type !== 'TemplateLiteral') {
-          const tpl = node;
-          let key = '';
-          tpl.quasis.forEach((q, i) => { key += q.value.cooked + (i < tpl.expressions.length ? `{${i}}` : ''); });
-          key = norm(key);
-          const exprText = rowOf(key) && nextJsxCtx?.type === 'JSXExpressionContainer' ? tCall(key) : null;
-          if (exprText) {
-            let expr = exprText;
-            tpl.expressions.forEach((e, i) => { expr += `.replace(${JSON.stringify(`{${i}}`)}, String(${code.slice(e.start, e.end)}))`; });
-            addEdit(node.start, node.end, expr, nextOwner);
+          if (!inTextAttr && stack.some((s) => s.type === 'JSXAttribute')) ok = false;
+          if (ok && (skipAttrExpr || (parent?.type === 'JSXAttribute' && !textAttrs.includes(parent.name?.name)))) ok = false;
+          if (ok) {
+            const directAttr = parent?.type === 'JSXAttribute';
+            edits.push({ start: node.start, end: node.end, text: directAttr ? `{${tc(key)}}` : tc(key) });
           }
-        } else if (node.type === 'JSXAttribute' && ['placeholder', 'title', 'aria-label'].includes(node.name?.name) && node.value?.type === 'StringLiteral') {
-          const exprText = tCall(node.value.value);
-          if (exprText) addEdit(node.value.start, node.value.end, `{${exprText}}`, nextOwner);
+          return;
+        } else if (node.type === 'TemplateLiteral' && parent?.type !== 'TemplateLiteral' && parent?.type === 'JSXExpressionContainer' && !skipAttrExpr) {
+          let key = '';
+          node.quasis.forEach((q, i) => { key += q.value.cooked + (i < node.expressions.length ? `{${i}}` : ''); });
+          key = norm(key);
+          if (key.length <= 200 && /[A-Za-z]/.test(key) && keys.has(key)) {
+            const vars = node.expressions.map((e) => code.slice(e.start, e.end));
+            edits.push({ start: node.start, end: node.end, text: tc(key, vars) });
+          }
         }
         for (const key of Object.keys(node)) {
           if (key === 'loc' || key === 'tokens' || key === 'comments') continue;
           const val = node[key];
-          const childAttr = node.type === 'JSXAttribute' && key === 'value';
+          const nextStack = [...stack, node];
           if (Array.isArray(val)) {
-            for (const child of val) {
-              if (child && typeof child.type === 'string') visit(child, node, nextOwner, nextJsxCtx, childAttr);
-            }
-          } else if (val && typeof val.type === 'string') {
-            visit(val, node, nextOwner, nextJsxCtx, childAttr);
-          }
+            for (const child of val) visit(child, nextStack, key);
+          } else visit(val, nextStack, key);
         }
       };
       visit(ast.program);
-
-      const bodies = [...usedBodies].sort((a, b) => a.start - b.start);
-      for (let i = bodies.length - 1; i >= 0; i--) {
-        if (bodies.some((other, j) => j < i && bodies[i].start >= other.start && bodies[i].end <= other.end)) bodies.splice(i, 1);
-      }
       edits.sort((a, b) => a.start - b.start);
       const cleanEdits = [];
       let lastEnd = -1;
@@ -115,14 +117,12 @@ export function miniappI18nPlugin(frontendDir, parserOverride) {
         if (e.start >= lastEnd) { cleanEdits.push(e); lastEnd = e.end; }
       }
       if (!cleanEdits.length) return null;
-      const ops = cleanEdits.map((e) => ({ start: e.start, end: e.end, text: e.text }));
-      for (const body of bodies) ops.push({ start: body.start + 1, end: body.start + 1, text: '\n__oaUseLocale(__oaLocaleSub, __oaGetLocale);' });
-      ops.sort((a, b) => b.start - a.start || b.end - a.end);
       let out = code;
-      for (const op of ops) out = out.slice(0, op.start) + op.text + out.slice(op.end);
-      const header = "import { useSyncExternalStore as __oaUseLocale } from 'react';\nconst __oaLocaleListeners = new Set();\nwindow.app.onLocaleChange(() => __oaLocaleListeners.forEach((cb) => cb()));\nconst __oaLocaleSub = (cb) => { __oaLocaleListeners.add(cb); return () => __oaLocaleListeners.delete(cb); };\nconst __oaGetLocale = () => window.app.locale || 'en-US';\n";
-      const decls = [...rowDecls.values()].map((r) => r.decl).join('\n');
-      return { code: header + decls + '\n' + out, map: null };
+      for (const op of [...cleanEdits].reverse()) out = out.slice(0, op.start) + op.text + out.slice(op.end);
+      const importTarget = relative(dirname(file), i18nModulePath).replace(/\\/g, '/').replace(/\.ts$/, '');
+      const specifier = importTarget.startsWith('.') ? importTarget : './' + importTarget;
+      const importSpec = tName === 't' ? 't' : `t as ${tName}`;
+      return { code: `import { ${importSpec} } from ${JSON.stringify(specifier)};\n` + out, map: null };
     },
   };
 }
@@ -144,7 +144,7 @@ const locationRewrites = {
     ['window.location.href = url', 'globalThis.__openalgoNavigate(url)'],
   ],
   '/src/pages/BrokerSelect.tsx': [
-    ['window.location.href = started.url', 'globalThis.__openalgoNavigate(started.url)'],
+    ['window.location.href = started.url', 'globalThis.__openalgoBrokerLoginUrl(started.url)'],
     ["window.location.href = '/dashboard'", "globalThis.__openalgoNavigate('/dashboard')"],
   ],
   '/src/pages/Historify.tsx': [
@@ -169,49 +169,15 @@ const locationRewrites = {
 const navBridgeCode = String.raw`function OpenAlgoNavBridge() {
   const nav = useNavigate();
   useEffect(() => {
-    let stopWatch = null;
-    let watchSeq = 0;
-    const stopAuthWatch = () => { watchSeq++; if (stopWatch) { stopWatch(); stopWatch = null; } };
-    const openExternal = (href) => {
-      if (globalThis.__openalgoOpenExternal) globalThis.__openalgoOpenExternal(href);
-      else if (window.open) window.open(href, '_blank', 'noopener,noreferrer');
-    };
-    const openOAuth = (href) => {
-      stopAuthWatch();
-      const seq = watchSeq;
-      openExternal(href);
-      let active = true;
-      const check = async () => {
-        if (!active || seq !== watchSeq) return;
-        try {
-          const r = await fetch('/auth/session-status', { credentials: 'include' });
-          const d = r.ok ? await r.json() : null;
-          if (!active || seq !== watchSeq || !d || !d.logged_in) return;
-          const ok = await syncBrokerSession();
-          if (!active || seq !== watchSeq || !ok) return;
-          stopAuthWatch();
-          nav('/dashboard');
-        } catch {}
-      };
-      const onWake = () => { if (document.visibilityState === 'visible') void check(); };
-      window.addEventListener('focus', onWake);
-      document.addEventListener('visibilitychange', onWake);
-      const timer = setTimeout(() => stopAuthWatch(), 600000);
-      stopWatch = () => {
-        active = false;
-        clearTimeout(timer);
-        window.removeEventListener('focus', onWake);
-        document.removeEventListener('visibilitychange', onWake);
-      };
-    };
+    globalThis.__openalgoBrokerLoginUrl = (u) => globalThis.__openalgoOpenBrokerLogin?.(u, nav);
     globalThis.__openalgoNavigate = (t, download = false) => {
-      stopAuthWatch();
       const raw = String(t || '/');
       const u = new URL(raw, 'http://127.0.0.1/');
       const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
       const internal = (raw.startsWith('/') && !raw.startsWith('//')) || loopback || u.origin === location.origin;
       if (!internal) {
-        openExternal(u.href);
+        if (globalThis.__openalgoOpenExternal) globalThis.__openalgoOpenExternal(u.href);
+        else window.open(u.href, '_blank', 'noopener,noreferrer');
         return;
       }
       const p = u.pathname + u.search;
@@ -235,46 +201,12 @@ const navBridgeCode = String.raw`function OpenAlgoNavBridge() {
       }
       const isCallback = pn.endsWith('/callback') && pn.length > 10 && pn.slice(1, -9).indexOf('/') < 0;
       if (pn.startsWith('/auth/') || pn === '/dhan/initiate-oauth' || isCallback) {
-        const seq = watchSeq;
-        fetch(p, { credentials: 'include' }).then(async (r) => {
-          if (seq !== watchSeq) return;
-          const h = (k) => (r.headers && r.headers.get ? r.headers.get(k) || '' : '');
-          const loc = h('location');
-          const fp = h('x-openalgo-final-path') || '';
-          if (loc) {
-            const lu = new URL(loc, 'http://127.0.0.1/');
-            if (!['127.0.0.1', 'localhost', '[::1]'].includes(lu.hostname) && !loc.startsWith('/')) {
-              if (pn === '/dhan/initiate-oauth' || isCallback) openOAuth(lu.href);
-              else openExternal(lu.href);
-              return;
-            }
-          }
-          const ct = String(h('content-type') || '');
-          const text = ct.includes('text/html') ? await r.text() : '';
-          if (text && !text.includes('id="root"') && !text.includes("id='root'")) {
-            const m = text.match(/window\.location(?:\.href\s*=\s*|\.replace\s*\(\s*)["']([^"']+)["']/);
-            if (m) {
-              const tu = new URL(m[1], 'http://127.0.0.1/');
-              if (['127.0.0.1', 'localhost', '[::1]'].includes(tu.hostname)) globalThis.__openalgoNavigate(tu.pathname + tu.search);
-              else if (pn === '/dhan/initiate-oauth' || isCallback) openOAuth(tu.href);
-              else openExternal(tu.href);
-              return;
-            }
-          }
-          stopAuthWatch();
-          const target = fp || pn;
-          const pathnameOnly = target.split('?')[0];
-          const loggedIn = pathnameOnly !== '/login' ? await syncBrokerSession() : false;
-          let dest = target;
-          if (dest.split('?')[0] === pn && (pn === '/dhan/initiate-oauth' || isCallback)) dest = loggedIn ? '/dashboard' : '/broker';
-          nav(dest);
-        }).catch(() => { if (seq === watchSeq) nav('/broker'); });
+        globalThis.__openalgoBrokerLoginUrl(p);
         return;
       }
-      stopAuthWatch();
-      Promise.resolve(syncBrokerSession()).then(() => nav(p), () => nav(p));
+      nav(p);
     };
-    return () => { stopAuthWatch(); delete globalThis.__openalgoNavigate; };
+    return () => { delete globalThis.__openalgoNavigate; delete globalThis.__openalgoBrokerLoginUrl; };
   }, [nav]);
   return null;
 }
@@ -313,6 +245,8 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
   const frontend = resolve(frontendDir);
   const req = createRequire(join(frontend, 'package.json'));
   const entryPath = join(frontend, '.miniapp-entry.tsx');
+  const i18nModulePath = join(frontend, '.miniapp-i18n.ts');
+  const i18nDataPath = join(frontend, '.miniapp-locales-data.ts');
   const cfgPath = join(frontend, '.miniapp.vite.config.mjs');
   const selfPath = fileURLToPath(import.meta.url);
   const ciExpr = "pending = limited(() => globalThis.__oaLoadCustomModule(urlOf(mod)))";
@@ -324,7 +258,7 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
     'export default async () => {',
     "  const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, path.resolve('vite.config.ts'));",
     '  const base = loaded.config;',
-    `  const plugin = miniappI18nPlugin(${JSON.stringify(frontend)});`,
+    `  const plugin = miniappI18nPlugin(${JSON.stringify(frontend)}, undefined, ${JSON.stringify(i18nModulePath)});`,
     `  const routerPlugin = openAlgoRouterPlugin(${JSON.stringify(locationRewrites)}, ${JSON.stringify(navBridgeCode)});`,
     "  // Upstream frontend/src/lib/trading/customIndicators.ts:383 uses HTTP import(url), which cannot",
     "  // reach 127.0.0.1 from the MiniApp virtual origin and cannot run under CSP without blob:/data:.",
@@ -377,9 +311,8 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
     '};',
   ].join('\n');
   const locales = JSON.parse(readFileSync(new URL('../crates/seams/edge/assets/openalgo/locales.json', import.meta.url), 'utf8'));
-  const shellKeys = ['Getting started', 'Agent and MCP', 'Strategy and indicators', 'Disclaimer and licenses', 'Remote access and operations', 'User guide and documentation', 'Close documentation', 'Open documentation', 'Disclaimer', 'Failed to load document', 'Loading...', 'Retry'];
-  const localesEntryPath = join(frontend, '.miniapp-locales.json');
-  writeFileSync(localesEntryPath, JSON.stringify(Object.fromEntries(shellKeys.map((k) => [k, locales[k]]))), 'utf8');
+  writeFileSync(i18nModulePath, readFileSync(new URL('../crates/seams/edge/assets/openalgo/miniapp-i18n.ts', import.meta.url), 'utf8'), 'utf8');
+  writeFileSync(i18nDataPath, 'export default ' + JSON.stringify(locales).replace(/</g, '\\u003c') + ';\n', 'utf8');
   writeFileSync(entryPath, readFileSync(new URL('./openalgo-miniapp-entry.tsx', import.meta.url), 'utf8'), 'utf8');
   writeFileSync(cfgPath, cfgSource, 'utf8');
   try {
@@ -387,7 +320,8 @@ export function buildOpenAlgoMiniAppBundle(frontendDir, environment) {
     run(process.execPath, [viteBin, 'build', '--config', cfgPath], frontend, environment);
   } finally {
     rmSync(entryPath, { force: true });
+    rmSync(i18nModulePath, { force: true });
+    rmSync(i18nDataPath, { force: true });
     rmSync(cfgPath, { force: true });
-    rmSync(localesEntryPath, { force: true });
   }
 }
