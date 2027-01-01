@@ -130,14 +130,14 @@ w.fetch = async (input: any, init: any = {}) => {
   const headers = toHeaders(input instanceof Headers ? input : input?.headers);
   Object.assign(headers, toHeaders(init.headers));
   const method = init.method || input?.method || 'GET';
-  const body = init.body !== undefined ? init.body : input && typeof input.arrayBuffer === 'function' && String(method).toUpperCase() !== 'GET' ? await input.clone().arrayBuffer() : undefined;
+  const requestBody = init.body !== undefined ? init.body : input && typeof input.arrayBuffer === 'function' && String(method).toUpperCase() !== 'GET' ? await input.clone().arrayBuffer() : undefined;
   const accept = String(Object.entries(headers).find(([k]) => k.toLowerCase() === 'accept')?.[1] || '');
   const timeoutMs = Number(init?.timeoutMs || (input && input.timeoutMs) || 0) || undefined;
-  const params = await openParams(method, toPath(u, raw), headers, body, accept.includes('text/event-stream'), timeoutMs);
+  const params = await openParams(method, toPath(u, raw), headers, requestBody, accept.includes('text/event-stream'), timeoutMs);
   const signal = init.signal as AbortSignal | undefined;
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   const preId = params.stream ? allocStreamId() : '';
-  const body = preId ? streamBody(preId) : null;
+  const responseStream = preId ? streamBody(preId) : null;
   let r: any;
   try {
     r = await new Promise<any>((resolve, reject) => {
@@ -151,19 +151,19 @@ w.fetch = async (input: any, init: any = {}) => {
       );
     });
   } catch (e) {
-    if (body) {
+    if (responseStream) {
       streamChannels.delete(preId);
-      body.cancel().catch(() => {});
+      responseStream.cancel().catch(() => {});
     }
     throw e;
   }
   const hdrs = cleanHeaders(r.headers);
-  if (body && r.stream === true && r.streamId) {
-    return new Response(body, { status: r.status || 200, headers: hdrs });
+  if (responseStream && r.stream === true && r.streamId) {
+    return new Response(responseStream, { status: r.status || 200, headers: hdrs });
   }
-  if (body) {
+  if (responseStream) {
     streamChannels.delete(preId);
-    body.cancel().catch(() => {});
+    responseStream.cancel().catch(() => {});
   }
   const bytes = r.bodyBase64 ? b64ToU8(r.bodyBase64) : new TextEncoder().encode(r.body ?? '');
   const empty = r.status === 204 || r.status === 304;
