@@ -10,7 +10,7 @@
 
 > **非官方汉化整合包归属与风险声明**：OpenLVPA 是社区/第三方开源软件汉化整合包，**非 OpenBitFun 或 OpenAlgo 上游官方发行版**，与上游作者无隶属、赞助或背书关系；`OpenBitFun`、`OpenAlgo`、券商与交易所名称及商标仅用于标识上游来源与兼容对象，权利归各自权利人所有。期货、期权、加密衍生品与杠杆交易风险极高，可能损失全部本金，AI 输出与回测结果不构成投资建议——详见 [免责声明](DISCLAIMER.md)。
 
-> **版本说明**：OpenLVPA `0.0.1` 是本整合包的首版 beta 预发布发行版号（GitHub Release 以 `--prerelease` 发布，不设为 Latest 正式版），建立在宿主 **NSH `2.0.0` 原生框架基线**之上，不代表替代上游或自研超越上游。安装包版本、产品版本字段统一为 OpenLVPA 发行版本 `0.0.1`；安装包名为 `OpenLVPA-Desktop-0.0.1-windows-x64.exe`（整合发行物命名与外观），窗口标题与部分内部组件保留 OpenBitFun 原生标识。
+> **版本说明**：OpenLVPA `0.0.1` 是本整合包的首版 beta 预发布发行版号（GitHub Release 以 `--prerelease` 发布，不设为 Latest 正式版），建立在宿主 **NSH `2.0.0` 原生框架基线**之上，不替代上游，也不主张优于上游。安装包版本、产品版本字段统一为 OpenLVPA 发行版本 `0.0.1`；安装包名为 `OpenLVPA-Desktop-0.0.1-windows-x64.exe`（整合发行物命名与外观），窗口标题与部分内部组件保留 OpenBitFun 原生标识。
 
 ## 目录
 
@@ -24,11 +24,11 @@
 
 ## 定位与双源互补
 
-OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包），定位类比游戏整合包：OpenLVPA 是整合发行包与发布主体名，不是另起炉灶、取代上游的独立自研软件品牌。上游 `OpenBitFun`（<https://github.com/GCWing/BitFun>）与 `OpenAlgo`（<https://github.com/marketcalls/openalgo>）的原始能力、原生版权与许可证归各自上游作者与贡献者所有；OpenLVPA 在**种子合成阶段**把两套上游原生能力缝合成一件可交付的整合软件。
+OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包）。OpenLVPA 是整合发行包与发布主体名，不是取代上游的独立自研软件品牌。上游 `OpenBitFun`（<https://github.com/GCWing/BitFun>）与 `OpenAlgo`（<https://github.com/marketcalls/openalgo>）的原始能力、原生版权与许可证归各自上游作者与贡献者所有；OpenLVPA 在**种子合成阶段**整合两套上游原生能力形成可交付的整合软件。
 
 本整合包相对上游的贡献与修改主要是：汉化 i18n（简中 `zh-CN`、繁中 `zh-TW`、英文 `en-US` 词表与原生多语接入）、OpenAlgo 以原生内置 MiniApp 整合与原生桥适配（`window.app` RPC、`system.openExternal` 外链）、国内期货与加密数据源/自建券商插件适配（`cngm`/`cntqsdk`/`cnhistory`/`cnquotes` 等）、LNFU 派发枚举机制参考与多 Agent 量化会话链路整合、CodeBuddy/Qoder 适配器集成与搜索工具 10 秒硬超时扩展。成品主体继承 OpenBitFun 原生实现，只叠加 workspace 路径转换与必要接缝补丁；OpenAlgo 不改原料源码与本体构建链，构建成原生运行时后作为**完整的内置 MiniApp**释放到用户配置目录，与源码完全解耦、可热更新，由 NSH 2.0.0 前端启停。
 
-| 来源 | 自带长板 | 补对方哪块短板 |
+| 来源 | 核心能力 | 补充对方能力 |
 |:--|:--|:--|
 | **OpenBitFun / NSH 2.0**（基线 `2.0.0`） | 多 Agent 会话编制（`SessionControl` / `SessionMessage` / `AgentSpawn` 派发与自定义 Mode/Subagent）、跨设备远控（桌面 WebView 与手机 App/浏览器会话接力）、原生三语 `zh-CN`/`zh-TW`/`en-US`、内置 MiniApp `srcdoc`/`window.app` RPC 桥与 `system.openExternal`、完整编码/终端/MCP 工具生态 | 补 OpenAlgo 在跨设备远控入口、多 Agent 军团协同研判、原生多语承载与宿主级 MCP 生命周期管理上的短板 |
 | **OpenAlgo**（AGPL-3.0-only） | 统一券商 `/api/v1/*` 接口、行情与 OI/主动买卖 `delta` 数据底座、四象与乾坤原生自定义指标、OpenScript 与 Python 策略托管回测、Analyzer 模拟模式与人工审批风控、原生 MCP 工具集（51 工具，只读 37 工具） | 补 OpenBitFun 在统一券商接口、期货/期权/加密行情与持仓量数据、量化回测与模拟交易执行链上的短板 |
@@ -59,8 +59,8 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于
    ```
    两者哈希一致后再安装。首版本地/默认发行构建**未做 Authenticode 代码签名**，若 Windows SmartScreen 提示「未知发布者」，确认哈希无误后点「更多信息 → 仍要运行」。
 2. **安装与首启**：运行 Inno Setup 安装包完成安装并启动桌面端（NSH 原生界面）。首次启动内置播种机制会把 OpenAlgo MiniApp 释放到 `%APPDATA%\openbitfun\data\miniapps\openalgo`。
-3. **打开 OpenAlgo MiniApp**：在 NSH 前端 MiniApp 列表点击 **OpenAlgo**。界面加载时自动以释放目录自带 `python/python.exe` 拉起后端（监听 `127.0.0.1` 动态空闲端口，端口记录在 MiniApp 根 `openalgo-runtime.json` 的 `port` 字段）。无需悬浮启动按钮。
-4. **建管理员与 API Key**：在 OpenAlgo 界面内打开 `/setup` 创建管理员账户并登录，再打开 `/apikey` 生成/复制 API Key（妥善保管，勿贴入公开 Issue）。账号库位于 MiniApp 根下 `app/db/openalgo.db`，密钥位于 `app/.env`。
+3. **打开 OpenAlgo MiniApp**：在 NSH 前端 MiniApp 列表点击 **OpenAlgo**。界面加载时自动以释放目录自带 `python/python.exe` 启动后端（监听 `127.0.0.1` 动态空闲端口，端口记录在 MiniApp 根 `openalgo-runtime.json` 的 `port` 字段）。不使用悬浮启动按钮。
+4. **建管理员与 API Key**：在 OpenAlgo 界面内打开 `/setup` 创建管理员账户并登录，再打开 `/apikey` 生成/复制 API Key（请妥善保管，勿在公开 Issue 中披露）。账号库位于 MiniApp 根下 `app/db/openalgo.db`，密钥位于 `app/.env`。
 5. **三语切换**：在 NSH 原生设置中切换语言（简体中文 `zh-CN` / 繁体中文 `zh-TW` / English `en-US`），OpenAlgo MiniApp 随宿主语言实时切换。
 6. **券商与数据源登录**：在 OpenAlgo 内进入券商配置/登录页选择数据源：
    - `cngm` 掘金：先在本机启动掘金终端 `gmterm-serv` 并登录，插件自动取本地 token。
@@ -91,7 +91,7 @@ pnpm run desktop:dev
 - **分叉归属**：第 ①～⑤ 步归前置展开命令 `pnpm run expand`（内部经 `node scripts/run-chain.mjs expand` 调 `compose()`）；第 ⑥ 步归构建/开发模式命令 `pnpm run desktop:build` 与 `pnpm run desktop:dev`。构建/开发分叉要求先跑过 `pnpm run expand`（脚本本身在 `.lvpa` 目录内执行上游 `pnpm run desktop:build` / `desktop:dev`，不自动重做前五步）。
 - **开发模式退出**：Windows/Linux 关窗默认按 `app.close_button_behavior`（默认 `minimize_to_tray`）最小化到托盘；正常退出走系统托盘右键退出或应用菜单退出（或设 `app.close_button_behavior` 为 `quit`），子进程树由原生链回收。在 `desktop:dev` 终端按 Ctrl+C 属强制中断，runner 以退出码 `1`（`status ?? (signal ? 1 : 0)`）结束，非构建失败且无孤儿进程/黑窗残留。
 - **工具链自举**：`scripts/run-chain.mjs` 与 `target-dir.mjs` 自动准备 Rust stable/rustup、cargo、`uv`、Node `22.24.0`（落 `~/.openlvpa/node`）及 `.lvpa/package.json` 声明版本的 `pnpm`；`desktop:build` 缺 Inno Setup 6 时自动通过 `winget` 静默安装。构建与运行全程隐藏子进程窗口。
-- **产物位置**：Windows 安装包输出在 `.lvpa/target/desktop-nsh/` 下（文件名 `OpenLVPA-Desktop-0.0.1-windows-x64.exe`，具体子目录以 `.lvpa/scripts/package-desktop-nsh-windows.mjs` 的 `outDir` 为准）。不要把 `.lvpa/` 当作修改源头——任何持久改动必须改种子并重新展开合成。
+- **产物位置**：Windows 安装包输出在 `.lvpa/target/desktop-nsh/` 下（文件名 `OpenLVPA-Desktop-0.0.1-windows-x64.exe`，具体子目录以 `.lvpa/scripts/package-desktop-nsh-windows.mjs` 的 `outDir` 为准）。持久改动须在种子侧完成并重新展开合成，不直接修改 `.lvpa/`。
 
 ## 文档导航
 

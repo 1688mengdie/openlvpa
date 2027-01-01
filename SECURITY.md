@@ -2,7 +2,7 @@
 
 [中文版](./SECURITY_CN.md)
 
-OpenLVPA is an open-source Chinese localization and integration distribution package for multi-agent collaborative quantitative trading, integrating and localizing OpenBitFun (desktop AI agent runtime, NSH 2.0 kernel) and OpenAlgo (quantitative trading MiniApp and local backend). It is an unofficial community integration distribution, not an official release of OpenBitFun or OpenAlgo. It runs on your own machine with broad capabilities: filesystem, terminal, Git, MCP child processes, remote control, and access to broker accounts and market/trading APIs. Because of this reach, we take security reports seriously.
+OpenLVPA is an open-source Chinese localization and integration distribution package for multi-agent collaborative quantitative trading, integrating and localizing OpenBitFun (desktop AI agent runtime, NSH 2.0 kernel) and OpenAlgo (quantitative trading MiniApp and local backend). It is an unofficial community integration distribution, not an official release of OpenBitFun or OpenAlgo. It runs on the user's machine with broad capabilities: filesystem, terminal, Git, MCP child processes, remote control, and access to broker accounts and market/trading APIs. Because of these permissions, security reports are prioritized.
 
 ## Supported Versions
 
@@ -17,7 +17,7 @@ Before reporting a bug, upgrade to the latest [release](https://github.com/1688m
 
 ## Reporting a Vulnerability
 
-**Please do not open a public issue, discussion, or pull request for security vulnerabilities.** Public disclosure before a fix is available puts users' funds and accounts at risk.
+**Do not open a public issue, discussion, or pull request for security vulnerabilities.** Public disclosure before a fix is available puts users' funds and accounts at risk.
 
 Report privately through GitHub Security Advisories:
 
@@ -44,7 +44,7 @@ OpenLVPA stores sensitive material locally. Treat the following as highly confid
 
 Operational guidance:
 
-- **Back up `app/.env` and `app/db/openalgo.db` together**, and store backups encrypted or offline. Never modify `API_KEY_PEPPER` or `FERNET_SALT` by hand (doing so makes existing encrypted columns undecryptable). Note that `app/.env` is preserved and merged across built-in MiniApp re-seeding, while `app/db/` is preserved whole.
+- **Back up `app/.env` and `app/db/openalgo.db` together**, and store backups encrypted or offline. Never modify `API_KEY_PEPPER` or `FERNET_SALT` by hand (doing so makes existing encrypted columns undecryptable). `app/.env` is preserved and merged across built-in MiniApp re-seeding, and `app/db/` is preserved whole.
 - Do not share cloud-synced or publicly accessible folders containing these files. Restrict Windows NTFS permissions to your own user account.
 - `openalgo-runtime.json` contains runtime PIDs and the local `port` of the Flask-SocketIO backend on `127.0.0.1`. It is not a password file, but never expose the loopback backend port directly to the public internet.
 
@@ -77,10 +77,8 @@ Out of scope:
 
 - Issues in third-party dependencies that require upstream fixes with no OpenLVPA-specific exposure (report upstream first).
 - Attacks that require a pre-compromised machine, physical access, or already-elevated administrator privileges on the host.
-- Losses resulting from market movements, strategy logic decisions, or orders placed within permissions and write access you explicitly granted to an Agent (note: granting write tools is your choice; vulnerabilities that bypass configured read-only or auth controls **are** in scope).
+- Losses resulting from market movements, strategy logic decisions, or orders placed within permissions and write access you explicitly granted to an Agent (granting write tools is your choice; vulnerabilities that bypass configured read-only or auth controls **are** in scope).
 
 ## Safe Harbor
 
 We will not pursue or support legal action against researchers who, in good faith, discover and report vulnerabilities in accordance with this policy and who avoid privacy violations, real-account trading, data destruction and service disruption during testing.
-
-Thank you for helping keep OpenLVPA and its users safe.

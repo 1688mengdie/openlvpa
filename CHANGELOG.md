@@ -23,8 +23,8 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于
 - **双源互补主体**：以 OpenBitFun（NSH `2.0.0` 原生框架基线，`main` 分支最新）为主体，合成 OpenAlgo（`https://github.com/marketcalls/openalgo`，`main` 分支最新）原生运行时作为同等地位的**完整内置 MiniApp**。OpenAlgo 原始源码与本体构建链不改，所有针对 OpenAlgo 的定制经 OpenBitFun/种子侧合成接缝生效。
 - **OpenAlgo MiniApp 原生释放与生命周期**：随内置 MiniApp 机制释放到用户配置目录 `data/miniapps/openalgo`（默认 `%APPDATA%\openbitfun\data\miniapps\openalgo`），释放后与源码完全解耦、可热更新；自带托管 `python/python.exe` 与 `openalgo_start.py` 自启后端，监听 OS 动态分配回环空闲端口（`openalgo-runtime.json` 的 `port` 字段），无悬浮启动控制窗、无本地反向代理。
 - **OpenBitFun 供应商适配 wrapper**：移植 CodeBuddy 与 Qoder 两项适配器 wrapper 机制，编在接缝上、原版公开接口不裁剪、Qoder WASM 运行时完整保留。
-- **OpenBitFun 工具级搜索硬超时**：搜索类工具单次执行超过 **10 秒**立即中止底层搜索并失败返回，提示用户缩小路径、文件类型或模式范围后重试（按成品定制功能保留，不作垃圾门禁清理）。
-- **LNFU 派发枚举移植**：在种子合成阶段放开会话/子代理派发枚举限制——会话侧 `SessionControl` / `SessionMessage`（`SessionMessageAgentType` 支持 `Standard`/`Cowork`/`DeepResearch`/自定义 `Other(String)` 透传）与子代理派发 `AgentSpawn`（参数 `agent_id`/`agent_type`/`prompt`）支持自定义 mode/subagent 类型，不带多余门禁判据。
+- **OpenBitFun 工具级搜索硬超时**：搜索类工具单次执行超过 **10 秒**立即中止底层搜索并失败返回，提示用户缩小路径、文件类型或模式范围后重试（按成品定制功能保留，不作为冗余门禁清理）。
+- **LNFU 派发枚举移植**：在种子合成阶段放开会话/子代理派发枚举限制——会话侧 `SessionControl` / `SessionMessage`（`SessionMessageAgentType` 支持 `Standard`/`Cowork`/`DeepResearch`/自定义 `Other(String)` 透传）与子代理派发 `AgentSpawn`（参数 `agent_id`/`agent_type`/`prompt`）支持自定义 mode/subagent 类型，不附加额外门禁判据。
 - **国内期货与自建券商插件**（经合成阶段放开上游 `VALID_EXCHANGES`、schema `OneOf`、service 白名单与前端交易所下拉限制，统一走原生 `/api/v1/*`）：
   - `cngm`（掘金）：依赖本机 `gmterm-serv` 终端，支持自动取本地 token 与死桥复用修复；主连与普通合约历史携带真实持仓量 `oi`。
   - `cntqsdk`（天勤）：账号密码独立登录（支持 `TqAccount`/`TqKq` 模式），不依赖掘金终端；主动买卖 `delta` 采用实时盘口价差法在独立 WAL 库累积估算（标注估算、买卖量与成交量守恒、不伪造更早历史）。
