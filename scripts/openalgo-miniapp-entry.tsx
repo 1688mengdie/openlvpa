@@ -6,6 +6,7 @@ import { installGlobalErrorReporter } from '@/utils/errorReporter';
 import { syncBrokerSession } from '@/components/auth/AuthSync';
 import App from './src/App.tsx';
 import ROWS from './.miniapp-locales-data';
+import { LocaleContext } from 'virtual:openalgo-i18n';
 
 const w = globalThis as any;
 const BASE = 'http://127.0.0.1/';
@@ -855,10 +856,18 @@ installGlobalErrorReporter();
 const root = createRoot(document.getElementById('root')!);
 
 const Host = () => {
-  const [, setLocale] = useState(w.app?.locale || '');
+  const [locale, setLocale] = useState(w.app?.locale || '');
   const [backendState, setBackendState] = useState<'starting' | 'ready' | 'offline'>('starting');
   useEffect(() => {
-    w.app?.onLocaleChange?.((next?: string) => setLocale(next || w.app?.locale || ''));
+    const handlers = w.app?._lifecycleHandlers?.localeChange;
+    const cb = (next?: string) => setLocale(next || w.app?.locale || '');
+    w.app?.onLocaleChange?.(cb);
+    return () => {
+      if (Array.isArray(handlers)) {
+        const i = handlers.indexOf(cb);
+        if (i >= 0) handlers.splice(i, 1);
+      }
+    };
   }, []);
   const [notice, setNotice] = useState<{ kind: 'external' | 'login'; text: string } | null>(null);
   useEffect(() => {
@@ -890,7 +899,9 @@ const Host = () => {
   return (
     <StrictMode>
       <ErrorBoundary>
-        <App />
+        <LocaleContext.Provider value={locale}>
+          <App />
+        </LocaleContext.Provider>
         {banner ? <div style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 100001, textAlign: 'center', fontSize: 12, padding: '2px 8px', background: 'rgba(30,34,42,0.92)', color: '#d1d5db', pointerEvents: 'none' }}>{banner}</div> : null}
         {notice ? (
           <div style={{ position: 'fixed', top: 24, left: '50%', transform: 'translateX(-50%)', zIndex: 100002, fontSize: 12, padding: '6px 12px', background: 'rgba(30,34,42,0.95)', color: '#d1d5db', border: '1px solid rgba(128,128,128,0.4)', borderRadius: 6, display: 'flex', gap: 8, alignItems: 'center' }}>
