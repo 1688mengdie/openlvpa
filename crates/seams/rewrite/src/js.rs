@@ -23,9 +23,6 @@ pub fn apply(root: &Path, inserts: &[Insert]) -> Result<(), String> {
                 opened.len() - 1
             }
         };
-        if laid(&opened[at].1, one) {
-            continue;
-        }
         opened[at].1 = insert(&opened[at].1, one)
             .map_err(|error| format!("{}: {error}", opened[at].0.display()))?;
     }
@@ -88,19 +85,6 @@ fn placed(text: &str, after: &str) -> Result<Range<usize>, String> {
         [] => Err(format!("states no line standing `{}`", after.trim())),
         many => Err(format!("holds {} lines standing `{}`", many.len(), after.trim())),
     }
-}
-
-pub fn laid(text: &str, one: &Insert) -> bool {
-    let Some(insert) = one.insert.as_ref() else {
-        return placed(text, &one.after).is_ok();
-    };
-    let held = rows(text);
-    let anchor = trimmed(&one.after);
-    let wanted: Vec<&str> = insert.iter().map(|line| line.trim()).filter(|line| !line.is_empty()).collect();
-    hits(&held, &anchor).into_iter().any(|at| {
-        held.get(at + anchor.len()..at + anchor.len() + wanted.len())
-            .is_some_and(|tail| tail.iter().zip(&wanted).all(|(row, want)| row.body == *want))
-    })
 }
 
 pub fn insert(text: &str, one: &Insert) -> Result<String, String> {

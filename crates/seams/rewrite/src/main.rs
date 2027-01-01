@@ -60,7 +60,7 @@ fn apply(given: &[String]) -> Result<(), String> {
             placed.push(inserted(row)?);
         }
         rewrite::apply(&root.join(&at), &seams).map_err(|error| format!("{at}: {error}"))?;
-        rewrite::apply_removed(&root.join(&at), &removals).map_err(|error| format!("{at}: {error}"))?;
+        rewrite::apply_removals(&root.join(&at), &removals).map_err(|error| format!("{at}: {error}"))?;
         js::apply(&root.join(&at), &placed).map_err(|error| format!("{at}: {error}"))?;
     }
     if let Some(path) = changes {

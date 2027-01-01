@@ -14,21 +14,13 @@ pub struct Removal {
     pub head: String,
 }
 
-fn gone(text: &str, head: &str) -> bool {
-    let wanted = trimmed_lines(head);
-    let held = trimmed_lines(text);
-    !wanted.is_empty()
-        && (held.len() < wanted.len()
-            || !held.windows(wanted.len()).any(|found| found == wanted.as_slice()))
-}
-
 fn removed(text: &str, at: Range<usize>) -> String {
     let start = text[..at.start].rfind('\n').map_or(0, |line| line + 1);
     let end = text[at.end..].find('\n').map_or(text.len(), |line| at.end + line + 1);
     format!("{}{}", &text[..start], &text[end..])
 }
 
-fn apply_removals(root: &Path, removals: &[Removal]) -> Result<(), String> {
+pub fn apply_removals(root: &Path, removals: &[Removal]) -> Result<(), String> {
     let mut opened: Vec<(std::path::PathBuf, String)> = Vec::new();
     for one in removals {
         let file = root.join(&one.file);
@@ -43,15 +35,9 @@ fn apply_removals(root: &Path, removals: &[Removal]) -> Result<(), String> {
                 opened.len() - 1
             }
         };
-        if gone(&opened[at].1, &one.head) {
-            continue;
-        }
-        let cut = match opened[at].1.find(&one.head) {
-            Some(from) => from..from + one.head.len(),
-            None => locate(&opened[at].1, None, &one.head)
-                .map_err(|error| format!("{}: {error}", file.display()))?
-                .0,
-        };
+        let cut = locate(&opened[at].1, None, &one.head)
+            .map_err(|error| format!("{}: {error}", file.display()))?
+            .0;
         opened[at].1 = removed(&opened[at].1, cut);
     }
     for (file, text) in &opened {
@@ -63,10 +49,6 @@ fn apply_removals(root: &Path, removals: &[Removal]) -> Result<(), String> {
         fs::write(file, text).map_err(|error| format!("{} stands unwritten ({error})", file.display()))?;
     }
     Ok(())
-}
-
-pub fn apply_removed(root: &Path, removals: &[Removal]) -> Result<(), String> {
-    apply_removals(root, removals)
 }
 
 fn apply_seams<T>(
@@ -93,9 +75,6 @@ fn apply_seams<T>(
         };
         let standing = &texts[at];
         let (range, carry) = edit(standing, seam).map_err(|error| format!("{}: {error}", file.display()))?;
-        if range.start == range.end && carry.is_empty() {
-            continue;
-        }
         let written = reindent(written_of(seam), &carry);
         let mut out = String::with_capacity(standing.len() + written.len());
         out.push_str(&standing[..range.start]);
@@ -117,7 +96,13 @@ fn apply_seams<T>(
 }
 
 pub fn apply(root: &Path, seams: &[Seam]) -> Result<(), String> {
-    apply_seams(root, seams, |one| &one.file, |text, one| seated(text, one), |one| &one.replacement)
+    apply_seams(
+        root,
+        seams,
+        |one| &one.file,
+        |text, one| locate(text, one.function.as_deref(), &one.head),
+        |one| &one.replacement,
+    )
 }
 
 fn trimmed_lines(text: &str) -> Vec<&str> {
@@ -168,22 +153,6 @@ fn only(held: &[Line<'_>], head: &str) -> Result<usize, String> {
         [] => Err(format!("holds no item stating `{head}`")),
         many => Err(format!("declares {} items stating `{head}`", many.len())),
     }
-}
-
-fn landed(text: &str, one: &Seam) -> bool {
-    locate(text, one.function.as_deref(), &one.head).is_err()
-        && (one.replacement.is_empty() || !gone(text, &one.replacement))
-}
-
-fn seated(text: &str, one: &Seam) -> Result<(Range<usize>, String), String> {
-    let standing = locate(text, one.function.as_deref(), &one.head);
-    standing.or_else(|error| {
-        if landed(text, one) {
-            Ok((0..0, String::new()))
-        } else {
-            Err(error)
-        }
-    })
 }
 
 pub fn indent(text: &str) -> String {
