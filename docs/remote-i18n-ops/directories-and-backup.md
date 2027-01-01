@@ -224,7 +224,7 @@ Write-Output "备份完成：$Dest"
 4. 启动桌面端，宿主检测到新版内置资产 `version`/`hash` 与 `.builtin-manifest.json` 不同，自动重释放：`.env` 自动合并保留密钥，守卫保护的数据库、自写策略脚本、OpenScript、策略配置与自定义指标均原样保留。
 5. 核对升级后运行状态：
    - 在 `/python` 与 Scripts 界面确认自写策略、`strategy_configs.json` 与 `.oscript` 仍在且运行正常（正常无需从备份拷回，外部备份仅用于异常丢失时的恢复）；
-   - 若之前配置了 OpenAlgo MCP，预置 `args` 不含端口或明文 Key，无需手改 `args`；后端端口变化会在 MiniApp 后端自启/重启完成后自动重连对齐，也可按 [OpenAlgo MCP](../agent/openalgo-mcp.md) 手动在 NSH MCP 设置重连 `openalgo`。
+   - 若之前配置了 OpenAlgo MCP，预置 `args` 不含端口或明文 Key，无需手改 `args`；MCP 子进程的 `base_url` 固定为本次启动时读到的端口；后端重启导致端口变化后，需在 NSH MCP 设置手动重连 `openalgo` 以重新读取最新 `port`（见 [OpenAlgo MCP](../agent/openalgo-mcp.md)）。
 
 ### 6.2 回滚边界与风险
 

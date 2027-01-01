@@ -104,18 +104,18 @@ description: 调用 OpenAlgo 原生 MCP 工具查询行情、持仓量、资金�
 
 ### 配置落点与重连纪律
 - 配置写在宿主 `config/app.json` 的 `mcp_servers.mcpServers.openalgo` 下（在 NSH 设置界面的 MCP JSON 视图中顶层键显示为 `mcpServers`）。
-- 标准 stdio 形态（路径以实际释放落点为准）：
+- 预置 stdio 形态（路径以实际释放落点为准）：
   - `command`：`<OpenAlgo MiniApp 释放根>/python/python.exe`
-  - `args`：`["<OpenAlgo MiniApp 释放根>/app/mcp/mcpserver.py"]`
-  - `env`：`API_KEY`、`OPENALGO_HOST`（或后端 URL，指向 `http://127.0.0.1:<port>`）、`OPENALGO_MCP_READ_ONLY`、`OPENALGO_MCP_TOOLSETS` 等。
-  - 端口读取：后端真实监听端口读 `<OpenAlgo MiniApp 释放根>/openalgo-runtime.json` 中的 **`port`** 字段（不要编造 `proxy_port` 反向代理端口）；释放根即用户配置目录 `data/miniapps/openalgo/`。
-- **改配置后必须在 NSH 原生 MCP 设置界面点击启动/重连（或开关一次 server）才生效**：MCP 子进程只在连接建立时读取环境变量与参数，改完 JSON 不重连不会生效。
-- 若工具列表为空或连接失败，依次正读排查：MiniApp 后端是否已启动（`openalgo-runtime.json` 是否存在且端口在监听）、`API_KEY` 是否已填、toolsets 与只读开关是否组合出 0 工具、配置改后是否点了重连。
+  - `args`：`["<OpenAlgo MiniApp 释放根>/openalgo_start.py", "--mcp", "<OpenAlgo MiniApp 释放根>/app/mcp/mcpserver.py"]`（第 1 项为包装器脚本，第 2 项为 `--mcp` 子命令，第 3 项为传给 `run_mcp` 的原生脚本路径）
+  - `env`：预置含 `OPENALGO_MCP_READ_ONLY`（默认 `"1"`）与 `OPENALGO_MCP_TOOLSETS`。
+  - 端口与 Key 读取：启动包装器 `openalgo_start.py` 的 `run_mcp` 每次启动时读取 `<OpenAlgo MiniApp 释放根>/openalgo-runtime.json` 中的 **`port`** 字段（不要编造 `proxy_port` 反向代理端口）并探活 `http://127.0.0.1:<port>/health/status`，从本地数据库解密平台 API Key，再在同进程内设置 `sys.argv = [mcpserver_path, api_key, "http://127.0.0.1:<port>"]` 通过 `runpy.run_path` 执行原生 `mcpserver.py`。原生 `mcpserver.py` 保持上游原文零补丁，只认 `sys.argv[1]`（API Key）与 `sys.argv[2]`（后端 base URL），不读 `API_KEY` 环境变量；`app.json` 的 `args` 与 `env` 中均无需填写明文 Key 或端口。释放根即用户配置目录 `data/miniapps/openalgo/`。
+- **改配置后必须在 NSH 原生 MCP 设置界面点击启动/重连（或开关一次 server）才生效**：MCP 子进程只在连接建立时读取环境变量与参数，改完 JSON 不重连不会生效；后端重启端口变化或轮换 Key 后，MCP 连接内 `base_url` 不自动刷新，同样需点重连。
+- 若工具列表为空或连接失败，依次正读排查：MiniApp 后端是否已启动并通过 `/health/status` 探活（`openalgo-runtime.json` 是否存在且记录端口在监听）、是否已完成 `/setup` 建号生成可解密的 API Key、`args` 是否保留 `openalgo_start.py --mcp` 包装器形态、toolsets 与只读开关是否组合出 0 工具、配置改后是否点了重连。
 
 ## 4. 缺 API Key 与鉴权失败处理
 
-- 首次使用 OpenAlgo 必须先在后端 Web 界面完成 `/setup` 创建管理员账户并设置密码（此时会生成或启用 API Key 体系），再访问 `/apikey` 页面获取 API Key。
-- 若 MCP 调用返回鉴权失败、401、API Key 未配置或环境变量为空，**如实提示用户**：「尚未完成 `/setup` 建号或未配置 API Key，请先在 OpenAlgo MiniApp 中打开 `/apikey` 复制 Key 到 MCP 配置并点击重连」。
+- 首次使用 OpenAlgo 必须先在后端 Web 界面完成 `/setup` 创建管理员账户并设置密码（此时会自动生成平台 API Key 并加密存入 `app/db/openalgo.db`），也可在 `/apikey` 页面查看或重新生成 Key。
+- 预置模式下 `run_mcp` 自动从本地数据库解密读取 API Key，无需把 Key 填入 MCP 配置。若 `run_mcp` 在启动阶段提示未找到可用 API Key 并以退出码 1 结束，或 MCP 调用返回鉴权失败、401，**如实提示用户**：「尚未完成 `/setup` 建号、API Key 不可用或后端未在记录端口上线，请先打开 OpenAlgo MiniApp 完成 `/setup` 建号（必要时到 `/apikey` 生成 API Key）并在设置界面重连 `openalgo` MCP」。
 - 严禁编造一个 Key、严禁伪造连接成功返回，也不要把 API Key 明文打印到无关日志或文档里。
 
 ## 5. 国内券商与加密数据源口径（缺数据不造假）

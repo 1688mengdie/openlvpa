@@ -189,7 +189,7 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 ### 4.2 `--mcp` 包装器动态解析契约与原生 MCP 启动链（不写明文 Key 回配置）
 
 - **宿主启动链零私有参数钩子**：OpenBitFun 原生 MCP stdio 运行时（`runtime_state.rs` / `process.rs`）按 `app.json` 的 `command`（`<root>/python/python.exe`）、`args`（`[openalgo_start.py, "--mcp", <root>/app/mcp/mcpserver.py]`）、`workingDirectory`（`<root>/app`）和 `env` 直接拉起子进程，走原生无窗口进程封装（`CREATE_NO_WINDOW`）与 stderr 持续排空链。原生 `mcpserver.py` 100% 未改，只认 `sys.argv[1]` 平台 API Key 与 `sys.argv[2]` 后端 host（`len(sys.argv) < 3` 抛 `ValueError`），不读 `API_KEY` 环境变量。
-- **参数与密钥由 `openalgo_start.py` `run_mcp(mcpserver_arg)` 在每次启动时解析**：包装器分支读取 `--mcp` 后的脚本路径 `mcpserver_path`（缺省回退 `app_dir / "mcp" / "mcpserver.py"`），依次执行：
+- **参数与密钥由 `openalgo_start.py` `run_mcp(mcpserver_arg)` 在每次启动时解析**：包装器分支读取 `--mcp` 后的脚本路径参数 `mcpserver_arg` 并解析为 `mcpserver_path = Path(mcpserver_arg).resolve() if mcpserver_arg else None`（无参数或路径无效时不存在缺省回退，直接报脚本不存在并返回退出码 1），依次执行：
   1. **脚本存在性检查**：`mcpserver_path.is_file()` 为假时向 stderr 输出「OpenAlgo MCP 服务脚本不存在，请检查 MCP 配置路径。MCP server script not found; check the MCP configuration path.」并返回 `1`。
   2. **读取真实端口并探活后端**：读 `<root>/openalgo-runtime.json` 的 `port`（`1..65535` 整数，即 Flask 直接监听端口，无代理端口），请求 `http://127.0.0.1:<port>/health/status`（2 秒超时）并校验 `serviceId == "openalgo"`。端口缺失或后端未上线时向 stderr 输出「OpenAlgo 后端未在运行时记录端口上线，请先打开 OpenAlgo MiniApp 待后端启动后再重连 MCP。OpenAlgo backend is offline on the runtime port; open the MiniApp and retry MCP connection.」并返回 `1`。
   3. **stdout 零污染环境下准备运行时**：`os.chdir(app_dir)` 并加入 `sys.path`，在 `contextlib.redirect_stdout(io.StringIO())` 中执行 `ensure_keys()` 与 `align_host_env(port)`，确保 `API_KEY_PEPPER`/`FERNET_SALT` 等本地密钥就绪且 `HOST_SERVER`/`REDIRECT_URL` 与真实端口对齐，同时不向 stdout 写出任何非协议字节。

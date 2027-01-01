@@ -52,11 +52,11 @@ OpenLVPA 从 **`0.0.1`** beta 预发布版本起步（以 `--prerelease` 发布�
 
 OpenAlgo stdio MCP 服务（`python/python.exe` + `app/mcp/mcpserver.py`）原生共注册 **51 个工具**，分属 5 个 toolset（`orders` 11、`account` 9、`marketdata` 17、`utility` 5、`research` 9）：
 
-- **其中 14 个是写/破坏工具**：含下单、改单、撤单、批量撤单、平仓、切换 Analyzer 模式（`analyzer_toggle` 属于 `orders` 且为写工具）以及外发 Telegram/Slack/Discord 告警消息。stdio 启动时 `args` 中第 2 个元素传入明文 `<API_KEY>`，意味着该 MCP 进程默认持有调用这些写工具的能力。
+- **其中 14 个是写/破坏工具**：含下单、改单、撤单、批量撤单、平仓、切换 Analyzer 模式（`analyzer_toggle` 属于 `orders` 且为写工具）以及外发 Telegram/Slack/Discord 告警消息。MCP 进程启动时拿到有效平台 API Key 后，若未开启只读保护即持有调用这些写工具的能力。
 - **默认建议开启只读保护 `OPENALGO_MCP_READ_ONLY=1`**：在 MCP 配置 `env` 中设置后，服务端在注册阶段直接剔除全部 14 个写工具（`analyzer_toggle` 也不出现在 `tools/list`），**只剩 37 个只读工具**。需要进一步收窄可设 `OPENALGO_MCP_TOOLSETS=marketdata,account,research`（逗号分隔小写 toolset 名；若把 toolsets 只设为 `orders` 且开只读会得到 0 个工具）。
 - **Analyzer 模拟开关**：需要切换模拟/实盘模式时由用户在 OpenAlgo 界面手动操作，不要为切换模式而给 Agent 放开写权限。
 - **超时与 `retry_safe: false`（防重复下单）**：下单请求没有客户端幂等键。写操作发生超时返回 `retry_safe: false`（`verify_first: true`）时，券商端可能已收到委托甚至已成交。**严禁自动重试或盲目重发**，必须先用返回中 `verify_with` 建议的只读工具（如 `get_order_book`、`get_trade_book`、`get_position_book`）核查委托簿、成交簿与持仓，再由人工确认处理。
-- **API Key 启动时内存注入（默认不落 `app.json`）**：`config/app.json`（`mcp_servers.mcpServers.openalgo`）持久化的 `args` 默认只含 `[".../app/mcp/mcpserver.py"]` 脚本路径；宿主启动 MCP 子进程时才在内存把密钥与实际端口（取自 `openalgo-runtime.json`）拼成 `mcpserver.py <API_KEY> http://127.0.0.1:<port>` 传给子进程，不回写 `app.json`。请勿自行把 Key 硬编码进 `app.json` 后外发；分享进程列表或含完整子进程命令行的排障转储前，须把命令行里的 API Key 替换为 `<REDACTED>`。
+- **API Key 启动时内存解析（默认不落 `app.json`）**：`config/app.json`（`mcp_servers.mcpServers.openalgo`）预置 `command` 为 `<MiniApp根>/python/python.exe`，`args` 默认为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]`。启动时由包装器 `openalgo_start.py` 的 `run_mcp` 读取 `openalgo-runtime.json` 的实际 `port` 并探活后端、从本地数据库（`app/db/openalgo.db`）解密平台 API Key，再在同进程内把 `sys.argv` 设为 `[".../mcpserver.py", "<API_KEY>", "http://127.0.0.1:<port>"]` 通过 `runpy` 执行原生 `mcpserver.py`，不回写 `app.json`，包装器进程命令行也不含明文 Key。请勿自行把 Key 硬编码进 `app.json` 后外发。若绕过包装器直接运行 `app/mcp/mcpserver.py`（原生契约：`sys.argv[1]` 为 Key、`sys.argv[2]` 为 base URL），Key 会出现在该子进程命令行中；分享进程列表或含完整命令行的排障转储前，须把命令行里的 API Key 替换为 `<REDACTED>`。
 - **自定义脚本权限差异**：OpenScript 在沙箱内运行（无网络/文件/DOM 权限），但**自定义 `.js` 指标（`app/strategies/indicators/`）是非沙箱 ES module**，在页面里拥有 DOM/网络/存储权限；Python 策略（`app/strategies/scripts/`）则是独立真实 Python 子进程。只安装可信来源的指标与脚本。
 - **进程隔离保护**：OpenAlgo 后端启停脚本（`openalgo_start.py` / `openalgo_stop.py`）只操作释放目录下自带 `python/python.exe` 且属于其 Job Object 的进程，不会无差别 `taskkill` 杀掉 MCP 或其他 Python 进程。
 

@@ -143,7 +143,7 @@ pnpm run desktop:dev
 
 ## 八、常见问题速查
 
-- **MCP 连接失败或修改配置不生效**：stdio `args` 第三个参数是完整 base URL（如 `http://127.0.0.1:<实际port>`），端口读取当前释放目录 `openalgo-runtime.json` 的 `port`（重启后端端口会变）。外部修改 `%APPDATA%\openbitfun\config\app.json` 不会自动启动新 MCP 子进程，需在 NSH MCP 设置界面卡片点启动/重连或经界面 JSON 视图保存。详见 [docs/agent/openalgo-mcp.md](docs/agent/openalgo-mcp.md)。
+- **MCP 连接失败或修改配置不生效**：预置 `command` 为 `<MiniApp根>/python/python.exe`，预置 `args` 为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]`（第 1 项为启动包装器脚本，第 2 项为 `--mcp` 子命令，第 3 项为传给 `run_mcp` 的原生脚本路径，不是 base URL）。`run_mcp` 启动时读取 `openalgo-runtime.json` 的 `port` 探活后端、从数据库解密平台 API Key，再在同进程内以 `sys.argv = [mcpserver_path, api_key, "http://127.0.0.1:<port>"]` 执行未修改的原生 `mcpserver.py`（重启后端端口会变，需重连 MCP 刷新）。外部修改 `%APPDATA%\openbitfun\config\app.json` 不会自动启动新 MCP 子进程，需在 NSH MCP 设置界面卡片点启动/重连或经界面 JSON 视图保存。详见 [docs/agent/openalgo-mcp.md](docs/agent/openalgo-mcp.md)。
 - **调度时间差 2.5 小时**：OpenAlgo 的 Python 策略与 OpenScript 调度硬编码使用 IST（`Asia/Kolkata`，UTC+5:30），比北京时间（UTC+8）晚 2.5 小时且不可配置。例如北京时间 09:00 对应页面填写 `06:30`。
 - **升级后自写策略消失**：`scripts/`、`strategy_configs.json`、`openscript/` 不在重释放保留清单中。从 `app/data/` 的权威母本恢复。
 

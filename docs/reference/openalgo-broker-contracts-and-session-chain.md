@@ -1592,6 +1592,24 @@ def get_history(
 
 > 表中符号定位统一使用「文件相对路径 + 类/函数/方法/常量符号」；宿主侧补丁均通过种子 `crates/wiring/seams.json` 的转换规则写入 `.lvpa/` 对应源码后生效，吸收树 `E:/lvpa-baselines/` 树内零改动。
 
+#### 7.2.5 构建期资产下载链契约（上游 `scripts/ci/download-asset.mjs`）
+
+以下路径相对 OpenBitFun 上游根（commit `3dab058366d460e6ec142852211cc2a9bebefc6f`），合成产物为 `.lvpa/scripts/ci/download-asset.mjs`。
+
+1. **导出签名与上游调用方**：
+   - `export async function transferAsset(url, dest, { env, signal, run = exec })`：先调系统 curl（Windows 优先 `%SystemRoot%\System32\curl.exe`），失败按退出码分类映射 `httpError(status)`（408/429/5xx `retry: true`）或带 `retry` 标记的错误；特定条件下回退 Node `fetch` + `pipeline(response.body, createWriteStream(dest), { signal: abort })`。
+   - `export async function downloadAsset(release, dir, options = {})`：`release` 为 `{ asset, sha256, url }`（或含其它字段的对象），`options` 含 `{ env = process.env, signal, download, attempts, delayMs }`（后三项透传给 `downloadWithRetry`）。调用方：`scripts/ci/install-nsh.mjs` 的 `installNsh` 直接调用 `downloadAsset(release, work, { env })`（`ensureNsh` 经默认 `installNsh` 间接调用）、`scripts/ci/install-remote-desktop.mjs` 的 `installRustDesk` 直接调用 `downloadAsset(release, work, { env, download: downloadFn })`（`ensureRemoteDesktop` 经默认 `installRustDesk` 间接调用）、`scripts/nsh-motion-runtime.mjs` 的 `webRuntimeEnvAsync`（`await downloadAsset(NSH_WEB_ASSET, cache, { env, signal })`）。`scripts/desktop-nsh-package-common.mjs` 不直接调用 `downloadAsset`，而经 `ensureNsh`、`ensureRemoteDesktop` 与 `platformSource` 间接使用。
+   - `export function downloadAssetSync({ asset, sha256, url }, dir, env = process.env)`：未命中缓存时以 `execFileSync(process.execPath, [import.meta.filename, url, sha256, dir], ...)` 子进程回调本文件 CLI 入口（`downloadAsset({ asset, sha256, url }, dir)`）。调用方：`scripts/nsh-motion-runtime.mjs` 的 `crateSource`（`https://static.crates.io/crates/<crate>/<crate>-<version>.crate` 到 `prepare` 的临时 `stage`）与 `webRuntimeEnv`（`NSH_WEB_ASSET` 到 `cache`）。
+2. **原生 `downloadAsset` 隔离与原子发布契约（原样继承，种子无接缝改写）**：
+   - 先 `cachedAsset(dest, sha256)`（`existsSync(file)` 且流/全文 sha256 等于预期）命中直返 `dest`；未命中 `mkdirSync(dir, { recursive: true })`，并执行 `const stage = mkdtempSync(path.join(dir, '.download-'))`，`partial = path.join(stage, asset)`。每次调用拥有独立 `stage` 子目录，并发同名资产互不覆写。
+   - `try` 内：`env.OPENBITFUN_DOWNLOAD_DIR` 下存在同名本地包 `local` 时 `await copyFile(local, partial)` 优先使用；否则 `await downloadWithRetry(release, partial, options)`。随后 `signal?.throwIfAborted()`，用 `createReadStream(partial, { signal })` 流式计算 sha256 并与 `sha256` 强校验（不一致抛 `Checksum mismatch`），通过后 `renameSync(partial, dest)` 原子落位（若因并发已被其它调用写入，则仅在 `cachedAsset(dest, sha256)` 成立时容忍），返回 `dest`。
+   - `finally` 执行 `rmSync(stage, { recursive: true, force: true, maxRetries: 3 })`：任何成功、失败、校验不符或 abort 路径都删除本次独立 `stage` 全部临时产物，`dir` 中不留 `.partial` 或 `.download-*` 残留。
+3. **种子转换（定类：转换，锚定原生 `downloadWithRetry` 与 `transferAsset` 接缝，不另写 `downloadAsset`）**：
+   - `transferAsset` 两条 curl 参数接缝：`--ssl-no-revoke` 加入 curl 参数；低速/断点参数改为 `--connect-timeout 15 --speed-limit 10240 --speed-time 20 --max-time 300 -C -`（`-C -` 只在 `partial` 所在本次 `stage` 内续传）。
+   - `function candidateUrls(url)`（新增于 `downloadWithRetry` 前）：`https://github.com/` 返回 `[url, 'https://ghfast.top/' + url, 'https://gh-proxy.com/' + url]`（官方原 URL 第一候选）；匹配 `https://static.crates.io/crates/<name>/<name>-<version>.crate` 的 URL 返回 `[url, 'https://rsproxy.cn/api/v1/crates/<name>/<version>/download']`；其余 URL 仅返回 `[url]` 不加前缀。
+   - `async function downloadWithRetry({ asset, url, sha256 }, partial, { env = process.env, signal, download = transferAsset, attempts = 2, delayMs = 1500 })`：外层按序遍历 `candidates`（`target`），内层 `for (let attempt = 1; attempt <= attempts; attempt++)` 有界循环。每次尝试开头先 `rmSync(partial, { force: true })` 清掉上一次残留再调 `await download(target, partial, { env, signal })`，随后立即在循环内执行 `cachedAsset(partial, sha256)` 强校验；校验不符抛 `Checksum mismatch` 进入 `catch`（sha256 失败不跳出循环，继续重试当前候选，本候选 `attempts` 次用尽后切换下一候选）。
+   - `catch` 内 `signal?.throwIfAborted()` 后记录 `lastError` 并 `rmSync(partial, { force: true })`；HTTP 416 或 curl 33（`rangeRefused`）可继续重试（因 `partial` 在独立 `stage` 内，删残留不影响外部目录）；`error.retry === false && !rangeRefused || tls` 或达 `attempts` 时切下一候选；重试间隔 `await sleep(attempt * delayMs, undefined, { signal })`（未设 `delayMs` 默认 1500ms，仅 `attempt < attempts` 时等待）。所有候选与次数耗尽后才抛汇总 `Failed to download ...`（提示 `OPENBITFUN_DOWNLOAD_DIR`），外层 `downloadAsset` 的 `finally` 兜底清理整个 `stage`；本地包 `OPENBITFUN_DOWNLOAD_DIR` 路径若 sha256 不符仍由原生 `downloadAsset` 落 `dest` 前校验拦截并清理 `stage`。
+
 ### 7.3 当前运行时端到端链路小结
 
 1. **冷启动与依赖**：`run-chain` 前置链把种子展开为 `.lvpa/`（第①步 `cloneSource` 按官方优先、加速前缀回退与权威 commit 精确校验克隆到 `.work/<id>`，完成后 `sweepWork()` 清理 `.work/`）；`openalgo` 在独立目录安装依赖并构建原生 `app/` 运行时（所有 Python 包都在 `<释放根>/python/Lib/site-packages`），随后合成 `openbitfun` 并把 MiniApp 资产、7 个自建券商插件、共享指标与 i18n 词表打包进 `openbitfun` 内置 MiniApp 释放资产。
