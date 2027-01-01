@@ -5,7 +5,10 @@
 - **取证核对日期**：2027-01-01（UTC+8）。
 - **原料 `openalgo`（只读）**：分支 `main`，commit `bad7503d0450a88715bb0a7088d3973f9f5efdfb`，本地路径 `E:/lvpa-baselines/openalgo`。
 - **原料 `openbitfun`（只读）**：分支 `main`，commit `3dab058366d460e6ec142852211cc2a9bebefc6f`，本地路径 `E:/lvpa-baselines/openbitfun`；上游仓 `https://github.com/GCWing/BitFun.git`。
-- **吸收树分支声明**：种子 `scripts/absorbed-sources.json` 声明 `openbitfun` 与 `openalgo` 均跟踪 `main` 分支最新提交。
+- **吸收树分支声明**：种子 `scripts/absorbed-sources.json` 声明 `openbitfun`（`https://github.com/GCWing/BitFun.git`）与 `openalgo`（`https://github.com/marketcalls/openalgo.git`）均跟踪 `branch: "main"`（也支持 `commit` 精确 SHA 声明）。第①步取料由 `scripts/sync-upstream.mjs` `compose()` → `expand()` → `ensureTrees()` → `take()` → `cloneSource(project, at, environment)` 执行：
+  - 权威 commit：声明 `commit` 时取其精确 SHA；声明 `branch` 时 `authoritativeCommit()` 先对 `project.url` 执行 `git ls-remote <url> refs/heads/<branch>`（每候选最多 2 次、单次 20s 子进程超时），失败再查官方 GitHub REST API `https://api.github.com/repos/<owner>/<repo>/commits/<branch>`（15s `AbortSignal.timeout`），全失败直接报错退出，绝不采信镜像自身 `ls-remote` 当最新 `main`。
+  - 候选顺序与校验：仅对 `https://github.com/` URL 按序尝试官方原地址与前缀 `https://gh-proxy.com/`、`https://ghproxy.net/`（`https://ghfast.top/` 实测本机 DNS 解析失败，未列入），非 GitHub URL 只走原地址；每次尝试前删除并重建临时目录（`at = .work/<id>`），统一带 `-c http.version=HTTP/1.1 -c http.lowSpeedLimit=1024 -c http.lowSpeedTime=45` 做 `--depth 1 --single-branch` 浅克隆（子进程超时 90s，`windowsHide: true`，超时用 `taskkill /pid <pid> /T /F` 杀整棵 git 进程树）；检出 HEAD 不等于权威 commit 时对该候选 URL 尝试 `git fetch --depth 1 <url> <sha>` 并 `checkout --detach <sha>`，最终 `git rev-parse HEAD` 精确等于权威 SHA 才保留目录并返回，否则删除该次目录再重试/换下一候选，全部失败抛错。
+  - 子进程与清理：git 调用统一走模块内 `runGit()`（`spawn` 注入单次 `GIT_TERMINAL_PROMPT: '0'`，不改全局 git 配置/系统代理/用户环境）；`compose()` 的 `finally` 仍由 `sweepWork()` 递归删除 `.work/`，展开后不留取料中间物。
 - **种子 `openlvpa`**：分支 `fix/45-miniapp-broker-agent`，上游仓 `https://github.com/1688mengdie/openlvpa`；本文涉及种子侧的结论均按当前工作区已落盘源码逐文件正读核实，不依赖未生成的提交哈希。
 
 ### 1.1 路径与定位约定
@@ -1591,7 +1594,7 @@ def get_history(
 
 ### 7.3 当前运行时端到端链路小结
 
-1. **冷启动与依赖**：`run-chain` 前置链把种子展开为 `.lvpa/`；`openalgo` 在独立目录安装依赖并构建原生 `app/` 运行时（所有 Python 包都在 `<释放根>/python/Lib/site-packages`），随后合成 `openbitfun` 并把 MiniApp 资产、7 个自建券商插件、共享指标与 i18n 词表打包进 `openbitfun` 内置 MiniApp 释放资产。
+1. **冷启动与依赖**：`run-chain` 前置链把种子展开为 `.lvpa/`（第①步 `cloneSource` 按官方优先、加速前缀回退与权威 commit 精确校验克隆到 `.work/<id>`，完成后 `sweepWork()` 清理 `.work/`）；`openalgo` 在独立目录安装依赖并构建原生 `app/` 运行时（所有 Python 包都在 `<释放根>/python/Lib/site-packages`），随后合成 `openbitfun` 并把 MiniApp 资产、7 个自建券商插件、共享指标与 i18n 词表打包进 `openbitfun` 内置 MiniApp 释放资产。
 2. **首启与释放**：OpenBitFun 安装/启动内置 MiniApp 释放到所有版本共享的 `%APPDATA%\openbitfun\data\miniapps\openalgo\`（保留既有 `data/openalgo.db`、`.env`、`app/strategies/` 等用户数据），启动器 `openalgo_start.py` 在独立运行时目录构建/准备好后自启后端并写 `openalgo-runtime.json`（`port` 为真实 Flask 监听端口，支持端口顺延）。
 3. **MCP 连接**：`ConfigManager` 预置 `mcpServers.openalgo` → OpenBitFun 原生 stdio MCP 客户端以 `CREATE_NO_WINDOW` 启动 `python/python.exe openalgo_start.py --mcp app/mcp/mcpserver.py` → `run_mcp` 探活当前端口、解密数据库首条平台 API key → 同进程 `runpy` 执行未改动的原生 `mcpserver.py`。用户在 `/setup` 建号即自动产生 API key，在 `/apikey` 可复制/查看；改 MCP 配置或点重连即拉起新进程动态读取最新端口与 key。
 4. **数据、指标与策略**：前端 `apiClient` 显式携带 `useAuthStore.apiKey` 经 worker `http` 调 `/api/v1/*`；7 个自建源受原生 `validate_symbol`/`validate_symbol_exchange` 与 `SUPPORTED_INTERVALS` 约束，逐笔加密成交经本地 `query_agg_trades` 接口读取；四象/乾坤按 `SZ=0, DL=1` 使用常规 K 线、`oi`、`delta`。
