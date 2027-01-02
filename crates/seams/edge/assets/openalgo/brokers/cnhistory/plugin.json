@@ -14,7 +14,8 @@
     "CZCE",
     "CFFEX",
     "GFEX",
-    "INE"
+    "INE",
+    "CRYPTO"
   ],
   "broker_type": "IN_stock",
   "leverage_config": false

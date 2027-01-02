@@ -85,7 +85,7 @@ Only after confirming that SHA-256 matches the official `SHA256SUMS`:
 3. Click **Run anyway**.
 4. Follow the Inno Setup wizard to choose an install directory and finish installation (see [Installation and first run](../getting-started/installation.md) and [INSTALL](../../INSTALL.md)).
 
-**Beware of impersonation**: never click **Run anyway** out of habit. If the file did not come from `1688mengdie/openlvpa` Releases or its SHA-256 differs from `SHA256SUMS`, do not run it regardless of any prompt.
+**Impersonation warning**: do not click **Run anyway** by default. If the file did not come from `1688mengdie/openlvpa` Releases or its SHA-256 differs from `SHA256SUMS`, do not run it regardless of any prompt.
 
 ## What checksum verification proves
 

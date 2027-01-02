@@ -14,7 +14,7 @@ from pathlib import Path
 from . import download, store
 
 FAPI = "https://fapi.binance.com"
-FAPI_BASES = ("https://fapi.binance.com", "https://www.binance.com")
+FAPI_BASES = ("https://fapi.binance.com",)
 ARCHIVE_UM = "https://data.binance.vision/data/futures/um"
 ARCHIVE_UM_MIRRORS = (
     "https://data.binance.vision/data/futures/um",
@@ -39,16 +39,7 @@ def disk_ok(root):
     return ok
 
 
-def _fapi_get(path, params=None, timeout=10):
-    last_exc = None
-    for base in FAPI_BASES:
-        try:
-            r = download._session().get(f"{base}{path}", params=params, timeout=timeout)
-            r.raise_for_status()
-            return r.json()
-        except Exception as exc:
-            last_exc = exc
-    raise RuntimeError(f"Binance official UM endpoint unavailable: {path}") from last_exc
+from broker._shared.binance_um import fapi_get as _fapi_get
 
 
 def _zip_rows(content, symbol, start_ms, now_ms):
@@ -68,7 +59,7 @@ def _zip_rows(content, symbol, start_ms, now_ms):
                     ts *= 1000
                 if ts < start_ms or ts + 60_000 > now_ms:
                     continue
-                out.append((symbol, "CRYPTO", ts, float(row[1]), float(row[2]), float(row[3]), float(row[4]), float(row[5]), float(row[9]), None))
+                out.append((symbol, store.CRYPTO_EXCHANGE, ts, float(row[1]), float(row[2]), float(row[3]), float(row[4]), float(row[5]), float(row[9]), None))
     return out
 
 
@@ -81,7 +72,7 @@ def fetch_klines(symbol, start_ms, limit=1500):
         }, timeout=10)
         if isinstance(raw, list):
             return [
-                (sym, "CRYPTO", int(k[0]), float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5]), float(k[9]), None)
+                (sym, store.CRYPTO_EXCHANGE, int(k[0]), float(k[1]), float(k[2]), float(k[3]), float(k[4]), float(k[5]), float(k[9]) if k[9] is not None else None, None)
                 for k in raw
                 if int(k[6]) < now_ms
             ]
@@ -102,22 +93,30 @@ def fetch_klines(symbol, start_ms, limit=1500):
         got_month = False
         for mbase in ARCHIVE_UM_MIRRORS:
             url = f"{mbase}/monthly/klines/{sym}/1m/{sym}-1m-{ym}.zip"
-            r = download._session().get(url, timeout=30)
-            if r.status_code == 404:
-                continue
-            r.raise_for_status()
-            for b in _zip_rows(r.content, sym, max(int(start_ms), cur), now_ms):
-                by_ts[b[2]] = b
-            got_month = True
-            break
+            try:
+                r = download._session().get(url, timeout=30)
+                if r.status_code == 404:
+                    continue
+                r.raise_for_status()
+                for b in _zip_rows(r.content, sym, max(int(start_ms), cur), now_ms):
+                    by_ts[b[2]] = b
+                got_month = True
+                break
+            except Exception as exc:
+                logger.warning("monthly zip unavailable %s: %s", url, exc)
         if not got_month and next_month_start > now_ms:
             ds = datetime.fromtimestamp(cur / 1000, timezone.utc).strftime("%Y-%m-%d")
             for mbase in ARCHIVE_UM_MIRRORS:
-                r = download._session().get(f"{mbase}/daily/klines/{sym}/1m/{sym}-1m-{ds}.zip", timeout=20)
-                if r.status_code == 200:
-                    for b in _zip_rows(r.content, sym, max(int(start_ms), cur), now_ms):
-                        by_ts[b[2]] = b
-                    break
+                url = f"{mbase}/daily/klines/{sym}/1m/{sym}-1m-{ds}.zip"
+                try:
+                    r = download._session().get(url, timeout=20)
+                    if r.status_code == 200:
+                        for b in _zip_rows(r.content, sym, max(int(start_ms), cur), now_ms):
+                            by_ts[b[2]] = b
+                        break
+                    r.raise_for_status()
+                except Exception as exc:
+                    logger.warning("daily zip unavailable %s: %s", url, exc)
         cur = next_month_start
     return [by_ts[k] for k in sorted(by_ts)][:int(limit)]
 
@@ -127,110 +126,19 @@ def _apply_oi(conn, symbol, pairs):
         for ts_ms, oi_val in pairs:
             ts = int(ts_ms) // 60_000 * 60_000
             conn.execute(
-                "UPDATE bars SET open_interest=? WHERE symbol=? AND ts=? AND open_interest IS NULL",
-                (float(oi_val), symbol, ts),
+                "UPDATE bars SET open_interest=? WHERE symbol=? AND exchange=? AND ts=? AND open_interest IS NULL",
+                (float(oi_val), symbol, store.CRYPTO_EXCHANGE, ts),
             )
 
 
-def _metrics_ts_ms(raw):
-    s = str(raw or "").strip()
-    if s.isdigit():
-        v = int(s)
-        if v > 10 ** 14:
-            return v // 1000
-        if v < 10 ** 11:
-            return v * 1000
-        return v
-    return int(datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp() * 1000)
-
-
-def _archive_metrics_day(symbol, day_start_ms):
-    ds = datetime.fromtimestamp(day_start_ms / 1000, timezone.utc).strftime("%Y-%m-%d")
-    for mbase in ARCHIVE_UM_MIRRORS:
-        url = f"{mbase}/daily/metrics/{symbol}/{symbol}-metrics-{ds}.zip"
-        try:
-            r = download._session().get(url, timeout=30)
-        except Exception as exc:
-            logger.warning("metrics archive request failed %s: %s", url, exc)
-            continue
-        if r.status_code == 404:
-            return None
-        if r.status_code != 200:
-            logger.warning("metrics archive HTTP %s for %s", r.status_code, url)
-            continue
-        try:
-            out = {}
-            with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
-                names = [n for n in zf.namelist() if n.endswith(".csv")]
-                if not names:
-                    continue
-                with zf.open(names[0]) as fh:
-                    rows = csv.reader(io.TextIOWrapper(fh, encoding="utf-8"))
-                    time_idx, oi_idx = 0, 2
-                    for row in rows:
-                        if not row:
-                            continue
-                        if "create_time" in row[0]:
-                            header = [h.strip() for h in row]
-                            time_idx = header.index("create_time")
-                            oi_idx = header.index("sum_open_interest")
-                            continue
-                        if len(row) <= max(time_idx, oi_idx) or not row[oi_idx].strip():
-                            continue
-                        ts = _metrics_ts_ms(row[time_idx])
-                        if day_start_ms <= ts < day_start_ms + 86_400_000:
-                            out.setdefault(ts, float(row[oi_idx]))
-            return out
-        except Exception as exc:
-            logger.warning("metrics archive parse failed %s: %s", url, exc)
-    return None
+def _archive_metrics_day(symbol, day_ms):
+    from broker._shared.binance_um import archive_metrics_day
+    return archive_metrics_day(symbol, day_ms)
 
 
 def fetch_oi_history(symbol, start_ms, end_ms, period="5m"):
-    sym = str(symbol).strip().upper()
-    out = {}
-    cur = int(start_ms)
-    range_end = min(int(end_ms), int(time.time() * 1000))
-    try:
-        for _ in range(10_000):
-            if cur > range_end:
-                break
-            data = _fapi_get("/futures/data/openInterestHist", {
-                "symbol": sym, "period": period, "startTime": cur, "endTime": range_end, "limit": 500,
-            })
-            if not isinstance(data, list) or not data:
-                break
-            for x in data:
-                if x.get("sumOpenInterest") is not None:
-                    t = int(x["timestamp"])
-                    if int(start_ms) <= t <= range_end:
-                        out[t] = float(x["sumOpenInterest"])
-            nxt = int(data[-1]["timestamp"]) + 1
-            if nxt <= cur:
-                break
-            cur = nxt
-            if len(data) < 500:
-                break
-    except Exception as exc:
-        logger.warning("openInterestHist REST unavailable for %s, trying archive: %s", sym, exc)
-    day_s = (int(start_ms) // 86_400_000) * 86_400_000
-    days = 0
-    while day_s <= range_end:
-        if days >= 3650:
-            raise ValueError(f"OI archive range too long for {sym}")
-        days += 1
-        day_e = min(day_s + 86_400_000 - 1, range_end)
-        seg_s = max(day_s, int(start_ms))
-        cnt = sum(1 for t in out if seg_s <= t <= day_e)
-        expected = max(1, (day_e - seg_s + 1) // 300_000)
-        if cnt * 10 < expected * 7:
-            day_map = _archive_metrics_day(sym, day_s)
-            if day_map:
-                for k, v in day_map.items():
-                    if int(start_ms) <= k <= range_end:
-                        out.setdefault(k, v)
-        day_s += 86_400_000
-    return out
+    from broker._shared.binance_um import fetch_oi_history as _fetch_oi
+    return _fetch_oi(symbol, start_ms, end_ms, period, allow_fallback=False)
 
 
 def _fill_oi_for_range(conn, symbol, start_ms, end_ms, oi_map):
@@ -239,17 +147,17 @@ def _fill_oi_for_range(conn, symbol, start_ms, end_ms, oi_map):
     keys = sorted(oi_map)
     vals = [oi_map[k] for k in keys]
     rows = conn.execute(
-        "SELECT DISTINCT ts FROM bars WHERE symbol=? AND open_interest IS NULL AND ts>=? AND ts<=?",
-        (symbol, int(start_ms), int(end_ms)),
+        "SELECT DISTINCT ts FROM bars WHERE symbol=? AND exchange=? AND ts>=? AND ts<=?",
+        (symbol, store.CRYPTO_EXCHANGE, int(start_ms), int(end_ms)),
     ).fetchall()
     updates = []
     for (ts,) in rows:
-        idx = bisect.bisect_right(keys, ts + 60_000) - 1
-        if idx >= 0 and keys[idx] >= ts - 1_800_000:
-            updates.append((vals[idx], symbol, ts))
+        idx = bisect.bisect_right(keys, ts) - 1
+        if idx >= 0 and 0 <= ts - keys[idx] <= 300_000:
+            updates.append((vals[idx], symbol, store.CRYPTO_EXCHANGE, ts))
     with conn:
         conn.executemany(
-            "UPDATE bars SET open_interest=? WHERE symbol=? AND ts=? AND open_interest IS NULL",
+            "UPDATE bars SET open_interest=? WHERE symbol=? AND exchange=? AND ts=?",
             updates,
         )
 
@@ -267,8 +175,8 @@ def _sync_oi(conn, symbol):
         logger.warning("openInterestHist incremental fill failed for %s: %s", symbol, exc)
     try:
         lo_row = conn.execute(
-            "SELECT MIN(ts), MAX(ts) FROM bars WHERE symbol=? AND open_interest IS NULL",
-            (symbol,),
+            "SELECT MIN(ts), MAX(ts) FROM bars WHERE symbol=? AND exchange=? AND open_interest IS NULL",
+            (symbol, store.CRYPTO_EXCHANGE),
         ).fetchone()
         if lo_row and lo_row[0] is not None:
             oi_map = fetch_oi_history(symbol, int(lo_row[0]), min(int(lo_row[1]) + 60_000, now_ms), "5m")
@@ -276,12 +184,90 @@ def _sync_oi(conn, symbol):
     except Exception as exc:
         logger.warning("openInterest NULL backfill failed for %s: %s", symbol, exc)
     try:
-        snap = _fapi_get("/fapi/v1/openInterest", {"symbol": symbol})
-        last_closed = (now_ms // 60_000 - 1) * 60_000
-        if snap and snap.get("openInterest") is not None:
-            _apply_oi(conn, symbol, [(last_closed, float(snap["openInterest"]))])
+        snap = _fapi_get("/fapi/v1/openInterest", {"symbol": symbol}, allow_fallback=False)
+        cur_bucket = (now_ms // 60_000) * 60_000
+        if snap and snap.get("openInterest") is not None and snap.get("data_source") in (None, "binance"):
+            _apply_oi(conn, symbol, [(cur_bucket, float(snap["openInterest"]))])
     except Exception as exc:
         logger.warning("openInterest snapshot %s unavailable: %s", symbol, exc)
+
+
+def _insert_agg_rows(conn, rows):
+    if rows:
+        with conn:
+            conn.executemany("INSERT OR IGNORE INTO agg_trades VALUES (?,?,?,?,?,?)", rows)
+    return len(rows)
+
+
+def _agg_trades_from_archive(conn, base, sym, start_ms, end_ms, max_days=2, advance_cursor=True):
+    today_start = (int(time.time() * 1000) // 86_400_000) * 86_400_000
+    if start_ms is not None:
+        cur_day = (int(start_ms) // 86_400_000) * 86_400_000
+    else:
+        row = conn.execute(
+            "SELECT MAX(ts) FROM agg_trades WHERE symbol=?", (sym,)
+        ).fetchone()
+        cur_day = (int(row[0]) // 86_400_000) * 86_400_000 if row and row[0] is not None else today_start - max_days * 86_400_000
+    end_day = min(int(end_ms), today_start - 1) if end_ms is not None else today_start - 1
+    total = 0
+    days = 0
+    while cur_day < today_start and cur_day <= end_day and days < max_days:
+        if not disk_ok(base):
+            break
+        ds = datetime.fromtimestamp(cur_day / 1000, timezone.utc).strftime("%Y-%m-%d")
+        day_s = max(cur_day, int(start_ms)) if start_ms is not None else cur_day
+        day_e = min(cur_day + 86_400_000 - 1, end_day)
+        parsed = None
+        not_found = 0
+        for mbase in ARCHIVE_UM_MIRRORS:
+            url = f"{mbase}/daily/aggTrades/{sym}/{sym}-aggTrades-{ds}.zip"
+            try:
+                r = download._session().get(url, timeout=30)
+                if r.status_code == 404:
+                    not_found += 1
+                    continue
+                r.raise_for_status()
+                rows = []
+                with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+                    names = [n for n in zf.namelist() if n.endswith(".csv")]
+                    if not names:
+                        raise ValueError(f"No CSV in aggTrades archive: {ds}")
+                    with zf.open(names[0]) as fh:
+                        for row in csv.reader(io.TextIOWrapper(fh, encoding="utf-8")):
+                            if len(row) < 7 or not row[0].strip().isdigit():
+                                continue
+                            ts = int(row[5])
+                            if ts > 10 ** 14:
+                                ts //= 1000
+                            elif ts < 10 ** 11:
+                                ts *= 1000
+                            if day_s <= ts <= day_e:
+                                is_maker = 1 if str(row[6]).strip().lower() in ("1", "true") else 0
+                                rows.append((sym, int(row[0]), ts, float(row[1]), float(row[2]), is_maker))
+                parsed = rows
+                break
+            except Exception as exc:
+                logger.warning("aggTrades archive fetch/parse failed %s: %s", url, exc)
+                continue
+        if parsed is None:
+            if not_found == len(ARCHIVE_UM_MIRRORS):
+                cur_day += 86_400_000
+                continue
+            break
+        if parsed:
+            _insert_agg_rows(conn, parsed)
+            total += len(parsed)
+            if advance_cursor:
+                max_seen = max(r[1] for r in parsed) + 1
+                old_cur = store.meta_get(conn, f"agg_cursor:{sym}")
+                try:
+                    next_cur = max(int(old_cur), max_seen)
+                except (TypeError, ValueError):
+                    next_cur = max_seen
+                store.meta_set(conn, f"agg_cursor:{sym}", str(next_cur))
+        days += 1
+        cur_day += 86_400_000
+    return total
 
 
 def archive_agg_trades(symbol, start_ms=None, end_ms=None, root=None, conn=None, max_pages=2):
@@ -305,19 +291,24 @@ def archive_agg_trades(symbol, start_ms=None, end_ms=None, root=None, conn=None,
                     params["startTime"] = int(start_ms)
                 if end_ms is not None:
                     params["endTime"] = int(end_ms)
-            trades = _fapi_get("/fapi/v1/aggTrades", params)
+            try:
+                trades = _fapi_get("/fapi/v1/aggTrades", params)
+            except Exception as exc:
+                logger.warning("aggTrades REST unavailable for %s, trying official UM archive: %s", sym, exc)
+                trades = None
+            if trades is None:
+                total += _agg_trades_from_archive(conn, base, sym, start_ms, end_ms, advance_cursor=start_ms is None)
+                break
             if not isinstance(trades, list) or not trades:
                 break
             rows = [
                 (sym, int(t["a"]), int(t["T"]), float(t["p"]), float(t["q"]), 1 if t.get("m") else 0)
                 for t in trades
             ]
-            with conn:
-                conn.executemany("INSERT OR IGNORE INTO agg_trades VALUES (?,?,?,?,?,?)", rows)
-            total += len(rows)
+            total += _insert_agg_rows(conn, rows)
             from_id = int(trades[-1]["a"]) + 1
             if start_ms is None:
-                store.meta_set(conn, f"agg_cursor:{sym}", from_id)
+                store.meta_set(conn, f"agg_cursor:{sym}", str(from_id))
             if len(trades) < 1000 or (end_ms is not None and int(trades[-1]["T"]) >= int(end_ms)):
                 break
         return total
@@ -349,8 +340,7 @@ def _agg_trades_rest_segment(conn, key, sym, seg_s, seg_e, from_id, phase, day_d
         next_fid = last_a + 1
         finished = last_t > seg_e or first_t > seg_e or (len(trades) < 1000 and last_t >= min(seg_e, int(time.time() * 1000) - 5000))
         with conn:
-            if rows:
-                conn.executemany("INSERT OR IGNORE INTO agg_trades VALUES (?,?,?,?,?,?)", rows)
+            _insert_agg_rows(conn, rows)
             conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?,?)",
                          (key, json.dumps({"date": day_ds, "phase": phase, "from_id": None if finished else next_fid})))
         total += len(rows)
@@ -423,7 +413,7 @@ def archive_agg_trades_range(symbol, start_ms, end_ms, root=None, conn=None):
                                 is_maker = 1 if str(row[6]).strip().lower() in ("1", "true") else 0
                                 rows.append((sym, int(row[0]), ts, float(row[1]), float(row[2]), is_maker))
                 with conn:
-                    conn.executemany("INSERT OR IGNORE INTO agg_trades VALUES (?,?,?,?,?,?)", rows)
+                    _insert_agg_rows(conn, rows)
                     conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?,?)",
                                  (key, json.dumps({"date": next_ds, "phase": "archive", "from_id": None})))
                 total += len(rows)
@@ -452,30 +442,41 @@ def archive_agg_trades_range(symbol, start_ms, end_ms, root=None, conn=None):
 def sync_crypto_once(root):
     conn = store.open_db(root, "crypto")
     try:
-        existing = [r[0] for r in conn.execute("SELECT DISTINCT symbol FROM bars").fetchall()]
+        existing = [r[0] for r in conn.execute("SELECT DISTINCT symbol FROM bars WHERE exchange=?", (store.CRYPTO_EXCHANGE,)).fetchall()]
         syms = list(dict.fromkeys(list(CORE_SYMBOLS) + existing))
         now_ms = int(time.time() * 1000)
         for sym in syms:
             if not disk_ok(root):
                 return
-            row = conn.execute("SELECT MAX(ts) FROM bars WHERE symbol=? AND exchange='CRYPTO'", (sym,)).fetchone()
-            cur_ms = int(row[0]) + 60_000 if row and row[0] else now_ms - 3 * 86_400_000
-            for _ in range(3):
-                if cur_ms >= now_ms - 60_000 or not disk_ok(root):
-                    break
-                rows = fetch_klines(sym, cur_ms, 1500)
-                if not rows:
-                    break
-                store.insert_bars(conn, rows)
-                nxt = int(rows[-1][2]) + 60_000
-                if nxt <= cur_ms:
-                    break
-                cur_ms = nxt
-                time.sleep(0.15)
-            _sync_oi(conn, sym)
-            if not cursor_set(conn, sym):
-                store.meta_set(conn, f"agg_cursor:{sym}", _latest_agg_id(sym) or "")
-            archive_agg_trades(sym, root=root, conn=conn, max_pages=2)
+            try:
+                row = conn.execute("SELECT MAX(ts) FROM bars WHERE symbol=? AND exchange=?", (sym, store.CRYPTO_EXCHANGE)).fetchone()
+                cur_ms = int(row[0]) + 60_000 if row and row[0] else now_ms - 3 * 86_400_000
+                for _ in range(3):
+                    if cur_ms >= now_ms - 60_000 or not disk_ok(root):
+                        break
+                    rows = fetch_klines(sym, cur_ms, 1500)
+                    if not rows:
+                        break
+                    store.insert_bars(conn, rows)
+                    nxt = int(rows[-1][2]) + 60_000
+                    if nxt <= cur_ms:
+                        break
+                    cur_ms = nxt
+                    time.sleep(0.15)
+            except Exception as exc:
+                logger.warning("1m klines sync failed for %s: %s", sym, exc)
+            try:
+                _sync_oi(conn, sym)
+            except Exception as exc:
+                logger.warning("openInterest sync failed for %s: %s", sym, exc)
+            try:
+                if not cursor_set(conn, sym):
+                    init_cur = _latest_agg_id(sym)
+                    if init_cur is not None:
+                        store.meta_set(conn, f"agg_cursor:{sym}", str(init_cur))
+                archive_agg_trades(sym, root=root, conn=conn, max_pages=2)
+            except Exception as exc:
+                logger.warning("aggTrades sync failed for %s: %s", sym, exc)
     finally:
         conn.close()
 
@@ -545,18 +546,24 @@ def backfill_1m_range(symbol, start_ms, end_ms, root=None):
     now_ms = int(time.time() * 1000)
     conn = store.open_db(base, "crypto")
     try:
-        bounds = conn.execute(
-            "SELECT MIN(ts), MAX(ts) FROM bars WHERE symbol=? AND ts>=? AND ts<=?",
-            (sym, s_ms, min(e_ms, now_ms - 60_000)),
-        ).fetchone()
-        segments = [(s_ms, min(e_ms, now_ms - 60_000))]
-        if bounds and bounds[0] is not None:
-            segments = []
-            if int(bounds[0]) - 60_000 >= s_ms:
-                segments.append((s_ms, min(e_ms, int(bounds[0]) - 60_000)))
-            tail_s = max(s_ms, int(bounds[1]) + 60_000)
-            if tail_s <= min(e_ms, now_ms - 60_000):
-                segments.append((tail_s, min(e_ms, now_ms - 60_000)))
+        limit_end = min(e_ms, now_ms - 60_000)
+        ts_rows = conn.execute(
+            "SELECT ts FROM bars WHERE symbol=? AND exchange=? AND ts>=? AND ts<=? ORDER BY ts",
+            (sym, store.CRYPTO_EXCHANGE, s_ms, limit_end),
+        ).fetchall()
+        ts_list = [int(r[0]) for r in ts_rows]
+        segments = []
+        if limit_end >= s_ms:
+            if not ts_list:
+                segments = [(s_ms, limit_end)]
+            else:
+                if ts_list[0] > s_ms:
+                    segments.append((s_ms, ts_list[0] - 60_000))
+                for prev_ts, next_ts in zip(ts_list, ts_list[1:]):
+                    if next_ts - prev_ts > 60_000:
+                        segments.append((prev_ts + 60_000, next_ts - 60_000))
+                if ts_list[-1] < limit_end:
+                    segments.append((ts_list[-1] + 60_000, limit_end))
         for seg_s, seg_e in segments:
             cur = seg_s
             for _ in range(10_000):
@@ -576,16 +583,16 @@ def backfill_1m_range(symbol, start_ms, end_ms, root=None):
         try:
             oi_map = fetch_oi_history(sym, s_ms, e_ms, "5m")
             _fill_oi_for_range(conn, sym, s_ms, min(e_ms, now_ms), oi_map)
-            last_closed = (now_ms // 60_000 - 1) * 60_000
-            if s_ms <= last_closed <= e_ms:
-                snap = _fapi_get("/fapi/v1/openInterest", {"symbol": sym})
-                if snap and snap.get("openInterest") is not None:
-                    _apply_oi(conn, sym, [(last_closed, float(snap["openInterest"]))])
+            cur_bucket = (now_ms // 60_000) * 60_000
+            if s_ms <= cur_bucket <= e_ms:
+                snap = _fapi_get("/fapi/v1/openInterest", {"symbol": sym}, allow_fallback=False)
+                if snap and snap.get("openInterest") is not None and snap.get("data_source") in (None, "binance"):
+                    _apply_oi(conn, sym, [(cur_bucket, float(snap["openInterest"]))])
         except Exception as exc:
             logger.warning("backfill OI fill failed for %s (klines already saved): %s", sym, exc)
         row = conn.execute(
-            "SELECT COUNT(DISTINCT ts) FROM bars WHERE symbol=? AND ts>=? AND ts<=?",
-            (sym, s_ms, e_ms),
+            "SELECT COUNT(DISTINCT ts) FROM bars WHERE symbol=? AND exchange=? AND ts>=? AND ts<=?",
+            (sym, store.CRYPTO_EXCHANGE, s_ms, e_ms),
         ).fetchone()
         return int(row[0] or 0) if row else 0
     finally:

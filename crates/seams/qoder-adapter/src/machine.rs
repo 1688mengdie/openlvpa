@@ -11,7 +11,7 @@ use std::path::PathBuf;
 ///
 /// Read/write failures are non-fatal: the generated value is still returned so
 /// callers can sign a request, and a later run retries persistence.
-pub fn qoder_machine_id() -> String {
+pub(crate) fn qoder_machine_id() -> String {
     let Some(path) = machine_id_path() else {
         return new_uuid_v4();
     };

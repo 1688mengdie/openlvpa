@@ -4,7 +4,7 @@
 
 OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包（基于 OpenBitFun 与 OpenAlgo 的开源汉化与整合发行包）**，属社区/第三方维护的开源软件汉化整合发行，不是 OpenBitFun 或 OpenAlgo 上游官方发行版，与上游作者无隶属、赞助或背书关系。OpenLVPA `0.0.1` 是整合包自身的发行版本号，底座为 OpenBitFun（NSH 2.0.0 内核基线）与 OpenAlgo；原生能力来自两套上游，本整合包的贡献为汉化与多语词表扩展、OpenAlgo 原生内置 MiniApp 整合与桥接、国内期货/加密数据源适配及多 Agent 量化会话链路整合。完整边界见 [DISCLAIMER.md](../DISCLAIMER.md) 与文末许可文件。
 
-本地图是 OpenLVPA 汉化整合包文档的唯一导航中心：先按主题分组找到对应文档，再进入正文查阅操作步骤与契约说明。文中所有界面入口、端口、目录、工具数与接口路径均以合成后成品源码为准。
+本索引是 OpenLVPA 汉化整合包文档的唯一导航中心：先按主题分组找到对应文档，再进入正文查阅操作步骤与契约说明。文中所有界面入口、端口、目录、工具数与接口路径均以合成后成品源码为准。
 
 ## 入门与安装
 
@@ -30,7 +30,7 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包（基于 O
 | [agent/multi-agent-trading-workflow.md](agent/multi-agent-trading-workflow.md) | 单级别量价时空分析到跨级别收敛、风控复核与人工呈报的端到端会话流程 |
 | [crates/seams/edge/assets/agents/](../crates/seams/edge/assets/agents/) | 5 个内置量化军团角色 `.md` 唯一来源目录（自动释放到用户级 `agents/`） |
 
-本地中文新手入门资料库：随内置技能 `quant-onboarding` 释放到 `%APPDATA%\openbitfun\skills\.system\quant-onboarding\references\`（24 篇中文教程 + `index.json`，离线可读），也可在 NSH「关于」弹窗点击「本地中文资料」「OpenAlgo 官方文档」「OpenVarsity 官方教程」三个按钮进入；逐篇清单与许可说明见 [agent/openalgo-native-conversion.md](agent/openalgo-native-conversion.md) 第 5.4 节。
+本地中文新手入门资料库：随内置技能 `quant-onboarding` 释放到 `%APPDATA%\openbitfun\skills\.system\quant-onboarding\references\`（24 篇中文教程 + `index.json`，离线可读），也可在 NSH「关于」弹窗点击「本地量化新手资料（打开目录）」（`about.quantGuideLocal`，经 `openLocalGuideFolder` 调 `get_skill_configs` 定位 `quant-onboarding` 技能目录后，用原生命令 `reveal_in_explorer` 打开其 `references` 目录）、「OpenAlgo 官方文档」（`about.openalgoDocs`，经原生 `openUrl` 打开 `https://docs.openalgo.in`）与「OpenVarsity 官方教程」（`about.openalgoLearn`，经原生 `openUrl` 打开 `https://www.openalgo.in/learn`）三个按钮进入；逐篇清单与许可说明见 [agent/openalgo-native-conversion.md](agent/openalgo-native-conversion.md) 第 5.4 节。
 
 ## 策略与指标
 
@@ -49,6 +49,7 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包（基于 O
 | [remote-i18n-ops/i18n.md](remote-i18n-ops/i18n.md) | 原生 `zh-CN`/`zh-TW`/`en-US` 多语切换机制与只扩 `locales.json` 词表的规范方法 |
 | [remote-i18n-ops/directories-and-backup.md](remote-i18n-ops/directories-and-backup.md) | 用户配置目录契约、`.env` 与 `openalgo.db` 密钥绑定、重释放保留清单与备份/升级/重置边界 |
 | [remote-i18n-ops/troubleshooting-and-faq.md](remote-i18n-ops/troubleshooting-and-faq.md) | 覆盖 MCP、MiniApp 释放、后端日志、券商会话、OI/delta、超时、进程、IST 时区与远控的故障排查 FAQ |
+| [reference/openalgo-broker-contracts-and-session-chain.md](reference/openalgo-broker-contracts-and-session-chain.md) | 券商插件契约、登录与外部 OAuth 会话链、MCP stdio 契约、i18n 机制与种子转换审计表源码级参考 |
 
 ## 发行与合规
 

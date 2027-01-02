@@ -16,7 +16,7 @@ OpenScript 是 OpenAlgo 原生内置的图表脚本语言，支持在浏览器�
 
 文件名约束：名称不超过 64 个字符，首字符须为字母或数字，其余可含字母、数字、点 `.`、横线 `-`、下划线 `_`；源码大小上限 **256 kB**（`openscriptFiles.ts:437–456`）。
 
-**重释放会被清理**：`strategies/openscript/` 目录、`openscript_run_configs.json` 与 `openscript_runner_schedules.json` 都不在 `builtin/mod.rs:196` 的 `KEEP = [".env", "data", "db", "keys", "storage.json"]` 里，也不在 `app/strategies/indicators/` 豁免内。**自写 OpenScript 脚本的权威母本必须另存到 `<MiniApp根>/app/data/openscript-master/`（`app/data/` 在 `KEEP` 内保留）或外部仓库**，重释放后再拷回 `app/strategies/openscript/` 并在编辑器打开编译保存。详见 [目录与备份](../remote-i18n-ops/directories-and-backup.md)。
+**重释放守卫保护、不会被覆盖**：`builtin/mod.rs` 的 `openalgo_user_path` 守卫保护 `app/` 下第一层目录 `strategies` 整个子树，因此 `strategies/openscript/` 目录以及 `strategies/` 下 `openscript_run_configs.json`、`openscript_runner_schedules.json` 等运行与调度配置文件在 `openalgo_sync_tree` 同步时**全部跳过，不被覆盖**（同步流程本身也只覆盖同名文件、不删除用户多余文件）。重要脚本与运行配置仍建议定期备份到 `<MiniApp根>/app/data/` 或外部仓库以防误删与磁盘故障。详见 [目录与备份](../remote-i18n-ops/directories-and-backup.md)。
 
 ## 2. 语法契约：版本头是 `version 1`
 
@@ -72,13 +72,13 @@ if crossDown(fast, slow)
 - **数量按整手（units/lots）**：服务端 runner 只接受整数手数/单位下单，拒绝按金额或净值百分比 sizing 的订单。
 - **合约与周期不可原地改**：修改部署的标的或周期应视为一次新部署。
 - **inputs 启动时读取**：改部署参数 `inputs` 后须重启该部署才会生效。
-- **运行比浏览器标签页活得久**：关闭网页或刷新页面**不会**停止服务端部署的策略。
+- **运行生命周期独立于浏览器标签页**：关闭网页或刷新页面**不会**停止服务端部署的策略。
 
 ### 生命周期按钮语义
 
 - **Pause**：结束运行进程，**保留账户已有持仓不平仓**。
-- **Stop**（界面弹确认）：调 `POST /close/<deployment>` 平掉本部署持仓并停止运行（兼容旧路由 `/stop/` 只是 pause 的别名，不要指望它平仓）。
-- **Remove**：只删除已停止部署的配置与调度记录，**不平仓**。删配置前先确认持仓已处理。
+- **Stop**（界面弹确认）：调 `POST /close/<deployment>` 平掉本部署持仓并停止运行（兼容旧路由 `/stop/` 只是 pause 的别名，该路由不会平仓）。
+- **Remove**：只删除已停止部署的配置与调度记录，**不平仓**。删除配置前须先确认持仓已处理。
 - **运行中切换模式保护**：若持仓期间全局 Analyzer/Live 目的地发生切换，runner 会拒发下一笔订单并停止运行，要求人工核对持仓与目的地后再处理（`docs/openscript.md:354–358`）。
 
 ## 5. 沙箱安全模型与路由边界
@@ -102,12 +102,12 @@ if crossDown(fast, slow)
 |:--|:--|
 | 目录有 `.oscript` 但没有对应 `.program.json` | 上次保存编译未通过；回编辑器查看行号诊断，修正语法后 `Ctrl+S` 重新编译保存 |
 | 保存失败 / 返回 409 冲突 | `.program.json` 里 `source.hash` 与源码文本不匹配（如外部手改文件未重编）；在编辑器内重新编译并保存 |
-| `Run on chart` 有信号但账户没单 | 正常现象：`Run on chart` 只是历史回测，本来就不下单；要下单须显式 `Deploy` 后 `Start` |
+| `Run on chart` 有信号但账户没单 | 正常现象：`Run on chart` 仅执行历史回测，不产生委托；下单须显式 `Deploy` 后 `Start` |
 | `Start live` 失败或一直不下单 | 依次检查：右上角 Live/Analyzer badge 是否符合预期、OpenAlgo 券商会话是否已登录有效、`product` 是否在 `CNC`/`NRML`/`MIS`、数量是否为正整数手、inputs 是否已在重启部署后刷新 |
 | 改了 inputs 没反应 | inputs 只在启动时读取，修改后须停止并重新 `Start` 该部署 |
-| 点 `Pause` 或 `Remove` 后持仓还在 | `Pause` 与 `Remove` 本来就不平仓；确认风险后使用 `Stop`（Close and stop）或手动平仓 |
-| 定时调度不触发 | 检查时间是否误填成北京时间（应按 IST 减 2.5 小时）、`stop_time` 是否早于 `start_time`、当日是否交易所节假日（用 `get_holidays`/`check_holiday` 核对） |
-| 升级后脚本不见了 | 重释放清理了 `app/strategies/openscript/`；从 `app/data/openscript-master/` 母本备份复制回去并重新编译保存 |
+| 点 `Pause` 或 `Remove` 后持仓还在 | `Pause` 与 `Remove` 均不平仓；确认风险后使用 `Stop`（Close and stop）或手动平仓 |
+| 定时调度不触发 | 检查时间是否误填为北京时间（应按 IST 减 2.5 小时）、`stop_time` 是否早于 `start_time`、当日是否交易所节假日（用 `get_holidays`/`check_holiday` 核对） |
+| 升级后脚本不见了 | `app/strategies/openscript/` 受守卫保护不会被重释放清理；请排查是否被误删、整目录重置或放在其它目录，再从外部备份恢复或在 Scripts 界面重新保存编译 |
 
 ## 相关文档
 

@@ -1,9 +1,10 @@
 # 仪表盘总览与 API Key 管理
 
 > - 来源：`docs/userguide/07-dashboard-overview/README.md` 与 `docs/userguide/09-api-key-management/README.md`
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/main/docs/userguide/07-dashboard-overview/README.md`、`https://github.com/marketcalls/openalgo/blob/main/docs/userguide/09-api-key-management/README.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/07-dashboard-overview/README.md`、`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/09-api-key-management/README.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
+> - 整理入库日期：2026-12-31
+> - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
 > - 许可：`AGPL-3.0-only`
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。
 
@@ -59,7 +60,7 @@
 - 把 Key 当交易密码对待：存进密码管理器或环境变量（如 `OPENALGO_API_KEY`）。
 - 绝不提交进 git、贴到公开 Issue/群聊/截图里，也不要写进给 AI 的公开提示词模板。
 - 怀疑泄露立即在 `/apikey` 点重新生成。**重新生成立即作废旧 Key，没有宽限期、也不支持一个用户同时挂多把有效 Key**。
-- 轮换后必须同步更新：所有 Webhook、Python 策略、SDK 客户端、Excel 配置以及 OpenBitFun 里的 OpenAlgo MCP 配置（`args` 中的 Key 参数），改完 MCP 记得在设置界面重连。验证顺序：先调只读接口，再在 Analyzer 模式测下单行为。
+- 轮换后必须同步更新外部客户端与 Webhook、Python 策略、SDK 客户端、Excel 配置中的 Key。OpenBitFun 预置的 OpenAlgo MCP 无需改配置（`args` 为 `[<释放目录>/openalgo_start.py, "--mcp", "<释放目录>/app/mcp/mcpserver.py"]`，不含 Key），在原生 MCP 设置界面重连即可由 `run_mcp` 启动时自动从数据库读取最新 Key。验证顺序：先调只读接口，再在 Analyzer 模式测下单行为。
 
 ### 怎么用 Key 调接口
 
@@ -78,7 +79,7 @@
 }
 ```
 
-在 OpenLVPA 的 MiniApp 页面内，原生桥接层会自动为未带 `apikey` 的 `POST /api/v1/*` 请求补上当前会话的 API Key，但外部 Python 脚本与 curl 调用必须自己带。
+在 OpenLVPA 的 MiniApp 页面内，`worker.js` 桥接层负责维护会话 Cookie 与 CSRF Token，不会自动补 `apikey`；`apikey` 由前端各 API 调用点从 `useAuthStore.apiKey` 显式携带，外部 Python 脚本与 curl 调用也必须自己带。
 
 Python 官方 SDK（`openalgo` 包）示例（**注意 host 端口要换成你实例 `openalgo-runtime.json` 里的实际 `port`，不要照抄 5000**）：
 

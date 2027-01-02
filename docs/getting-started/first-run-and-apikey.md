@@ -1,21 +1,21 @@
 # 首次运行：OpenAlgo MiniApp、`/setup` 与 API Key
 
-本篇带你完成从打开 OpenAlgo MiniApp、创建管理员账户、生成 API Key 到切换简体中文/繁体中文/英文的完整首启流程。
+本篇说明从打开 OpenAlgo MiniApp、创建管理员账户、生成 API Key 到切换简体中文/繁体中文/英文的完整首启流程。
 
 ## 1. 打开 OpenAlgo MiniApp
 
 ### 1.1 从哪里打开
 
 1. 启动 NSH 桌面端，在左侧主侧边栏点击「空间」（内置 MiniApp 列表）。
-2. 在应用列表中找到 **OpenAlgo 算法交易**（英文：`OpenAlgo Algorithmic Trading`），点击卡片即可在内嵌视图打开；也可以通过卡片菜单在独立原生窗口中打开（方便多屏看盘）。
-3. 若你经常看盘，可在卡片菜单中选择固定/置顶，或添加到系统启动器；以后从侧边栏快捷方式直接打开同一个 MiniApp。
+2. 在应用列表中找到 **OpenAlgo 算法交易**（英文：`OpenAlgo Algorithmic Trading`），点击卡片即可在内嵌视图打开；也可以通过卡片菜单在独立原生窗口中打开（便于多屏查看行情）。
+3. 若需频繁查看行情，可在卡片菜单中选择固定/置顶或添加到系统启动器，之后从侧边栏快捷方式打开同一 MiniApp。
 
-### 1.2 首次打开时后台发生了什么（无需手工干预）
+### 1.2 首次打开时的后台启动流程（无需手工干预）
 
 1. 宿主加载 `<MiniApp根>\source\worker.js` 启动 JS worker，并执行释放后的 `ui.js` 引导壳。
 2. 引导壳通过 `window.app.shell.exec(['python/python.exe', 'openalgo_start.py'])` 调用 MiniApp 自带的托管 Python 启动后端，工作目录设为 MiniApp 根目录（后端进程内部再切到 `app/`）。
 3. 后端是 Flask-SocketIO 服务，通过 `free_port()` 向操作系统申请一个 **127.0.0.1 上的动态空闲端口**（每次启动由 OS 分配，**不是固定 `18741`，没有本地 HTTP 反向代理，也没有 `proxy_port`**）。实际端口记录在 `<MiniApp根>\openalgo-runtime.json` 的 **`port`** 字段中。
-4. 前端界面的 `/api/v1/*`、XHR、SSE、WebSocket 与指标数据请求全部由 `entry.tsx` 桥转换为 `window.app.call('http', ...)`，交给桌面宿主机上的 `worker.js` 代为访问 `127.0.0.1:<port>`，自动附带会话 Cookie 与 CSRF Token，并给未带 `apikey` 的 `POST /api/v1/*` 自动补当前会话的 `api_key`。
+4. 前端界面的 `/api/v1/*`、XHR、SSE、WebSocket 与指标数据请求全部由 `entry.tsx` 桥转换为 `window.app.call('http', ...)`，交给桌面宿主机上的 `worker.js` 代为访问 `127.0.0.1:<port>`，`worker.js` 的 `sendNative`/`makeHeaders` 自动附带会话 Cookie，并对非 GET/HEAD/OPTIONS 请求附带 `X-CSRFToken`（遇到 403 或 CSRF 400 时刷新 CSRF Token 并重试一次）；桥本身不注入 `apikey`，上游 `apiClient` 请求拦截器也只透传 `config`。请求所需的 `apikey` 由各业务调用点从 `useAuthStore.apiKey`（经 `/auth/session-status` 同步）显式携带。
 
 因此：
 - **没有悬浮控制窗**：界面不会浮出「启动 OpenAlgo」「停止后端」悬浮窗，也不提供私开端口或私有 HTTP 服务。
@@ -35,7 +35,7 @@
 | Password（密码） | **至少 8 个字符**，且必须同时包含**大写字母、小写字母、数字**，以及 `!@#$%^&*` 中的一个**特殊字符** |
 | Confirm password（确认密码） | 与密码完全一致 |
 
-点击创建账户后登录进入 Dashboard（仪表盘）。请妥善记住密码；不要把账户密码写进提示词或截图发给别人。
+点击创建账户后登录进入 Dashboard（仪表盘）。妥善保管密码；不要将账户密码写入提示词或截图外发。
 
 > 注意：OpenAlgo 的登录密码和 `/apikey` 生成的 API Key 是两回事，券商接口密钥又是第三套凭据。三者分别管理。
 
@@ -48,39 +48,40 @@
 
 详细券商差异（掘金 `gmterm-serv`、天勤 `TqKq`/`TqAccount`、公共源与加密源）见 [券商与数据源全景](brokers-and-data.md)。
 
-## 4. `/apikey` 生成 OpenAlgo API Key
+## 4. `/apikey` 查看与生成 OpenAlgo API Key
 
-1. 登录状态下打开个人资料菜单（Profile）中的 **API Key**，或直接点击界面内导航到 `/apikey`。
-2. 若尚未生成过密钥，点击生成按钮；已生成则页面显示当前 64 位十六进制 API Key（由服务器生成 32 字节随机数并 hex 编码）。
-3. 复制并保存到密码管理器或安全的本地笔记中。
+1. 在 `/setup` 创建管理员账户时，上游 `blueprints/core.py` `setup()` 已自动调用 `upsert_api_key` 为管理员生成平台 API Key（64 位十六进制字符串，由 32 字节安全随机数 hex 编码），无需额外手工生成即可使用。
+2. 登录状态下打开个人资料菜单（Profile）中的 **API Key**，或直接导航到 `/apikey` 页面，即可查看当前 Key 并点击复制。
+3. 如怀疑泄露需要轮换，在该页面点击重新生成按钮。
 
 API Key 的两个主要用途：
 
-- **REST `/api/v1/*` 调用**：多数公开接口在 JSON 请求体中携带 `"apikey": "<64位密钥>"` 字段（不是统一靠 `Authorization` 头）。在 MiniApp 页面内调用时，`worker.js` 会自动补会话 `api_key`。
-- **MCP stdio 连接参数**：上游 `mcpserver.py` 从命令行位置参数读取 `sys.argv[1]`（API Key）与 `sys.argv[2]`（`http://127.0.0.1:<port>`），这两项由宿主 `prepare_openalgo_mcp` 在启动时自动注入，预置配置的 `args` 里只写脚本路径。完整 MCP 模板与排错见 [OpenAlgo MCP 配置](../agent/openalgo-mcp.md)。
+- **REST `/api/v1/*` 调用**：多数公开接口在 JSON 请求体中携带 `"apikey": "<64位密钥>"` 字段（不是统一靠 `Authorization` 头）。在 MiniApp 页面内，前端原生 `apiClient` 从 `useAuthStore.apiKey` 显式携带 `apikey`（`AuthSync`/`syncBrokerSession` 会从 `/auth/session-status` 同步会话 `api_key`），`worker.js` 桥不额外注入 `apikey`。
+- **MCP stdio 连接参数**：预置配置的 `args` 为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]`（不含明文 Key 或端口）。每次拉起 MCP 进程时，启动包装器 `openalgo_start.py` 的 `run_mcp` 会从 `<MiniApp根>/openalgo-runtime.json` 读取当前 `port` 并探活 `/health/status`，再从本地 `app/db/openalgo.db` 的 `api_keys` 表解密平台 API Key，设置好 `sys.argv` 后同进程运行 100% 未修改的原生 `mcpserver.py`（原生 `mcpserver.py` 要求 `sys.argv[1]` 为 Key、`sys.argv[2]` 为 host URL，本身不读 `API_KEY` 环境变量；平台 API Key 也不在 `app/.env` 里，`.env` 存的是 `API_KEY_PEPPER`/`FERNET_SALT` 等数据库加密密钥）。完整 MCP 模板与排错见 [OpenAlgo MCP 配置](../agent/openalgo-mcp.md)。
 
 ### 安全与覆盖规则
 
-- **重新生成即作废旧 Key**：每个用户只有一条当前有效记录，重新生成后旧 Key 立即无法通过鉴权。预置 MCP 不写明文 Key，`prepare_openalgo_mcp` 在启动时自动解密读取；轮换 Key 后在 MCP 设置重连 `openalgo`（或下次 MiniApp 后端自启完成自动重连）即生效，无需手改 `args`。
+- **重新生成即作废旧 Key**：每个用户只有一条当前有效记录，重新生成后旧 Key 立即无法通过鉴权。预置 MCP 不在配置里写明文 Key，由 `openalgo_start.py --mcp` 在每次 MCP 进程启动时从本地数据库动态解密读取；轮换 Key 或完成建号取 Key 后，在原生 MCP 设置界面重连 `openalgo`（或重启宿主）即生效，无需手改 `args`。
 - **订单模式（Order Mode）**：API Key 页面还可设置 `auto` 或 `semi_auto`：
   - `auto`：符合条件的请求立即进入当前生效的模拟（Analyzer）或实盘链路执行。
   - `semi_auto`：符合条件的实盘下单请求进入 **Action Center（操作中心）** 等待人工审批后才发单；`semi_auto` 下 API 也不能切换 Analyzer 开关，必须在已登录 UI 顶部手动切换。
-- **永不外泄**：不要把 API Key 写进公开 Issue、仓库文件、截图或群聊；怀疑泄露立即到 `/apikey` 重新生成。
+- **保密要求**：不得将 API Key 写进公开 Issue、仓库文件、截图或群聊；怀疑泄露立即到 `/apikey` 重新生成。
 
 ## 5. 切换简体中文 / 繁体中文 / 英文
 
-OpenAlgo MiniApp 复用 OpenBitFun 内置 MiniApp 的**原生多语机制**，不注入第三方翻译脚本：
+OpenAlgo MiniApp 复用 OpenBitFun 内置 MiniApp 的**原生多语机制**（宿主桥 `window.app.locale`、`window.app.onLocaleChange` 与 `meta.json` `i18n.locales`），不注入运行时 DOM 翻译脚本：
 
 1. 在 NSH 主窗口打开 **设置 → 通用**，找到 **界面语言**（`settings.language.title`）。
 2. 选择：
    - `简体中文`（`zh-CN`）
    - `繁體中文`（`zh-TW`）
    - `English`（`en-US`）
-3. 宿主会把新的 locale 通过 `localeChange` 事件实时推入 MiniApp 窗口：MiniApp 的 `Host` 组件监听 `w.app.onLocaleChange` 更新 `w.app.locale`，并按 locale 重挂载 React 根组件。界面中在构建期经 Babel 提取的 JSX 显示文本会调用 `globalThis.__openalgoT("<英文原文>")` 从 `locales.json` 词表取词，无需重启后端；若个别已缓存视图未立即重绘，刷新 MiniApp 界面或重开窗口即可。
+3. 宿主 `src/nsh-ui/src/spaceFrame.ts` 的 `SpaceFrameSession` 通过模块级 `liveSpaceSessions` 集合与单一 `effect` 监听 `currentLocale()`，向所有存活 MiniApp 会话推送 `localeChange` 事件（`pageLoaded` 就绪与 `openbitfun/request-locale` 时也会回应当前 locale）。
+4. MiniApp 壳层入口 `scripts/openalgo-miniapp-entry.tsx` 直接导入由种子 `locales.json` 生成的临时模块 `.miniapp-locales-data`（词表共 14423 键，含 `en-US`/`zh-CN`/`zh-TW`），词表随单文件入口内联打包进 `ui.js`，运行期不读取独立的 `locales.json` 文件（用户释放目录根也不写入该文件）。壳层 `t(key)` 调用宿主原生 `window.app.t(ROWS[key], key)` 查词，其回退顺序为：当前 locale 精确命中 `table[_locale]` → `_locale` 以 `zh` 开头时回退 `zh-CN`（`zh-TW` 已在前一步精确命中）→ `en-US` → `zh-CN` → 词表行首个值 → `fallback`（壳层传入英文 key）。壳层根组件 `Host` 在挂载时用一次 `useEffect` 订阅 `window.app.onLocaleChange`，语言变化时回调更新组件内 locale state 触发壳层原地重渲染（不重建根组件 key、不重建 iframe、不重启后端）。多语覆盖壳层（文档与免责声明入口、后端状态与连接提示横幅等）与构建期经 `miniappI18nPlugin` 转换的业务白名单展示位（组件内 `JSXText`、原生 `title`/`placeholder`/`aria-label`/`alt`/`label`、白名单自定义组件 `label`/`placeholder` 及 `toast`/`alert` 首个字符串实参），统一调用宿主 `window.app.t` 查词。转换后的业务组件从 `virtual:openalgo-i18n` 导入 `t`/`useT` 并在组件体内调用一次 `useT()`（内部 `useContext(LocaleContext)`），`Host` 通过 `<LocaleContext.Provider value={locale}>` 下发最新语言，Context 更新穿透 `React.memo` 触发消费组件原地重渲染，不卸载重挂 `<App />`，保留路由与局部 state。业务枚举与逻辑字面量（`'BUY'`/`'LIMIT'`、`value` 等）不改写；10 个词义歧义键（`Open`/`Close`/`Day`/`Week`/`Month`/`Year`/`High`/`Low`/`Change`/`Exit`）及菜单对象 `label`、模块顶层常量 JSX、class `render`、非白名单自定义组件属性等位置保持上游英文原文。
 
 词表位置与扩充方法见 [多语与词表扩展](../remote-i18n-ops/i18n.md)。
 
-## 6. 黄金 5 分钟首启检查清单
+## 6. 首启检查清单
 
 按顺序逐项打勾，全部通过说明 MiniApp 运行链路正常：
 
@@ -92,9 +93,9 @@ OpenAlgo MiniApp 复用 OpenBitFun 内置 MiniApp 的**原生多语机制**，�
 - [ ] **行情握手可用**：选择一个免密公共源（如 `cnhistory` 或 `binance`）完成券商登录，合约搜索能返回结果。
 - [ ] **确认处于安全模式**：开始任何下单尝试前先开启 Analyzer 模拟模式并核对 `Analyze` 徽标，Agent 侧 MCP 默认配置 `OPENALGO_MCP_READ_ONLY=1`。
 
-## 常见卡点与下一步
+## 常见问题与后续步骤
 
-- `/setup` 密码总提示不符合要求：检查长度是否满 8 位，是否同时包含大小写字母、数字和 `!@#$%^&*` 中的符号（不要用全角符号）。
+- `/setup` 密码提示不符合要求：检查长度是否满 8 位，是否同时包含大小写字母、数字和 `!@#$%^&*` 中的符号（不要用全角符号）。
 - 页面一直停在加载或启动报错：查看 `<MiniApp根>\logs\server.log` 与 `<MiniApp根>\logs\supervisor.log`，对照 [故障排查与 FAQ](../remote-i18n-ops/troubleshooting-and-faq.md)。
 - 下一步：
   - 配置行情与券商：[券商与数据源全景](brokers-and-data.md)

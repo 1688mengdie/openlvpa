@@ -1,9 +1,10 @@
 # 图表终端（`/charts`）使用指南：布局、OI、模板与回放边界
 
 > - 来源：`docs/userguide/32-charting-terminal/README.md`
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/main/docs/userguide/32-charting-terminal/README.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/32-charting-terminal/README.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
+> - 整理入库日期：2026-12-31
+> - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
 > - 许可：`AGPL-3.0-only`
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。文中示例若出现上游默认股票（如 NSE/BHEL），在 OpenLVPA 国内使用中请替换为自己的合约。
 

@@ -1,13 +1,3 @@
-//! User-side stream adapter (OUTSIDE the upstream git tree).
-//!
-//! Purpose: repair `finish_reason: ""` frames emitted by CodeBuddy.
-//!
-//! Why unconditional: the OpenAI wire contract only ever carries `null` or a
-//! documented terminal reason on a terminal frame. An empty / whitespace-only
-//! string is therefore a protocol deviation, never a legitimate terminal
-//! signal, for ANY OpenAI-compatible provider. Cleaning it unconditionally
-//! needs no provider id, no URL match, and no kernel signature change.
-
 use std::collections::HashMap;
 use std::sync::{
     Mutex, OnceLock,
@@ -85,13 +75,6 @@ const IDENTITY_HEADER_NAMES: [&str; 6] = [
 /// would also match a hostile URL that merely embeds the host in its path,
 /// query, userinfo, or as a suffix domain. Implemented without a URL crate so
 /// this adapter keeps its dependency set and cycles unchanged.
-///
-/// Credential policy on the host side hangs off this predicate: the gateway
-/// authenticates with a COSY signature whose header family already carries
-/// `Authorization: Bearer COSY.<jwt>`, so the host must suppress its ordinary
-/// `Bearer <api-key>` for this host. Emitting both would leave two
-/// `Authorization` values on one request (`RequestBuilder::header` appends),
-/// which the gateway answers with 400.
 pub fn is_codebuddy_url(url: &str) -> bool {
     let trimmed = url.trim();
     // Strip the scheme; without one there is no URL to anchor.
@@ -123,7 +106,7 @@ fn configured_value<'a>(
     name: &str,
 ) -> Option<&'a str> {
     custom_headers
-        .and_then(|headers| headers.get(name))
+        .and_then(|headers| headers.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value))
         .map(|value| value.trim())
         .filter(|value| !value.is_empty())
 }
@@ -176,10 +159,6 @@ struct TurnStateMap {
 }
 
 /// Values that stay constant for every request of one user turn: the request
-/// group id, the trace id, and the parent span id. The official CLI keeps all
-/// three stable across a turn (captured: `captured-multi.jsonl`), while the
-/// span id keeps identifying the individual request and is therefore minted
-/// per call instead of living here.
 #[derive(Clone)]
 struct TurnState {
     conversation_request_id: String,
@@ -258,16 +237,6 @@ impl AnonymousIdentity {
     }
 }
 
-/// `len` lowercase hex chars of entropy from the wall clock plus an atomic
-/// counter, so consecutive calls on the same millisecond still differ without
-/// new deps.
-///
-/// The state is an LCG whose low bits have a short period: taking the low
-/// nibble directly per position made `out[i] == out[i + 16]` always hold
-/// (period-16 collision, half the entropy wasted). Fixed by shifting the
-/// whole state by a per-position amount before taking the low nibble, then
-/// folding the counter in, so every nibble draws from a different slice of
-/// the state and no two positions 16 apart coincide.
 fn random_hex(len: usize) -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
@@ -284,9 +253,6 @@ fn random_hex(len: usize) -> String {
         state = state
             .wrapping_mul(6364136223846793005)
             .wrapping_add(1442695040888963407);
-        // Shift the full state by a position-dependent amount before taking
-        // the low nibble, then fold the counter in. This keeps positions 16
-        // apart from sharing the same low-bit slice of the LCG.
         let shifted = state >> ((index % 13) * 5);
         let mixed = (shifted & 0x0F) ^ ((counter >> (index % 16 * 4)) & 0x0F);
         *byte = HEX[mixed as usize & 0x0F];
@@ -438,8 +404,6 @@ pub(crate) fn codebuddy_request_headers(
     // is never weaker than the gate it guards.
     debug_assert!(is_codebuddy_url(url));
     let custom = config.custom_headers.as_ref();
-    // Wire order mirrors captured-multi.jsonl (official CLI 2.148.0), with the
-    // header set unchanged through the installed 2.151.0 CLI.
     let mut headers: Vec<(&'static str, String)> = Vec::with_capacity(40);
 
     // --- transport + stainless telemetry ---
@@ -482,8 +446,6 @@ pub(crate) fn codebuddy_request_headers(
             .to_string(),
     ));
     headers.push(("X-CodeBuddy-Request", "1".to_string()));
-    // Added by official CLI 2.148.0 (absent from the 2.147.0 capture); still
-    // present on the installed 2.151.0 CLI, carrying `true` on every request.
     headers.push(("X-Private-Data", DEFAULT_PRIVATE_DATA.to_string()));
     headers.push(("X-Api-Key", config.api_key.clone()));
     // Conversation request id: backend usage-stats aggregation key. Official
@@ -513,12 +475,6 @@ pub(crate) fn codebuddy_request_headers(
     headers.push(("X-Agent-Type", DEFAULT_AGENT_TYPE.to_string()));
 
     // --- trace propagation set (W3C traceparent + B3 multi-header) ---
-    // Official CLI semantics (captured: `captured-multi.jsonl`, three requests
-    // of one turn): the trace id and the parent span id are constant within a
-    // turn, while the span id identifies the individual request and changes
-    // every time. The turn-stable pair comes from the same turn fingerprint as
-    // the request-group id above, so one turn yields one trace; custom headers
-    // keep their override-everything semantics.
     let (trace_id, parent_span_id) = codebuddy_turn_trace(request_body);
     let trace_id = configured_value(custom, "X-B3-TraceId")
         .unwrap_or(&trace_id)

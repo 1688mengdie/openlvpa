@@ -1,77 +1,482 @@
-# OpenScript 常见陷阱与编译诊断码
+<!-- 来源：OpenAlgo .claude/skills/openscript/reference/pitfalls.md；Copyright OpenAlgo contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo） -->
 
-按危害排序：前半部分是「编译能过、能出报告，但跑的是另一个策略」的静默错误；后半部分是警告与编译器直接拒绝的错误码。排查时以诊断码为准，提示文案可能随小版本微调。
+# What goes wrong, and what the compiler says about it
 
-## 一、编译通过但策略跑错的坑
+Every entry here was hit while writing the files in `examples/` or arrived
+with a compiler upgrade. None is hypothetical, and each names the diagnostic
+code you will actually see, because a code is a promise and the wording around
+it is allowed to improve.
 
-### 1. `buy`/`sell` 按数量增减仓位，不设方向
-持多 1 手时写 `sell(qty = lots)` 结果是**空仓**，不会开空，权益曲线看起来还很正常（只是从不吃空单）。
-正确反手写法（两者不同，见 `strategies.md`）：
-```text
-buy(qty = lots + abs(pos.size), tag = "Up")   // 一张单，目标净仓 lots
-order.reverse()                               // 两张单，新仓 = 旧仓原数量
+`check-pitfalls.mjs` compiles both halves of every entry below: the wrong
+spelling must still produce the code named, and the fix offered must still
+compile clean. Two of the claims on the first draft of this page were wrong, and
+that is what caught them.
+
+The ones that cost money are at the top. They share a shape: **the script
+compiles, runs, produces a report, and the report is of a different strategy
+than the one that was meant.** A compile error costs a minute. These cost a
+position.
+
+---
+
+## The ones that compile
+
+### `buy` and `sell` move a position by an amount; they do not set it to a side
+
+This is the single most expensive mistake in the language, because nothing
+anywhere refuses it.
+
+```
+// Long one lot. The signal turns down.
+sell(qty = lots)        // now FLAT, not short
 ```
 
-### 2. 缺失值（`none`）不是零，预热期最易被填假值
-`sma(close, 20)` 在前 19 根（索引 0～18）返回缺失，对缺失的算术与比较结果仍是缺失（不会触发信号）。
-错误写法：`trend = orElse(sma(close, 200), close)` —— 第 0 根 close 就「高于均线」，200 日均线策略从第 1 根就开始交易。
-同理：OI 或 `delta` 缺失时保持缺失，不要用 `orElse(oi, 0)` 把无持仓数据伪造成 0。
+`sell` sold one lot. There was one lot. The position is zero. A strategy
+written this way takes its long trades correctly, never takes a short, and
+reports a perfectly plausible equity curve for a strategy nobody designed.
 
-### 3. `highest(high, 20)` 包含当前这一根
-```text
-broke = close > highest(high, 20)      // 错：收盘价很难超过含本根 high 的 20 根最高价
-broke = close > highest(high, 20)[1]   // 对：与本根之前 20 根的最高点比较（即前一根视角的通道上轨）
+Two correct spellings, and they are **not the same call**:
+
+```
+buy(qty = lots + abs(pos.size), tag = "Up")   // one order; new size is `lots`
+order.reverse()                               // two orders; new size is the old size
 ```
 
-### 4. 状态（`>`）不是交叉事件（`crossUp`）
-`fastLine > slowLine` 在整段多头期间每根都成立；`crossUp(fastLine, slowLine)` 只在交叉完成的那一根成立。用前者加 `pos.isFlat` 会在趋势中段某次偶然空仓时再追进去，报告的成交时点完全偏离原意。
+They agree only while the open size is already `lots`. After a pyramided entry,
+or after somebody changes the quantity input mid-run, they part. Pick the one
+whose sentence is the sentence you mean. `examples/stop-and-reverse.oscript`
+uses the first and says why.
 
-### 5. 第 0 根没有前一根 `[1]`
-`turnedUp = isLong and not isLong[1]` 在第 0 根可能误为真，导致每个回测第一根就开仓。写成 `not bar.isFirst and isLong and not isLong[1]`。
+### A value that is absent is not zero, and warmup is when it happens
 
-### 6. `session.isIn` 窗口格式写错也能编译且永远为假
-合法格式是 `HHMM-HHMM`（可带 `:12345` 星期，1=周一…7=周日；结束 `2400` 允许；结束早于开始表示跨午夜）。`"925-1500"`、`"2500-1500"`、`"0925-1500:8"` 都能编译，只是每根 bar 结果都是缺失（假），策略永不进场。用眼看一遍格式，再回测看交易列表里确实出现了入场。
+`sma(close, 20)` answers nothing on bars 0 to 18. Arithmetic on an absent value
+is absent, and a comparison against one is absent rather than false. That
+propagation is what makes warmup safe by default: a signal built on an absent
+average cannot fire.
 
-### 7. 盘中周期读取与整数倍约束（0.9.0 口径）
-- `/charts` 图表与回测里支持任意分钟周期读取（如 10m 图上读 `"15"` 或 `"3"`）；**服务端部署策略仍要求被读周期是部署周期的整数倍**。
-- 0.9.0 起盘中 bar 从 session 开盘时刻起算（NSE 09:15 起，小时 bar 为 09:15–10:15；国内期货按交易所实际 session 起点对齐）。旧版（<0.9.0）从半点对齐的 10/20/30/60 分钟读数升级后数值会变。
-- 均线要放进 `req.timeframe` **里面**算：
-  ```text
-  hourEma = req.timeframe("1h", ema(close, 20))   // 20 根小时收盘价的 EMA
-  wrong   = ema(req.timeframe("1h", close), 20)   // 在图表 bar 上对「每小时才变一次的值」做 20 根图表 bar 的均值，完全不同
-  ```
-- 粗周期确认（默认 `mode = "confirmed"`）：只持有**上一根已收盘**的粗周期值。例如 09:15–10:15 的小时 bar 到 10:15 那根图表 bar 才进入小时 EMA，09:15–10:14 之间持有上一 session 最后一根小时值（不偷看未走完的 K 线，不重绘）。`mode = "developing"` 跟随未收盘粗 bar，会在 bar 内重绘。
-- 0.9.0 图表端 bug：在比读取周期粗的图上读取更细且能整除的周期时，带 `m` 后缀拼写可能因与 base 同名不拉取数据（如 5m 图上 `req.timeframe("1m", close)` 每根缺失且 `req.error` 有记录）；写成裸分钟数 `"1"` 可正常拉取，`interval` 类型输入（`kind = "interval"`）保存的是带单位拼写也可能踩中。
+It stops being safe the moment a script supplies a number instead:
 
-### 8. 用 `var` 永久记住交叉价位会把 K 线压成一条细带
-`var crossLevel` 存下上次交叉价后，在趋势行情里可能停留在几周前、离现价极远；图表自动缩放会把所有 plot 值包进去，K 线被压扁。用 `sinceCross` 计根数，超过限制后 plot `none` 隐藏（参考 `examples.md` 的 MTF 示例）。
+```
+trend = orElse(sma(close, 200), close)    // now "above the average" on bar 0
+```
 
-## 二、警告码（不阻止编译，但必须读）
+That line is a 200-bar strategy that trades from bar 1, and it will look like it
+works. The warmup column in [`library.md`](./library.md) is generated from the
+compiler for exactly this reason: every stateful call has a bar before which it
+answers nothing, and the number is stated rather than guessed.
 
-- **`OS8001` 分支内的有状态调用**：`if close > open \n sma(close, 20)` —— `sma` 只在分支成立的那几根推进，得到的是「跳过了部分 K 线的序列」的 20 周期均值，不是 20 根均线。**把状态函数提到顶层无条件计算，分支里只用它的结果。**
-- **`OS8005` lookahead 未来读取**：`req.timeframe(..., mode = "lookahead")` 或 `lookahead: true` 让粗周期最终值在周期刚开始的那根细 bar 就可用，回测收益虚高、实盘无法复现。默认用 `"confirmed"`。
-- **`OS8019` 已删除的绘图对象仍被变量持有**：`draw.delete(x)` 后还引用 `x`，对象状态不一致；删除后置 `none` 并不再引用。
-- **`OS8010` / `OS8018` 赋值后从未读取 / 声明后从未读取**：通常是漏接了条件或复制代码残留，逐一核对清理。
+### `highest(high, 20)` includes this bar
 
-## 三、编译器拒绝的错误码
+```
+broke = close > highest(high, 20)         // almost never true
+broke = close > highest(high, 20)[1]      // the high BEFORE this bar
+```
 
-- **`OS2020` 名字存在但当前版本未实现（planned）**：常见于 `order.qtyForRisk`、全部 `leg.*`、全部 `book.*`、`cvd`、`kama`、`coppock` 等 95 个未实现名。改用已实现函数或手写等价算式（如风险手数写 `floor(risk / stopDistance)`）。
-- **`OS3002` `order.bracket` 参数写错**：参数是 `loss = <距离>`、`profit = <距离>`，没有 `stop` 或 `target` 参数。
-- **`OS2010` 把值当函数调用**：如 `session.isLastBar()`；`session.isLastBar` 是布尔序列值，不加括号。
-- **`OS2002` 重复定义库已有名字**：变量名与内建函数/名称撞车（或同名重复声明），换个变量名。
-- **`OS7016` `close(tag = ...)` 的 tag 没有对应下单**：`close` 的 tag 必须与某个 `buy(..., tag = ...)` 或 `sell(..., tag = ...)` 完全一致；要平全部仓位写无参 `close()`。
-- **`OS3023` 未声明多腿却写了 `leg` 参数**：当前版本多腿 `leg.*` 未实现，去掉 `leg` 参数或改用 `/strategy` 模块。
-- **`OS3006` / `OS3007` 把 `plot`、`fill`、`input` 写进 `if` 分支**：声明与绘图语句定义固定形态，只能在顶层。想按条件隐藏某条线，保持顶层 `plot(...)`，把值写成条件表达式（条件不满足时给 `none`，如 `show ? line : none`）。
-- **`OS3025` 声明选项里写了依赖 input 的动态表达式**：`strategy(...)` / `study(...)` 的声明参数（如标题、overlay 等固定形状项）不能是随输入变化的运行期表达式。
-- **`OS3020` `fill` 传了标题字符串而不是 plot 句柄**：`plot(...)` 返回句柄，`top = plot(...)` 后用 `fill(top, bottom, color)`；写 `fill("Upper", "Lower", ...)` 报错。
-- **`OS1018` 写了 `:=`**：OpenScript 没有 `:=` 赋值运算符，`var` 重新赋值直接写 `=`。
-- **`OS3008` `signal` 的 `shape` 不在十个合法词内**：从编辑器补全或示例的合法形状名中选（如 `"label"`）。
-- **`OS7001` 在 `study()` 里用了交易/持仓名**：`pos`、`buy`、`sell`、`close(tag)`、`order.*` 只能用于 `strategy()`。
-- 其它运行期/引擎码：`OS4008` 表格单元格越界（声明的 `table` 行列尺寸不够）；`OS6006` 服务端 runner 不支持该指令（如 `req.symbol` 或策略里的绘图/表格）；`OS6015`/`OS6002` 部署周期整数倍不符；`OS6025` 平台交给引擎的某根 bar 缺少时间戳（数据侧问题，报告合约与周期给数据链路排查，不改脚本逻辑掩盖）。
+The first line asks whether the close exceeded a window that already contains
+this bar's high. The bug is quiet in the other direction too: a breakout that
+fires on roughly the right bars for the wrong reason.
 
-## 四、语言细节与工程纪律
+### A crossing is a bar, not a state
 
-1. **`log` 是自然对数（ln）**，不是以 10 为底；以 10 为底用 `log10`。
-2. **只有 19 个颜色常量**：`aqua, black, blue, brown, fuchsia, gray, green, lime, maroon, navy, olive, orange, pink, purple, red, silver, teal, white, yellow`。**`transparent` 不是颜色名**——要透明或「不画/不着色」用 `none`（或 `fade(color, 100)` 全透明）。自定义透明度/颜色用 `rgb`、`rgba` 或 `withAlpha`（非 planned 项，见 `library.md`）。
-3. **三元表达式与 `none` 类型一致**：`bar.isFirst ? none : band` 合法；数值序列里统一用 `none` 表示缺失。
-4. **源码与编译产物是不可分割的一次变更**：永远不要手改 `.oscript` 而留着旧 `.program.json`（hash 冲突拒存或跑旧逻辑），也不要伪造一个 `.program.json`。必须在 `/charts` OpenScript 编辑器 `Ctrl+S` 重新编译保存，让两份文件同一次生成。
+```
+if fastLine > slowLine              // true on every bar of the move
+if crossUp(fastLine, slowLine)      // true on the bar the crossing completes
+```
+
+Written the first way, an entry guarded by `pos.isFlat` still enters, once, on
+whichever bar the position happened to be flat. The report is of a strategy that
+enters at a random point inside the trend.
+
+### The first bar has no previous bar
+
+```
+turnedUp = isLong and not isLong[1]                      // fires on bar 0
+turnedUp = not bar.isFirst and isLong and not isLong[1]  // does not
+```
+
+On bar 0 there is no `[1]`, so a flip test can read as true whichever way the
+trend happened to start, and the run opens a position on the first bar of every
+backtest. It is invisible in a long test and dominant in a short one.
+
+### A malformed `session.isIn` window compiles and never holds
+
+```
+canEnter = session.isIn("925-1500")    // compiles, and is absent on every bar
+canEnter = session.isIn("0925-1500")   // HHMM-HHMM, then an optional :12345
+```
+
+Nothing checks the spelling of a window, whether it is written as a literal or
+read from an input. A spec that is not `HHMM-HHMM` with an optional `:` and day
+digits 1 to 7, or that names a time not on a clock (an end of `2400` is
+allowed), is absent on every bar, so a strategy gated on it never enters and
+nothing says why. Read the spec by eye, then backtest it and check that the
+trade list has entries.
+
+---
+
+### Any minute timeframe reads on a chart; a deployed strategy still needs a multiple
+
+```
+quarter = req.timeframe("15", close)   // on a 10 minute chart: built from 5 minute bars
+three   = req.timeframe("3", close)    // the last 3 minute bar closed by each chart bar
+```
+
+From openalgo-script 0.9.0 an intraday read is not limited to whole multiples
+of the chart's interval. On `/charts` charts and in backtests, fifteen and
+twenty five minutes on a ten minute chart, and three, are built from finer bars
+the terminal fetches. A strategy **deployed to run on the server** still reads
+whole multiples only: the runner serves no extra bars, so a fifteen minute read
+on a ten minute deployment, or a three minute one, is refused when it starts.
+The run log names only the engine's code (`strategies.md` lists them under "What
+the server runner will not start"), not the read or the interval, and its advice
+to save the script again does not help. Write a whole multiple of the interval
+the strategy will be deployed on if it is going to run live.
+
+The runner serves no other instrument either. A `req.symbol` read draws on a
+`/charts` chart and in a backtest, and a deployed strategy that makes one is
+refused when it starts.
+
+Since 0.9.0 an intraday read starts at the session open, 09:15 on NSE: a sixty
+minute read runs 09:15 to 10:15, as the broker's candles do. Before 0.9.0 it ran
+09:15 to 09:30 and then 09:30 to 10:30, so a study written earlier that reads
+10, 20, 30 or 60 minutes draws different values after the upgrade, and the new
+ones are the ones that match the chart.
+
+### The average goes inside the read
+
+```
+hourEma  = req.timeframe("1h", ema(close, 20))   // an EMA of 20 hourly closes
+notThat  = ema(req.timeframe("1h", close), 20)   // an EMA of 20 CHART bars
+```
+
+Inside the read, `close` is the hourly bar's and `ema` runs on hourly bars. The
+second line reads the hourly close first and then averages it over the chart's
+own bars: on a 5 minute chart, twenty bars of a value that changes once an
+hour. Both compile and both draw a smooth line near the price; only the first is
+the line an hourly chart shows. `examples/mtf-ema-crossover.oscript` is the
+shape.
+
+### A coarse bar counts from the chart bar after it closes
+
+The default mode is `"confirmed"`: a read holds the last coarse bar that has
+closed. On NSE the 09:15 to 10:15 hourly bar enters an hourly read on the
+10:15 chart bar, and from 09:15 to 10:15 the read holds the previous session's
+last hourly bar. That is the read refusing to show a bar that has not
+finished, which is what keeps it from repainting; the 09:15 bar is not skipped.
+`mode = "developing"` follows the forming bar instead, and repaints inside it.
+
+### On a 0.9.0 chart, a finer read whose interval the chart's divides draws nothing
+
+```
+lastMinute = req.timeframe("1m", close)   // on a 5 minute chart: absent on every bar
+lastMinute = req.timeframe("1", close)    // the same read, fetched and drawn
+```
+
+A read finer than the chart whose interval divides the chart's (`"1m"` on 5
+minutes, `"5m"` on 15, `"15m"` on an hour) is its own base. openalgo-script
+0.9.0's chart adapter decides whether to fold the chart's own bars by comparing
+the read's spelling with its base, so with the unit written out the two match,
+nothing is fetched, and the read is absent while `req.error` names the
+interval. A bare count of minutes is spelled differently and is fetched. A
+timeframe setting (`kind = "interval"`) stores the spelled form, so a trader who
+picks such an interval in the settings dialog meets this too. Backtests on
+`/charts` fetch these reads. The chart fix is in the openscript repository for
+its next release; delete this entry when the pin moves past 0.9.0.
+
+### A crossing level kept in `var` can be weeks old
+
+```
+var crossLevel: number = none
+if crossUp(fast, slow)
+    crossLevel = slow
+plot(crossLevel, "Level", lime, style = "step")   // holds the last crossing for ever
+```
+
+A `var` keeps its value until something replaces it, so on a trending
+instrument the last crossing can be weeks back and far from the price. The
+chart scales to show every plotted value, so one old level squashes the
+candles into a strip. Count the bars since the crossing and plot `none` past a
+limit, as `examples/mtf-ema-crossover.oscript` does with `sinceCross`.
+
+## The warnings, which do not stop a thing
+
+A warning compiles, emits a program, and installs. Nobody is stopped. These are
+the ones to read rather than clear.
+
+### `OS8001`: a stateful call inside a branch
+
+```
+if close > open
+    trendLine = sma(close, 20)    // warning, and the script still runs
+```
+
+> `sma` advances only on the bars where this branch runs, and is absent on the
+> rest.
+
+A stateful call has to see every bar to be correct. One that runs on some bars
+holds a different history than its length says, so the number it answers is the
+20-bar average of a series that skipped bars: not the average of anything a
+reader would name. Compute it at the top level and branch on the result:
+
+```
+trendLine = sma(close, 20)
+plot(close > open ? trendLine : none, "Trend", red)
+```
+
+### `OS8005`: a `"lookahead"` read, and a mode written third is a mode
+
+```
+dayHigh = req.timeframe("1D", high, "lookahead")   // OS8005
+dayHigh = req.timeframe("1D", high)                // the last finished day
+```
+
+A lookahead read answers a higher timeframe bar's **final** value from that
+bar's first chart bar: the day's high is known at the open. Since 0.6.0 a
+backtest reads it that way too (it used to answer the day so far, so such a
+report changes on upgrade), and a strategy that trades on one reports trades
+nobody could have taken. Drop the mode unless the study is a picture of what the
+higher bar went on to do, and never trade from one.
+
+The mode is the third argument of `req.timeframe` and the fifth of
+`req.symbol`, written positionally or as `mode =`. Before 0.8.1 a positional
+mode was accepted and ignored, so the first line above ran confirmed and said
+nothing; it now runs as written. A positional mode that is not one of the three
+words written out, one taken from an input for instance, is `OS3003`.
+
+A program compiled before 0.8.1 keeps the mode it was compiled with. The chart
+compiles the source afresh and the runner reads the stored program, so until a
+script that writes its mode positionally is reinstalled with
+`validate.mjs --install`, the two run different modes.
+
+### `OS8019`: a deleted drawing is still held
+
+```
+var zones: array<box> = []
+push(zones, draw.box(time, low, time, high))
+if size(zones) > 20
+    draw.delete(element(zones, 0))   // OS8019: zones still holds it
+    shift(zones)                     // and now it does not
+```
+
+`draw.delete` removes the object and touches neither the name nor the array
+element that refers to it, which is left stale rather than `none`. The next call
+that reaches the stale one stops the bar, usually many bars later. Take the element out of the array with the
+delete, or assign `none` to the name on the same path.
+
+### `OS8010` and `OS8018`: assigned and never read, declared and never read
+
+An input declared and never read still appears in the settings dialog, so a
+trader changes it and nothing happens. Usually it means a line was renamed and
+its use was not.
+
+---
+
+## The ones the compiler refuses
+
+### `OS2020`: the name is real and the call is not
+
+Ninety five of the 350 described names are **planned and not implemented in this
+version**, and they are marked in [`library.md`](./library.md). The library
+describes a name whether or not a version implements it, so the name resolving
+is not a promise that it compiles.
+
+The one most likely to be reached for by accident:
+
+```
+buy(qty = order.qtyForRisk(risk, entry, stop))   // OS2020
+```
+
+It reads exactly like the call you want. What it would compute is one division,
+so write that:
+
+```
+units = max(1, floor(risk / stopDistance))
+```
+
+Whole families are planned: all of `leg.*`, all of `book.*`, all of `pos.*`
+except `pos.size`, `pos.avgPrice`, `pos.isFlat`, `pos.isLong` and `pos.isShort`
+(so `pos.equity`, `pos.netProfit`, `pos.winRate` and `pos.barsHeld` are
+planned), and most of `order.*` beyond `place`, `bracket` and `reverse`.
+A strategy that wants to read its own equity mid-run cannot, in this version.
+
+**Do not reach for the nearest name that compiles.** A neighbour computes
+something else, and a report that quietly changes meaning is worse than one that
+refuses to build.
+
+### `OS3002`: `order.bracket` has no `stop` or `target`
+
+```
+order.bracket("Break", stop = stopAt, target = targetAt)      // OS3002, twice
+order.bracket("Break", loss = stopDistance, profit = target)  // correct
+```
+
+`profit` and `loss` are **distances from the entry**, in the instrument's own
+price units, not prices. The distance spelling is the whole of this call; the
+absolute spelling lives on `exit`. Giving both for the same side is `OS3010`.
+
+### `OS2010`: a value is not a function
+
+```
+if session.isLastBar()    // OS2010: series bool, not a function
+if session.isLastBar      // correct
+```
+
+Read a signature from [`library.md`](./library.md) rather than from a habit of
+adding parentheses. `bar.isFirst`, `pos.isFlat`, `pos.isLong`, `pos.isShort`,
+`session.isLastBar` and `session.isFirstBar` are all values.
+
+### `OS2002`: the library already has that name
+
+```
+avg = sma(close, 20)      // OS2002: avg is already declared at line built-in
+trendLine = sma(close, 20)
+```
+
+350 names are taken, and the short obvious ones are the taken ones. `avg`,
+`log`, `max`, `min`, `cross`, `sum`, `median`, `change`, `signal`, `size`,
+`count` and `level` are all library names, and every one of those is a word
+somebody reaches for when naming a variable. The message names the collision,
+and the second error that usually follows it (`OS2014`) is the shadowed name
+being used where a value was expected.
+
+`range`, `trend`, `mid`, `upper`, `lower`, `width`, `spread`, `slope`, `gap`
+and `body` are free, if a name that reads like the thing is wanted.
+
+### `OS7016`: a `close` tag must name a tag an order was placed with
+
+```
+close(tag = "Square off")   // OS7016: no order in this file uses that tag
+close()                     // flattens the whole leg
+```
+
+`close(tag)` closes **the part of the position that tag entered**. A tag no
+order was placed with can never name a part of one, so the call would send
+nothing on every bar and say nothing. A square off wants the whole leg.
+
+### `OS3023`: do not write `leg` in a file that declares none
+
+Leg declarations are planned, so **every** `leg` argument meets `OS3023` in this
+version. The fix is to take the argument out, not to change its value.
+
+### `OS3006` and `OS3007`: `plot`, `fill` and `input` are top level only
+
+```
+if show
+    fill(upper, lower, blue)    // OS3006
+```
+
+Nothing may make a plot or a fill conditional on a branch, because the chart
+needs the same columns on every bar. Make the **value** conditional instead, and
+`none` is how a bar carries nothing:
+
+```
+upper = plot(show ? high : none, "Upper", blue)
+lower = plot(show ? low : none, "Lower", blue)
+fill(upper, lower, blue)
+```
+
+`input` is `OS3007` for the same reason and a stronger one: the settings dialog
+is built from the inputs a file declares, so an input inside a branch is an
+input that exists on some bars.
+
+### `OS3025`: a declaration option cannot be an expression over an input
+
+This one is worth knowing before it happens, because the boundary is not
+guessable from the call:
+
+```
+plot(close, "c", aqua, width = n)        // fine: one input, carried as a reference
+plot(close, "c", aqua, width = n + 1)    // OS3025
+plot(close, "c", close > open ? lime : red)   // fine: colour varies per bar
+fill(u, l, blue, opacity = show ? 0.3 : 0)    // OS3025
+fill(u, l, show ? blue : none, opacity = 0.3) // fine: the colour switches it off
+```
+
+A **colour** may vary bar by bar, which is how a line or a band is coloured by
+condition. A declaration option such as `width`, `opacity`, `precision` or a
+grid's `position` may not: it is fixed before bar 0, the compiled program holds
+a value or a reference to one input, and an expression is neither. Compute it
+before the call, or declare the input to hold the final number. An input's own
+default, `min` and `max` may not read another input at all.
+
+The same line also reports `OS6018`, whose message calls it a compiler defect
+when nothing else was reported. Beside `OS3025` it is not one: fix the `OS3025`
+and both go.
+
+`style` is stricter: it is `OS3026` even as the whole of an input, because the
+compiled program holds it as a plain string. Write it out.
+
+```
+plot(close, "c", aqua, style = st)       // OS3026, st = input("line", ...)
+plot(close, "c", aqua, style = "step")   // correct
+```
+
+### `OS3020`: `fill` takes plot handles, not titles
+
+```
+fill("Upper", "Lower", blue)      // OS3020
+upper = plot(u, "Upper", blue)
+lower = plot(l, "Lower", blue)
+fill(upper, lower, blue)          // correct
+```
+
+### `OS1018`: `:=` is not an operator; a `var` is reassigned with `=`
+
+```
+var held = 0.0
+if close > open
+    held := close         // OS1018: Unexpected : after the end of this statement
+    held = close          // correct
+```
+
+`var` makes the name keep its value from bar to bar, and every later `=` writes
+it. There is no second assignment operator. A file full of these also warns
+that the plot is absent on every bar, because none of the assignments parsed:
+fix the `OS1018` lines and the warning goes with them.
+
+### `OS3008`: a `signal` shape is one of ten words
+
+```
+signal("BUY", color = lime, at = "below", shape = "labelUp")   // OS3008
+signal("BUY", color = lime, at = "below", shape = "label")     // correct
+```
+
+The shapes are `label`, `arrowUp`, `arrowDown`, `triangleUp`, `triangleDown`,
+`circle`, `square`, `diamond`, `cross` and `flag`. The side is `at`, never part
+of the shape's name, which is why `labelUp` and `labelDown` do not exist.
+
+### `OS7001`: `pos`, `buy`, `sell`, `close(tag)` and `order.*` need a strategy
+
+A `study()` file has no position, so none of these exist in it. If the file is
+meant to trade, it declares `strategy()`; if it is meant to draw, it does not
+get to place orders. There is no third thing.
+
+---
+
+## The three that are not about the language
+
+### `log` is the natural logarithm
+
+```
+log("entered long")     // OS3011: log's x is number; string was given
+print("entered long")   // writes to the script's log
+```
+
+The logging call is `print(value)`, which writes a value to the script's log
+with the bar's time. `alert(message, id, title, frequency)` is for telling
+somebody something: it goes to the platform's alert delivery, not to a log.
+
+### There are nineteen colours, and `transparent` is not one of them
+
+`aqua black blue brown fuchsia gray green lime maroon navy olive orange pink
+purple red silver teal white yellow`. Anything else is `OS2001`. To make
+something disappear on a bar, give it `none` rather than looking for a colour
+that is not there.
+
+### The source and the compiled program are one change
+
+`strategies/openscript/` holds `<name>.oscript` and `<name>.oscript.program.json`
+beside it, and **the runner reads only the program.** A source with no program is
+a strategy that cannot start; a program built from different text is a run
+executing one script while a trader reads another. `validate.mjs --install`
+writes both from one compile, or neither. Never write either file by hand.

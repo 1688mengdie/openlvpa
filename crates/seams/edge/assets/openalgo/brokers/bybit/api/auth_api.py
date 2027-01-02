@@ -1,4 +1,4 @@
-from broker.bybit.api.http_feed import http_get
+from broker._shared.http_feed import http_get
 
 
 def authenticate_broker(code=None):
@@ -7,6 +7,6 @@ def authenticate_broker(code=None):
         ts = (payload.get("result") or {}).get("timeNano") or (payload.get("result") or {}).get("timeSecond")
         if payload.get("retCode") != 0 or not ts:
             return None, f"Bybit time handshake failed: {payload.get('retMsg') or payload}"
-        return f"bybit-{ts}", None
+        return "public-no-auth", None
     except Exception as exc:
         return None, str(exc)

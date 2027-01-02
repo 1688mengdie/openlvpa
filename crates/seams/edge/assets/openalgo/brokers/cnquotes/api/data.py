@@ -1,9 +1,9 @@
 import pandas as pd
 
-from broker.cnquotes.api.cn_common import (
+from broker._shared.cn_common import (
     COLUMNS, TIMEFRAME_MAP, fetch_snapshots, get_cached_history,
 )
-from broker.cnquotes.api.http_feed import QUOTE_KEYS, depth_from_quote
+from broker._shared.http_feed import QUOTE_KEYS, depth_from_quote
 
 timeframe_map = TIMEFRAME_MAP
 
@@ -14,17 +14,18 @@ class BrokerData:
         self.timeframe_map = TIMEFRAME_MAP
 
     def get_history(self, symbol, exchange, interval, start_date, end_date):
-        df = get_cached_history(symbol, exchange, interval, start_date, end_date)
+        df = get_cached_history(symbol, exchange, interval, start_date, end_date, db_name="cnquotes_klines.db")
         out = df.loc[:, COLUMNS].copy() if all(c in df.columns for c in COLUMNS) else pd.DataFrame(columns=COLUMNS)
         if not out.empty:
             out["timestamp"] = out["timestamp"].astype("int64")
+            out["oi"] = pd.Series([None if pd.isna(v) else v for v in out["oi"]], index=out.index, dtype=object)
         return out.reset_index(drop=True)
 
     def get_quotes(self, symbol, exchange):
         snap = fetch_snapshots([(symbol, exchange)]).get((symbol, exchange.upper()))
         if not snap:
             raise ValueError(f"No quote returned for {exchange}:{symbol}")
-        return {k: snap.get(k, 0) for k in QUOTE_KEYS}
+        return {k: snap.get(k) for k in QUOTE_KEYS}
 
     def get_multiquotes(self, symbols):
         pairs = [(s["symbol"], s["exchange"]) for s in symbols]
@@ -33,7 +34,7 @@ class BrokerData:
         for s, e in pairs:
             snap = snaps.get((s, e.upper()))
             if snap:
-                out.append({"symbol": s, "exchange": e, "data": {k: snap.get(k, 0) for k in QUOTE_KEYS}})
+                out.append({"symbol": s, "exchange": e, "data": {k: snap.get(k) for k in QUOTE_KEYS}})
             else:
                 out.append({"symbol": s, "exchange": e, "error": "No quote returned"})
         return out

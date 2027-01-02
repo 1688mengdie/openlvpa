@@ -1,7 +1,4 @@
-import time
-import uuid
-
-from broker.cnquotes.api.cn_common import fetch_snapshots
+from broker._shared.cn_common import fetch_snapshots
 
 
 def authenticate_broker(code=None):
@@ -9,6 +6,6 @@ def authenticate_broker(code=None):
         snap = fetch_snapshots([("000001", "SH")]).get(("000001", "SH"))
         if not snap or snap.get("ltp", 0) <= 0:
             return None, "cnquotes public market-data handshake returned no index quote"
-        return f"cnquotes-{int(time.time())}-{uuid.uuid4().hex[:12]}", None
+        return "public-no-auth", None
     except Exception as exc:
         return None, str(exc)

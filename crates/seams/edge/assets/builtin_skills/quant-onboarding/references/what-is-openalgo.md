@@ -1,9 +1,10 @@
 # OpenAlgo 是什么：平台定位与能力地图
 
 > - 来源：`docs/userguide/01-what-is-openalgo/README.md`（另参考官方在线首页 `https://docs.openalgo.in/.md`）
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/main/docs/userguide/01-what-is-openalgo/README.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/01-what-is-openalgo/README.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
+> - 整理入库日期：2026-12-31
+> - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
 > - 许可：`AGPL-3.0-only`
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。OpenLVPA 为社区汉化整合包，非上游官方出品。
 

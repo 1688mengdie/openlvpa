@@ -2,7 +2,7 @@ import os
 import threading
 import time
 
-from broker.cnquotes.api.cn_common import fetch_snapshots
+from broker._shared.cn_common import fetch_snapshots
 from websocket_proxy.base_adapter import BaseBrokerWebSocketAdapter
 
 _MODE_NAMES = {1: "LTP", 2: "QUOTE", 3: "DEPTH"}
@@ -72,21 +72,44 @@ class CnquotesWebSocketAdapter(BaseBrokerWebSocketAdapter):
                     self.logger.warning(f"CN quote poll failed: {exc}")
                     snaps = {}
                 for symbol, exchange, mode in subs:
-                    raw = snaps.get((symbol, exchange))
-                    if not raw:
-                        continue
-                    data = {
-                        "symbol": symbol, "exchange": exchange, "mode": mode,
-                        "timestamp": int(time.time() * 1000), "ltp": raw["ltp"],
-                        "volume": raw["volume"], "open": raw["open"],
-                        "high": raw["high"], "low": raw["low"], "close": raw["prev_close"],
-                    }
-                    if mode == 3:
-                        data["oi"] = raw["oi"]
-                        data["upper_circuit"] = raw.get("upper_circuit", 0)
-                        data["lower_circuit"] = raw.get("lower_circuit", 0)
-                        data["depth"] = {"buy": raw["bids"], "sell": raw["asks"]}
-                        data["total_buy_quantity"] = sum(b.get("quantity", 0) for b in raw["bids"])
-                        data["total_sell_quantity"] = sum(a.get("quantity", 0) for a in raw["asks"])
-                    self.publish_market_data(f"{exchange}_{symbol}_{_MODE_NAMES[mode]}", data)
+                    now_ms = int(time.time() * 1000)
+                    try:
+                        raw = snaps.get((symbol, exchange))
+                        if not raw:
+                            continue
+                        buys = [b for b in (raw.get("bids") or []) if b.get("price")]
+                        sells = [a for a in (raw.get("asks") or []) if a.get("price")]
+                        bqtys = [b["quantity"] for b in buys if b.get("quantity") is not None]
+                        aqtys = [a["quantity"] for a in sells if a.get("quantity") is not None]
+                        frame_ts = raw.get("timestamp") or now_ms
+                        data = {
+                            "symbol": symbol,
+                            "exchange": exchange,
+                            "mode": mode,
+                            "timestamp": frame_ts,
+                            "ltp": raw.get("ltp"),
+                            "ltt": frame_ts,
+                            "volume": raw.get("volume"),
+                            "open": raw.get("open"),
+                            "high": raw.get("high"),
+                            "low": raw.get("low"),
+                            "close": raw.get("prev_close"),
+                            "last_trade_quantity": raw.get("last_trade_quantity"),
+                            "last_quantity": raw.get("last_trade_quantity"),
+                            "average_price": raw.get("average_price"),
+                            "total_buy_quantity": sum(bqtys) if bqtys else None,
+                            "total_sell_quantity": sum(aqtys) if aqtys else None,
+                        }
+                        if mode in (2, 3):
+                            data["oi"] = raw.get("oi")
+                        if mode == 3:
+                            if raw.get("upper_circuit") is not None:
+                                data["upper_circuit"] = raw["upper_circuit"]
+                            if raw.get("lower_circuit") is not None:
+                                data["lower_circuit"] = raw["lower_circuit"]
+                            data["depth"] = {"buy": buys, "sell": sells}
+                        topic = f"{exchange}_{symbol}_{_MODE_NAMES[mode]}"
+                        self.publish_market_data(topic, data)
+                    except Exception as exc:
+                        self.logger.warning(f"CN quote frame failed for {exchange}:{symbol}: {exc}")
             self._stop_event.wait(self._poll_interval)

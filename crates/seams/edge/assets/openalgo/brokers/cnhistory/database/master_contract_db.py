@@ -1,9 +1,17 @@
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 from utils.httpx_client import get_httpx_client
 
 from broker._shared.contract_store import contract_row, upsert_contracts
-from broker.cnhistory.api.cn_common import FUT_PRODUCT_EXCHANGE, INDICES
+from broker._shared.cn_common import (
+    FUT_PRODUCT_EXCHANGE,
+    INDICES,
+    fetch_cn_future_months,
+    fetch_fut_expiry_map,
+    fetch_fut_product_multipliers,
+    normalize_fut_oa_symbol,
+)
 
 
 def _fetch_sina_node(node, max_pages):
@@ -46,7 +54,28 @@ def master_contract_download(*args, **kwargs):
         rows[(code, ex)] = contract_row(code, ex, name, code, 100, "INDEX")
     for code, ex, name in shares:
         rows[(code, ex)] = contract_row(code, ex, name, code, 100, "EQUITY")
+    mult_map = fetch_fut_product_multipliers()
+    exp_map = fetch_fut_expiry_map()
     for prod, ex in FUT_PRODUCT_EXCHANGE.items():
-        sym = f"{str(prod).upper()}0"
-        rows[(sym, ex)] = contract_row(sym, ex, prod, sym, 1, "FUT")
-    return upsert_contracts(rows.values())
+        prod = str(prod).upper()
+        sym = f"{prod}0"
+        mult = mult_map.get(prod)
+        rows[(sym, ex)] = contract_row(sym, ex, prod, sym, mult, "FUT", expiry="", contract_value=mult)
+    for oa_sym, ex, name in fetch_cn_future_months():
+        oa_sym = normalize_fut_oa_symbol(oa_sym, ex)
+        prod_m = re.match(r"[A-Za-z]+", oa_sym)
+        mult = mult_map.get(prod_m.group(0).upper()) if prod_m else None
+        exp = exp_map.get(oa_sym.upper())
+        rows[(oa_sym, ex)] = contract_row(oa_sym, ex, name, oa_sym, mult, "FUT", expiry=exp, contract_value=mult)
+    count = upsert_contracts(rows.values())
+    try:
+        from broker._shared.contract_store import sync_crypto_perp_contracts
+        def _fetch_json(url):
+            r = get_httpx_client().get(url, timeout=15)
+            r.raise_for_status()
+            return r.json()
+        count += sync_crypto_perp_contracts(_fetch_json)
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).warning("CRYPTO perpetual contract sync failed; domestic master contracts are saved: %s", exc)
+    return count

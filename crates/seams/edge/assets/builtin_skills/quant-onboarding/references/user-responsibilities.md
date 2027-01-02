@@ -3,8 +3,8 @@
 > - 来源：官方在线文档 `https://docs.openalgo.in/responsibilities.md`（已抓取成功）
 > - 来源 URL：`https://docs.openalgo.in/responsibilities.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
-> - 许可：`AGPL-3.0-only`
+> - 整理入库日期：2026-12-31
+> - 许可与版权：Copyright OpenAlgo/OpenVarsity authors；本文为注明来源的中文翻译整理稿，原文版权归原站作者并适用原站条款（不主张 OpenAlgo 仓库 AGPL-3.0 授权）；来源 URL：https://docs.openalgo.in/responsibilities.md
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。OpenLVPA 作为汉化整合包不替代用户承担任何实盘盈亏与合规责任，相关风险声明亦见种子 `DISCLAIMER.md`。
 
 ## 核心引言
@@ -42,7 +42,7 @@ OpenAlgo 是一个透明的开源平台，让个人交易者自动化自己的�
 - **安全实践**：自己配置好防火墙、HTTPS/SSL（若公网部署），保管好 API Key 与 `.env` 密钥文件。托管环境的安全是你的责任。
   - 在 OpenLVPA 中：后端绑定本机回环 `127.0.0.1`，通过 NSH 原生远控访问；不要在路由器/防火墙把 OpenAlgo 后端端口直接裸露到公网。OpenLVPA MCP 默认开 `OPENALGO_MCP_READ_ONLY=1` 只读保护，你要放开写权限时想清楚后果。
 - **数据管理**：数据是你的资产。**定期做备份，妥善保管敏感凭据**。
-  - 重点备份 `.env`（含密钥盐值 `FERNET_SALT`/`API_KEY_PEPPER` 等）、`data/openalgo.db` 数据库、你自写的策略与指标目录（`app/strategies/`）以及自定义配置。丢了 `.env` 密钥或损坏数据库，券商凭据和账户数据都可能无法恢复。
+  - 重点备份 `app/.env`（含密钥盐值 `FERNET_SALT`/`API_KEY_PEPPER` 等）、`app/db/openalgo.db` 数据库、你自写的策略与指标目录（`app/strategies/`）以及自定义配置。丢了 `app/.env` 密钥或损坏数据库，券商凭据和账户数据都可能无法恢复。
 
 ## 5. 合规与监管义务
 

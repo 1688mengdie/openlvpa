@@ -1,14 +1,17 @@
-﻿const fs = require('fs');
+const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const RUNTIME_FILE = path.join(ROOT_DIR, 'openalgo-runtime.json');
-const LOCALES_FILE = path.join(ROOT_DIR, 'locales.json');
-const LOCALES = JSON.parse(fs.readFileSync(LOCALES_FILE, 'utf8'));
+const DOCS_DIR = path.join(ROOT_DIR, 'app', 'docs');
 const cookies = new Map();
 const controllers = new Map();
+const docCache = new Map();
+let ensureInFlight = null;
 let nextStream = 0;
 let csrfCache = { cookie: '', token: '' };
+let sessionCookieGen = 0;
 let runtimeCache = { value: null, expiresAt: 0 };
 let flaskCache = { port: 0, expiresAt: 0 };
 
@@ -47,7 +50,7 @@ function envFlaskPorts() {
 
 async function isOpenAlgo(port) {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/health/status`, { signal: AbortSignal.timeout(1500) });
+    const res = await fetch(`http://127.0.0.1:${port}/health/status`, { signal: AbortSignal.timeout(500) });
     if (res.status !== 200) return false;
     const body = await res.json();
     return !!body && body.serviceId === 'openalgo';
@@ -57,16 +60,17 @@ async function isOpenAlgo(port) {
 }
 
 async function flaskPort(forceRefresh = false) {
-  if (!forceRefresh && flaskCache.port && Date.now() < flaskCache.expiresAt) return flaskCache.port;
+  if (!forceRefresh && Date.now() < flaskCache.expiresAt) return flaskCache.port;
   const info = runtimeInfo(forceRefresh);
   const candidates = [...new Set([validPort(info.port), ...envFlaskPorts()].map(validPort).filter(Boolean))];
-  for (const port of candidates) {
-    if (await isOpenAlgo(port)) {
-      flaskCache = { port, expiresAt: Date.now() + 5000 };
-      return port;
-    }
+  const results = await Promise.all(candidates.map((port) => isOpenAlgo(port)));
+  const hit = results.findIndex(Boolean);
+  if (hit >= 0) {
+    const port = candidates[hit];
+    flaskCache = { port, expiresAt: Date.now() + 30000 };
+    return port;
   }
-  flaskCache = { port: 0, expiresAt: 0 };
+  flaskCache = { port: 0, expiresAt: Date.now() + 2000 };
   return 0;
 }
 
@@ -74,7 +78,7 @@ function jarHeader() {
   return [...cookies.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
 }
 
-function storeCookies(res) {
+function storeCookies(res, reqGen = sessionCookieGen, allowSessionOverwrite = false) {
   const list = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
   const raw = list.length ? list : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie')] : []);
   for (const line of raw) {
@@ -83,37 +87,26 @@ function storeCookies(res) {
     if (eq > 0) {
       const name = pair.slice(0, eq).trim();
       const val = pair.slice(eq + 1).trim();
-      if (!val || /max-age=0/i.test(String(line))) cookies.delete(name);
+      const expires = !val || /max-age=0/i.test(String(line));
+      if (name === 'session') {
+        if (!allowSessionOverwrite && sessionCookieGen !== reqGen) continue;
+        const next = expires ? undefined : val;
+        if (cookies.get('session') !== next) sessionCookieGen += 1;
+      }
+      if (expires) cookies.delete(name);
       else cookies.set(name, val);
     }
   }
 }
 
 async function csrf(port) {
-  const res = await rawFetch(port, 'GET', '/auth/csrf-token', { Cookie: jarHeader() }, undefined, { stream: false }, (r) => storeCookies(r));
+  const gen = sessionCookieGen;
+  const res = await rawFetch(port, 'GET', '/auth/csrf-token', { Cookie: jarHeader() }, undefined, { stream: false }, (r) => storeCookies(r, gen));
   try {
     const data = JSON.parse(res.body || '{}');
     return (data && data.csrf_token) || '';
   } catch {
     return '';
-  }
-}
-
-function parseBody(body) {
-  if (!body) return {};
-  try {
-    const obj = JSON.parse(Buffer.isBuffer(body) ? body.toString('utf8') : String(body));
-    return obj && typeof obj === 'object' ? obj : {};
-  } catch {
-    return {};
-  }
-}
-
-function parseJsonResult(res) {
-  try {
-    return JSON.parse(res.body || '');
-  } catch {
-    return null;
   }
 }
 
@@ -123,7 +116,8 @@ function backendReadyError() {
 
 async function rawFetch(port, method, rawPath, headers, body, params, onRes) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.stream ? 3600000 : (params.timeoutMs || 60000));
+  const timeoutMs = Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : (params.stream ? 0 : 25000);
+  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     const res = await fetch(`http://127.0.0.1:${port}${rawPath}`, { method, headers, body, signal: controller.signal, redirect: 'manual' });
     if (onRes) onRes(res);
@@ -133,7 +127,7 @@ async function rawFetch(port, method, rawPath, headers, body, params, onRes) {
       if (!['set-cookie', 'content-encoding', 'content-length', 'transfer-encoding', 'connection'].includes(lk)) resHeaders[lk] = v;
     });
     if (params.stream) {
-      const id = 's' + (++nextStream);
+      const id = params.streamId ? String(params.streamId) : 's' + (++nextStream);
       controllers.set(id, controller);
       const reader = res.body.getReader();
       (async () => {
@@ -163,18 +157,29 @@ async function rawFetch(port, method, rawPath, headers, body, params, onRes) {
   }
 }
 
-async function withSessionApiKey(bodyObj) {
-  if (!bodyObj || typeof bodyObj !== 'object' || bodyObj.apikey) return bodyObj;
-  try {
-    const res = await sendNative('GET', '/auth/session-status', undefined, { Accept: 'application/json' }, { stream: false });
-    const data = res && res.status === 200 ? parseJsonResult(res) : null;
-    if (data && data.status === 'success' && data.api_key) return { ...bodyObj, apikey: data.api_key };
-  } catch {}
-  return bodyObj;
+function rewriteCsrfBody(body, contentType, token) {
+  if (body === undefined || body === null || !token) return body;
+  const ct = String(contentType || '').toLowerCase();
+  if (ct.includes('application/x-www-form-urlencoded')) {
+    const form = new URLSearchParams(Buffer.isBuffer(body) ? body.toString('utf8') : String(body));
+    if (!form.has('csrf_token')) return body;
+    form.set('csrf_token', token);
+    return form.toString();
+  }
+  if (ct.includes('multipart/form-data')) {
+    const m = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(String(contentType || ''));
+    if (!m) return body;
+    const boundary = (m[1] || m[2]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
+    const re = new RegExp('(Content-Disposition:[^\\r\\n]*name="csrf_token"[^\\r\\n]*\\r\\n\\r\\n)([\\s\\S]*?)(\\r\\n--' + boundary + ')', 'g');
+    const next = buf.toString('latin1').replace(re, (_, head, _val, tail) => head + token + tail);
+    return next === buf.toString('latin1') ? body : Buffer.from(next, 'latin1');
+  }
+  return body;
 }
 
-async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, csrfRetried = false) {
-  const port = await flaskPort(false);
+async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, csrfRetried = false, deadlineAt = 0) {
+  let port = await flaskPort(false);
   if (!port) return backendReadyError();
   const curPath0 = rawPath.startsWith('/') ? rawPath : '/' + rawPath;
   const makeHeaders = async (curMethod, curBase) => {
@@ -205,38 +210,88 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
       throw e;
     }
   }
-  const deadline = Date.now() + 55000;
-  let curMethod = method;
-  let curBody = body;
-  let curPath = curPath0;
-  const curBase = { ...baseHeaders };
-  try {
-    for (let hop = 0; hop < 4; hop++) {
-      const remain = deadline - Date.now();
-      if (remain <= 0) throw new Error('OpenAlgo native request deadline exceeded');
-      const headers = await makeHeaders(curMethod, curBase);
-      const res = await rawFetch(port, curMethod, curPath, headers, curBody, { ...params, stream: false, timeoutMs: Math.max(1000, remain) }, (r) => storeCookies(r));
-      if (!csrfRetried && !['GET', 'HEAD', 'OPTIONS'].includes(curMethod) && (res.status === 403 || (res.status === 400 && /csrf/i.test(res.body || '')))) {
-        csrfCache = { cookie: '', token: '' };
-        return sendNative(method, rawPath, body, baseHeaders, params, true);
-      }
-      const loc = res.headers.location;
-      if ([301, 302, 303, 307, 308].includes(res.status) && loc && hop < 3) {
-        const origin = 'http://127.0.0.1:' + port;
-        const u = new URL(loc, origin + curPath);
-        const safe = curMethod === 'GET' || curMethod === 'HEAD';
-        if (u.origin === origin && (safe || res.status === 307 || res.status === 308)) {
-          curPath = u.pathname + u.search;
-          continue;
+  const budgetMs = Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : 25000;
+  const deadline = deadlineAt || (Date.now() + budgetMs);
+  const canRetryPort = ['GET', 'HEAD'].includes(String(method).toUpperCase());
+  const isLogout = /^\/auth\/logout(?:[?#]|$)/.test(curPath0);
+  let preparedBody = body;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let curMethod = method;
+    let curBody = preparedBody;
+    let curPath = curPath0;
+    let followed = false;
+    const curBase = { ...baseHeaders };
+    try {
+      for (let hop = 0; hop < 4; hop++) {
+        const remain = deadline - Date.now();
+        if (remain <= 0) throw new Error('OpenAlgo native request deadline exceeded');
+        const headers = await makeHeaders(curMethod, curBase);
+        const ctKey = Object.keys(headers).find((k) => k.toLowerCase() === 'content-type');
+        const reqContentType = ctKey ? String(headers[ctKey]) : '';
+        if (curBody !== undefined && !['GET', 'HEAD', 'OPTIONS'].includes(curMethod)) {
+          const nextBody = rewriteCsrfBody(curBody, reqContentType, headers['X-CSRFToken']);
+          if (nextBody !== curBody) {
+            curBody = nextBody;
+            if (hop === 0) preparedBody = nextBody;
+            for (const key of Object.keys(headers)) {
+              if (key.toLowerCase() === 'content-length') delete headers[key];
+            }
+            if (hop === 0) {
+              for (const key of Object.keys(curBase)) {
+                if (key.toLowerCase() === 'content-length') delete curBase[key];
+              }
+            }
+          }
         }
+        const hopGen = sessionCookieGen;
+        const res = await rawFetch(port, curMethod, curPath, headers, curBody, { ...params, stream: false, timeoutMs: Math.max(1000, remain) }, (r) => {
+          storeCookies(r, hopGen, isLogout);
+          if (isLogout) csrfCache = { cookie: '', token: '' };
+        });
+        const loc = res.headers.location;
+        if (!csrfRetried && !['GET', 'HEAD', 'OPTIONS'].includes(curMethod) && (
+          res.status === 403
+          || (res.status === 400 && /csrf/i.test(res.body || ''))
+        )) {
+          csrfCache = { cookie: '', token: '' };
+          return sendNative(method, rawPath, preparedBody, baseHeaders, params, true, deadline);
+        }
+        if ([301, 302, 303, 307, 308].includes(res.status) && loc && hop < 3) {
+          const origin = 'http://127.0.0.1:' + port;
+          const u = new URL(loc, origin + curPath);
+          const upperMethod = curMethod.toUpperCase();
+          const switchToGet = res.status === 303
+            ? upperMethod !== 'HEAD'
+            : (res.status === 301 || res.status === 302) && upperMethod !== 'GET' && upperMethod !== 'HEAD';
+          if (u.origin === origin && (upperMethod === 'GET' || upperMethod === 'HEAD' || res.status === 307 || res.status === 308 || switchToGet)) {
+            followed = true;
+            if (switchToGet) {
+              curMethod = 'GET';
+              curBody = undefined;
+              for (const key of Object.keys(curBase)) {
+                const lowerKey = key.toLowerCase();
+                if (lowerKey === 'content-length' || lowerKey === 'content-type') delete curBase[key];
+              }
+            }
+            curPath = u.pathname + u.search;
+            continue;
+          }
+        }
+        if (followed) res.headers['x-openalgo-redirected'] = '1';
+        res.headers['x-openalgo-final-path'] = curPath;
+        res.headers['x-openalgo-final-url'] = 'http://127.0.0.1:' + port + curPath;
+        return res;
       }
-      res.headers['x-openalgo-final-path'] = curPath;
-      return res;
+      return jsonResult(508, { status: 'error', message: 'Too many redirects' });
+    } catch (e) {
+      flaskCache = { port: 0, expiresAt: 0 };
+      csrfCache = { cookie: '', token: '' };
+      if (attempt === 0 && canRetryPort && Date.now() < deadline) {
+        port = await flaskPort(true);
+        if (port) continue;
+      }
+      throw e;
     }
-    return jsonResult(508, { status: 'error', message: 'Too many redirects' });
-  } catch (e) {
-    flaskCache = { port: 0, expiresAt: 0 };
-    throw e;
   }
 }
 
@@ -252,20 +307,40 @@ function parseJsonHeaders(headersObj) {
 async function http(params) {
   const method = String(params.method || 'GET').toUpperCase();
   const rawPath = params.path || '/';
-  const cleanPath = rawPath.split('?')[0].replace(/\/+$/, '') || '/';
   let body;
   if (params.bodyBase64) body = Buffer.from(params.bodyBase64, 'base64');
   else if (params.body !== undefined && params.body !== null) body = String(params.body);
   const rawHeaders = parseJsonHeaders(params.headers);
-
-  if (method === 'POST' && cleanPath.startsWith('/api/v1/')) {
-    const bodyObj = parseBody(body);
-    if (bodyObj && typeof bodyObj === 'object' && !bodyObj.apikey) {
-      body = JSON.stringify(await withSessionApiKey(bodyObj));
-      if (!Object.keys(rawHeaders).some((k) => k.toLowerCase() === 'content-type')) rawHeaders['Content-Type'] = 'application/json';
-    }
-  }
   return sendNative(method, rawPath, body, rawHeaders, params);
+}
+
+async function backendInfo() {
+  let port = await flaskPort(false);
+  if (!port) {
+    await ensureBackend();
+    port = await flaskPort(true);
+  }
+  if (!port) throw new Error('OpenAlgo backend not ready');
+  return { baseUrl: `http://127.0.0.1:${port}` };
+}
+
+function doc(params) {
+  const key = String((params && params.key) || '');
+  if (!key || !key.endsWith('.md') || key.includes('..') || key.includes('\\') || key.startsWith('/') || key.includes('\0')) {
+    throw new Error('Invalid document key');
+  }
+  const file = path.resolve(DOCS_DIR, key);
+  if (!file.startsWith(DOCS_DIR + path.sep)) throw new Error('Document path out of bounds');
+  if (docCache.has(key)) {
+    const cached = docCache.get(key);
+    docCache.delete(key);
+    docCache.set(key, cached);
+    return cached;
+  }
+  const text = fs.readFileSync(file, 'utf8');
+  if (docCache.size >= 64) docCache.delete(docCache.keys().next().value);
+  docCache.set(key, text);
+  return text;
 }
 
 const wsSessions = new Map();
@@ -337,8 +412,42 @@ function wsClose(params) {
   return { closed: true };
 }
 
+async function ensureBackend() {
+  const existing = await flaskPort(true);
+  if (existing) return { ok: true, port: existing, reused: true };
+  if (ensureInFlight) return ensureInFlight;
+  ensureInFlight = (async () => {
+    try {
+      const pyExe = path.join(ROOT_DIR, 'python', 'python.exe');
+      const startScript = path.join(ROOT_DIR, 'openalgo_start.py');
+      const child = spawn(pyExe, [startScript], {
+        cwd: ROOT_DIR,
+        windowsHide: true,
+        detached: true,
+        stdio: 'ignore',
+        env: { ...process.env, OPENLVPA_HOST_PID: String(process.ppid) },
+      });
+      child.on('error', () => {});
+      child.unref();
+      const deadline = Date.now() + 60000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const port = await flaskPort(true);
+        if (port) return { ok: true, port };
+      }
+      return { ok: false, error: 'backend start timeout' };
+    } finally {
+      ensureInFlight = null;
+    }
+  })();
+  return ensureInFlight;
+}
+
 module.exports = {
   http,
+  doc,
+  ensureBackend,
+  backendInfo,
   wsOpen,
   wsSend,
   wsClose,
@@ -347,5 +456,4 @@ module.exports = {
     if (c) { c.abort(); controllers.delete(streamId); }
     return { closed: true };
   },
-  locales: () => LOCALES,
 };

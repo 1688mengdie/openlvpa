@@ -1,27 +1,30 @@
+import time
+
 import pandas as pd
-from broker._shared.http_feed import cached_history, merge_oi
-from broker.bybit.api.http_feed import (
-    COLUMNS, depth_from_quote, http_get, make_quote, multiquotes,
-)
+from broker._shared.http_feed import _ts, cached_history, merge_oi, persist_oi
+from broker._shared.http_feed import COLUMNS, depth_from_quote, http_get, make_quote, multiquotes
+from broker._shared.contract_store import native_perp_symbol
 
 TIMEFRAME_MAP = {"1m": "1", "5m": "5", "15m": "15", "30m": "30", "1h": "60", "2h": "120", "4h": "240", "D": "D", "W": "W"}
 timeframe_map = TIMEFRAME_MAP
 BASE = "https://api.bybit.com"
 
 
-def _ms(d, end=False):
-    from datetime import datetime
-    dt = datetime.strptime(str(d)[:10], "%Y-%m-%d")
-    return int(dt.timestamp() * 1000) + (86399999 if end else 0)
+OI_PERIODS = {"1m": "5min", "3m": "5min", "5m": "5min", "15m": "15min", "30m": "30min", "1h": "1h", "2h": "2h", "4h": "4h", "D": "1d", "W": "1d"}
+OI_PERIOD_SEC = {"5min": 300, "15min": 900, "30min": 1800, "1h": 3600, "2h": 7200, "4h": 14400, "1d": 86400}
+_BAR_MS = {"1m": 60_000, "3m": 180_000, "5m": 300_000, "15m": 900_000, "30m": 1_800_000, "1h": 3_600_000, "2h": 7_200_000, "4h": 14_400_000, "D": 86_400_000, "W": 604_800_000}
 
 
-def fetch_oi_map(symbol, start_ms, end_ms):
-    sym = str(symbol).upper()
+def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
+    oi_iv = OI_PERIODS.get(interval)
+    if not oi_iv:
+        return {}
+    sym = native_perp_symbol(symbol)
     out = {}
     end_cursor = int(end_ms)
     for _ in range(10_000):
         payload = http_get(f"{BASE}/v5/market/open-interest", {
-            "category": "linear", "symbol": sym, "intervalTime": "5min",
+            "category": "linear", "symbol": sym, "intervalTime": oi_iv,
             "startTime": int(start_ms), "endTime": end_cursor, "limit": 200,
         }).json()
         if payload.get("retCode") != 0:
@@ -49,11 +52,13 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
     if not iv:
         raise ValueError(f"Unsupported bybit interval: {interval}")
     out = []
-    s_ms = _ms(start_date)
-    end_cursor = _ms(end_date, True)
+    s_ms = _ts(start_date) * 1000
+    end_cursor = _ts(end_date, True) * 1000 + 999
+    now_ms = int(time.time() * 1000)
+    bar_ms = _BAR_MS.get(interval, 60_000)
     for _ in range(10_000):
         payload = http_get(f"{BASE}/v5/market/kline", {
-            "category": "linear", "symbol": str(symbol).upper(), "interval": iv,
+            "category": "linear", "symbol": native_perp_symbol(symbol), "interval": iv,
             "start": s_ms, "end": end_cursor, "limit": 1000,
         }).json()
         if payload.get("retCode") != 0:
@@ -63,7 +68,7 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
             break
         for r in rows:
             t = int(r[0])
-            if s_ms <= t <= end_cursor:
+            if s_ms <= t <= end_cursor and t + bar_ms <= now_ms:
                 out.append((t // 1000, float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), None))
         earliest = min(int(r[0]) for r in rows)
         if earliest <= s_ms or len(rows) < 1000:
@@ -77,7 +82,7 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
 
 
 def fetch_quote(symbol, exchange):
-    payload = http_get(f"{BASE}/v5/market/tickers", {"category": "linear", "symbol": str(symbol).upper()}).json()
+    payload = http_get(f"{BASE}/v5/market/tickers", {"category": "linear", "symbol": native_perp_symbol(symbol)}).json()
     rows = (payload.get("result") or {}).get("list") or []
     if payload.get("retCode") != 0 or not rows:
         raise ValueError(f"Bybit ticker error: {payload.get('retMsg') or symbol}")
@@ -99,7 +104,11 @@ class BrokerData:
                             lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
         if df is None or df.empty:
             raise ValueError(f"No bybit history data for {exchange}:{symbol}")
-        return merge_oi(df, fetch_oi_map(symbol, _ms(start_date), _ms(end_date, True)))
+        oi_map = fetch_oi_map(symbol, _ts(start_date) * 1000 - 3_600_000, _ts(end_date, True) * 1000 + 999, interval)
+        oi_iv = OI_PERIODS.get(interval)
+        merged = merge_oi(df, oi_map, tolerance=OI_PERIOD_SEC.get(oi_iv, 300))
+        persist_oi("bybit_linear", symbol, exchange, interval, merged)
+        return merged
 
     def get_quotes(self, symbol, exchange):
         return fetch_quote(symbol, exchange)
@@ -109,7 +118,7 @@ class BrokerData:
 
     def get_depth(self, symbol, exchange):
         q = fetch_quote(symbol, exchange)
-        payload = http_get(f"{BASE}/v5/market/orderbook", {"category": "linear", "symbol": str(symbol).upper(), "limit": 5}).json()
+        payload = http_get(f"{BASE}/v5/market/orderbook", {"category": "linear", "symbol": native_perp_symbol(symbol), "limit": 5}).json()
         res = payload.get("result") or {}
         bids = [{"price": float(b[0]), "quantity": float(b[1])} for b in (res.get("b") or [])]
         asks = [{"price": float(a[0]), "quantity": float(a[1])} for a in (res.get("a") or [])]

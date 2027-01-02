@@ -72,38 +72,46 @@ class CngmWebSocketAdapter(BaseBrokerWebSocketAdapter):
             token = get_auth_token(self.user_id, bypass_cache=True) or self.auth_token
             self.auth_token = token
             if subs and token:
+                pairs = list(dict.fromkeys((s, e) for s, e, _ in subs))
                 snaps = {}
-                try:
-                    data = BrokerData(token)
-                    for s, e, _ in subs:
+                data = BrokerData(token)
+                for s, e in pairs:
+                    try:
+                        snaps[(s, e)] = data.get_quotes(s, e)
+                    except Exception as exc:
+                        self.logger.warning(f"CngmWebSocketAdapter quote poll failed for {s}.{e}: {exc}")
+                depths = {}
+                need_depth = any(m == 3 for _, _, m in subs)
+                if need_depth:
+                    for s, e in pairs:
                         try:
-                            snaps[(s, e)] = data.get_quotes(s, e)
+                            depths[(s, e)] = data.get_depth(s, e)
                         except Exception as exc:
-                            self.logger.warning(f"CngmWebSocketAdapter quote poll failed for {s}.{e}: {exc}")
-                except Exception as exc:
-                    self.logger.warning(f"CngmWebSocketAdapter poll init failed: {exc}")
+                            self.logger.warning(f"CngmWebSocketAdapter depth fetch failed for {s}.{e}: {exc}")
                 now_ms = int(time.time() * 1000)
                 for symbol, exchange, mode in subs:
                     raw = snaps.get((symbol, exchange))
                     if not raw:
                         continue
                     frame = {
-                        "symbol": symbol, "exchange": exchange, "mode": mode, "timestamp": now_ms,
-                        "ltp": raw["ltp"], "volume": raw["volume"], "open": raw["open"],
-                        "high": raw["high"], "low": raw["low"], "close": raw["prev_close"],
+                        "symbol": symbol, "exchange": exchange, "mode": mode,
+                        "timestamp": raw.get("timestamp") or now_ms,
+                        "ltp": raw.get("ltp"), "volume": raw.get("volume"), "open": raw.get("open"),
+                        "high": raw.get("high"), "low": raw.get("low"), "close": raw.get("prev_close"),
                     }
+                    if mode in (2, 3):
+                        frame["oi"] = raw.get("oi")
                     if mode == 3:
-                        try:
-                            depth = data.get_depth(symbol, exchange)
-                        except Exception as exc:
-                            self.logger.warning(f"CngmWebSocketAdapter depth fetch failed for {symbol}.{exchange}: {exc}")
+                        depth = depths.get((symbol, exchange))
+                        if not depth:
                             continue
-                        frame["oi"] = raw["oi"]
-                        frame["upper_circuit"] = raw.get("upper_circuit", 0)
-                        frame["lower_circuit"] = raw.get("lower_circuit", 0)
-                        frame["depth"] = {"buy": depth["bids"], "sell": depth["asks"]}
-                        frame["total_buy_quantity"] = depth.get("totalbuyqty", 0)
-                        frame["total_sell_quantity"] = depth.get("totalsellqty", 0)
+                        if raw.get("upper_circuit") is not None:
+                            frame["upper_circuit"] = raw["upper_circuit"]
+                        if raw.get("lower_circuit") is not None:
+                            frame["lower_circuit"] = raw["lower_circuit"]
+                        frame["depth"] = {"buy": depth.get("bids") or [], "sell": depth.get("asks") or []}
+                        frame["total_buy_quantity"] = depth.get("totalbuyqty")
+                        frame["total_sell_quantity"] = depth.get("totalsellqty")
                     topic = f"{exchange}_{symbol}_{_MODE_NAMES[mode]}"
                     self.publish_market_data(topic, frame)
             self._stop_event.wait(self._poll_interval)

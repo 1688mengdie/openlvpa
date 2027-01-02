@@ -1,14 +1,15 @@
-import 'openalgo-t-init';
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useContext, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './src/index.css';
-import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { installGlobalErrorReporter } from '@/utils/errorReporter';
-import App from './src/App.tsx';
+import ROWS from './.miniapp-locales-data';
+import { LocaleContext } from 'virtual:openalgo-i18n';
 
 const w = globalThis as any;
 const BASE = 'http://127.0.0.1/';
 const call = (m: string, p: any = {}) => w.app.call(m, p || {});
+const t = (key: string): string => w.app?.t ? w.app.t((ROWS as Record<string, Record<string, string>>)[key], key) : key;
+let nextStreamId = 0;
+const allocStreamId = () => 's' + Date.now().toString(36) + '-' + (++nextStreamId);
 const _origFetch = w.fetch.bind(w);
 const _OrigXHR = w.XMLHttpRequest;
 const _OrigEventSource = w.EventSource;
@@ -111,11 +112,11 @@ const encodeBody = async (body: any, headers: Record<string, string>) => {
   return { body: String(body) };
 };
 
-const openParams = async (method: string, path: string, headers: Record<string, string>, body: any, stream: boolean) => {
+const openParams = async (method: string, path: string, headers: Record<string, string>, body: any, stream: boolean, timeoutMs?: number) => {
   const hdrs = cleanHeaders(headers);
   const upper = method.toUpperCase();
   const enc = await encodeBody(body, hdrs);
-  return { method: upper, path: path.startsWith('/') ? path : '/' + path, headers: hdrs, ...enc, stream };
+  return { method: upper, path: path.startsWith('/') ? path : '/' + path, headers: hdrs, ...enc, stream, ...(timeoutMs && timeoutMs > 0 ? { timeoutMs } : {}) };
 };
 
 w.fetch = async (input: any, init: any = {}) => {
@@ -126,28 +127,65 @@ w.fetch = async (input: any, init: any = {}) => {
   const headers = toHeaders(input instanceof Headers ? input : input?.headers);
   Object.assign(headers, toHeaders(init.headers));
   const method = init.method || input?.method || 'GET';
-  const body = init.body !== undefined ? init.body : input && typeof input.arrayBuffer === 'function' && String(method).toUpperCase() !== 'GET' ? await input.clone().arrayBuffer() : undefined;
+  const requestBody = init.body !== undefined ? init.body : input && typeof input.arrayBuffer === 'function' && String(method).toUpperCase() !== 'GET' ? await input.clone().arrayBuffer() : undefined;
   const accept = String(Object.entries(headers).find(([k]) => k.toLowerCase() === 'accept')?.[1] || '');
-  const params = await openParams(method, toPath(u, raw), headers, body, accept.includes('text/event-stream'));
+  const timeoutMs = Number(init?.timeoutMs || (input && input.timeoutMs) || 0) || undefined;
+  const params = await openParams(method, toPath(u, raw), headers, requestBody, accept.includes('text/event-stream'), timeoutMs);
   const signal = init.signal as AbortSignal | undefined;
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const r = await new Promise<any>((resolve, reject) => {
-    const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
-    const timer = setTimeout(() => { cleanup(); reject(new Error('OpenAlgo bridge http request timed out')); }, 65000);
-    const onAbort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
-    signal?.addEventListener('abort', onAbort, { once: true });
-    Promise.resolve(call('http', params)).then(
-      (v) => { cleanup(); resolve(v); },
-      (e) => { cleanup(); reject(e); },
-    );
-  });
+  const preId = params.stream ? allocStreamId() : '';
+  const responseStream = preId ? streamBody(preId) : null;
+  let r: any;
+  try {
+    r = await new Promise<any>((resolve, reject) => {
+      const cleanup = () => { if (timer) clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
+      const timer = params.stream ? null : setTimeout(() => { cleanup(); reject(new Error('OpenAlgo bridge http request timed out')); }, (params.timeoutMs || 25000) + 5000);
+      const onAbort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      Promise.resolve(call('http', preId ? { ...params, streamId: preId } : params)).then(
+        (v) => { cleanup(); resolve(v); },
+        (e) => { cleanup(); reject(e); },
+      );
+    });
+  } catch (e) {
+    if (responseStream) {
+      streamChannels.delete(preId);
+      responseStream.cancel().catch(() => {});
+    }
+    throw e;
+  }
   const hdrs = cleanHeaders(r.headers);
-  if (r.stream === true && r.streamId) {
-    return new Response(streamBody(r.streamId), { status: r.status || 200, headers: hdrs });
+  if (responseStream && r.stream === true && r.streamId) {
+    return new Response(responseStream, { status: r.status || 200, headers: hdrs });
+  }
+  if (responseStream) {
+    streamChannels.delete(preId);
+    responseStream.cancel().catch(() => {});
   }
   const bytes = r.bodyBase64 ? b64ToU8(r.bodyBase64) : new TextEncoder().encode(r.body ?? '');
   const empty = r.status === 204 || r.status === 304;
-  return new Response(empty ? null : bytes, { status: r.status || 200, headers: hdrs });
+  const redirected = hdrs['x-openalgo-redirected'] === '1';
+  const finalUrl = hdrs['x-openalgo-final-url'] || '';
+  delete hdrs['x-openalgo-redirected'];
+  delete hdrs['x-openalgo-final-url'];
+  const resp = new Response(empty ? null : bytes, { status: r.status || 200, headers: hdrs });
+  if (redirected) {
+    Object.defineProperty(resp, 'redirected', { value: true, configurable: true });
+    if (finalUrl) Object.defineProperty(resp, 'url', { value: finalUrl, configurable: true });
+  }
+  return resp;
+};
+
+w.__oaLoadCustomModule = async (url: string) => {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to load indicator ${url}: ${res.status}`);
+  const src = await res.text();
+  const u = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+  try {
+    return await import(/* @vite-ignore */ u);
+  } finally {
+    URL.revokeObjectURL(u);
+  }
 };
 
 class BridgeXHR {
@@ -200,7 +238,7 @@ class BridgeXHR {
     this._aborted = false;
     try {
       const u = parseUrl(this._url);
-      const p = await openParams(this._method, toPath(u, this._url), this._reqHeaders, body, false);
+      const p = await openParams(this._method, toPath(u, this._url), this._reqHeaders, body, false, this.timeout > 0 ? this.timeout : undefined);
       if (this._aborted) return;
       const r = await call('http', p);
       if (this._aborted) return;
@@ -241,10 +279,15 @@ class BridgeEventSource {
     (this as any)['on' + type]?.call(this, ev);
     for (const fn of [...(this._listeners[type] || [])]) fn.call(this, ev);
   }
+  private _closeStream(id: string) {
+    const ch = streamChannels.get(id);
+    streamChannels.delete(id);
+    ch?.end();
+    call('streamClose', { streamId: id }).catch(() => {});
+  }
   private _fail() {
     if (this._closed) return;
-    if (this._streamId) call('streamClose', { streamId: this._streamId }).catch(() => {});
-    streamChannels.delete(this._streamId);
+    if (this._streamId) this._closeStream(this._streamId);
     this._streamId = ''; this.readyState = 0;
     this._emit('error', new Event('error'));
     if (!this._closed) this._timer = setTimeout(() => void this._connect(), this._retry);
@@ -252,16 +295,21 @@ class BridgeEventSource {
   private async _connect() {
     if (this._closed) return;
     this.readyState = 0;
+    const streamId = allocStreamId();
+    this._streamId = streamId;
+    const body = streamBody(streamId);
     try {
       const u = parseUrl(this.url);
-      const r = await call('http', { method: 'GET', path: toPath(u, this.url), headers: { Accept: 'text/event-stream', 'Cache-Control': 'no-cache' }, stream: true });
-      if (this._closed) { if (r.streamId) call('streamClose', { streamId: r.streamId }); return; }
-      if (!r.stream || !r.streamId) { this._fail(); return; }
-      this._streamId = r.streamId;
-      const streamId = this._streamId;
+      const r = await call('http', { method: 'GET', path: toPath(u, this.url), headers: { Accept: 'text/event-stream', 'Cache-Control': 'no-cache' }, stream: true, streamId });
+      if (this._closed || this._streamId !== streamId) {
+        streamChannels.delete(streamId);
+        call('streamClose', { streamId }).catch(() => {});
+        return;
+      }
+      if (!r.stream || r.streamId !== streamId) { this._fail(); return; }
       this.readyState = 1;
       this._emit('open', new Event('open'));
-      const reader = streamBody(streamId).getReader();
+      const reader = body.getReader();
       let pending = new Uint8Array(0);
       while (!this._closed && this._streamId === streamId) {
         const { value, done } = await reader.read();
@@ -272,7 +320,7 @@ class BridgeEventSource {
           pending = this._drain(next);
         }
       }
-      if (this._streamId === streamId) { this._streamId = ''; this._fail(); }
+      if (this._streamId === streamId) this._fail();
     } catch { this._fail(); }
   }
   private _drain(buf: Uint8Array) {
@@ -303,7 +351,7 @@ class BridgeEventSource {
   close() {
     this._closed = true; this.readyState = 2;
     if (this._timer) clearTimeout(this._timer);
-    if (this._streamId) { streamChannels.delete(this._streamId); call('streamClose', { streamId: this._streamId }).catch(() => {}); this._streamId = ''; }
+    if (this._streamId) { this._closeStream(this._streamId); this._streamId = ''; }
   }
 }
 (w as any).EventSource = BridgeEventSource;
@@ -445,15 +493,172 @@ w.open = (url?: string, target?: string, features?: string) => {
 document.addEventListener('click', (e) => {
   if (e.defaultPrevented || e.button !== 0) return;
   const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-  const raw = a?.getAttribute('href') || '';
-  if (!isExternalUrl(raw)) return;
-  e.preventDefault();
-  e.stopPropagation();
-  openExternalUrl(parseUrl(raw).href);
+  if (!a) return;
+  const raw = a.getAttribute('href') || '';
+  if (!raw || raw.startsWith('#')) return;
+  if (isExternalUrl(raw)) {
+    e.preventDefault();
+    e.stopPropagation();
+    openExternalUrl(parseUrl(raw).href);
+    return;
+  }
+  const u = parseUrl(raw);
+  if ((u.protocol === 'http:' || u.protocol === 'https:') && ((raw.startsWith('/') && !raw.startsWith('//')) || isLoopback(u.hostname) || u.origin === location.origin)) {
+    e.preventDefault();
+    e.stopPropagation();
+    w.__openalgoNavigate?.(u.pathname + u.search, a.hasAttribute('download'));
+  }
 }, true);
 
-const t = (key: string) => w.__openalgoT(key);
+const EXTERNAL_LOGIN_KEY = 'The system browser does not share this MiniApp session. After it opens, sign in to OpenAlgo with your username and password in the system browser first if not logged in, then select the broker again to complete authorization; returning to this window will sync the broker session automatically.';
+const MINIAPP_LOGIN_KEY = 'Sign in to OpenAlgo in MiniApp once to sync the broker session.';
+let externalLoginPending = false;
+let authNotice: { kind: 'external' | 'login'; text: string } | null = null;
+let lastResumeAt = 0;
+let resumeCooldownUntil = 0;
+let resumeInFlight: Promise<void> | null = null;
+
+const notifyAuthState = () => {
+  w.dispatchEvent?.(new CustomEvent('openalgo-auth-notice'));
+};
+
+const openNativeBrokerEntry = async () => {
+  const info = await call('backendInfo', {});
+  const baseUrl = String(info?.baseUrl || '').replace(/\/+$/, '');
+  if (!baseUrl) throw new Error('OpenAlgo backend unavailable');
+  externalLoginPending = true;
+  lastResumeAt = 0;
+  openExternalUrl(baseUrl + '/broker');
+  authNotice = { kind: 'external', text: EXTERNAL_LOGIN_KEY };
+  notifyAuthState();
+};
+
+const resumeBrokerAfterReturn = (): Promise<void> => {
+  if (resumeInFlight) return resumeInFlight;
+  if (Date.now() < resumeCooldownUntil) return Promise.resolve();
+  if (Date.now() - lastResumeAt < 30000) return Promise.resolve();
+  lastResumeAt = Date.now();
+  resumeInFlight = (async () => {
+    try {
+      const st = await fetch('/auth/session-status', { credentials: 'include' });
+      const sd = st.ok ? await st.json() : null;
+      if (sd?.status === 'success' && sd.logged_in && sd.broker) {
+        await syncBrokerSession();
+        if (authNotice) { authNotice = null; notifyAuthState(); }
+        externalLoginPending = false;
+        return;
+      }
+      if (!sd?.authenticated) {
+        authNotice = { kind: 'login', text: MINIAPP_LOGIN_KEY };
+        notifyAuthState();
+        return;
+      }
+      if (!externalLoginPending) return;
+      const r = await fetch('/auth/broker/resume', { method: 'POST', credentials: 'include', headers: { Accept: 'application/json' } });
+      if (r.status === 429) {
+        resumeCooldownUntil = Date.now() + 10 * 60 * 1000;
+        return;
+      }
+      if (r.status === 401) {
+        authNotice = { kind: 'login', text: MINIAPP_LOGIN_KEY };
+        notifyAuthState();
+        return;
+      }
+      if (r.ok) {
+        const ok = await syncBrokerSession();
+        if (ok) {
+          externalLoginPending = false;
+          if (authNotice) { authNotice = null; notifyAuthState(); }
+        }
+      }
+    } catch {} finally {
+      resumeInFlight = null;
+    }
+  })();
+  return resumeInFlight;
+};
+
+w.__openalgoOpenBrokerLogin = async (raw: string, nav: (p: string) => void) => {
+  const s = String(raw || '/');
+  const u = parseUrl(s);
+  if ((s.startsWith('/') && !s.startsWith('//')) || isLoopback(u.hostname) || u.origin === location.origin) {
+    const p = u.pathname + u.search;
+    try {
+      const r = await fetch(p, { credentials: 'include', headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
+      const loc = r.headers.get('location');
+      if (loc) {
+        const lu = new URL(loc, BASE);
+        if (!isLoopback(lu.hostname)) {
+          await openNativeBrokerEntry();
+          return;
+        }
+      }
+      const ct = String(r.headers.get('content-type') || '');
+      if (ct.includes('application/json')) {
+        const d = await r.json();
+        if (r.ok && d?.status === 'success') {
+          await syncBrokerSession();
+          nav(d.redirect || '/dashboard');
+          return;
+        }
+        if (d?.status === 'totp_required') { nav('/login'); return; }
+        if (r.status === 429) { nav('/rate-limited'); return; }
+        if (d?.code) { nav('/broker?error=' + encodeURIComponent(d.code)); return; }
+        if (r.status === 401 || r.status === 403) { nav('/login'); return; }
+        nav('/broker');
+        return;
+      }
+      const text = ct.includes('text/html') ? await r.text() : '';
+      const m = text ? text.match(/window\.location(?:\.href\s*=\s*|\.replace\s*\(\s*)["']([^"']+)["']/) : null;
+      if (m) {
+        const tu = new URL(m[1], BASE);
+        if (!isLoopback(tu.hostname)) { await openNativeBrokerEntry(); return; }
+        nav(tu.pathname + tu.search);
+        return;
+      }
+      const fp = r.headers.get('x-openalgo-final-path') || p;
+      if (!fp.startsWith('/login')) await syncBrokerSession();
+      nav(fp);
+    } catch {
+      nav('/broker');
+    }
+    return;
+  }
+  try { await openNativeBrokerEntry(); } catch { nav('/broker'); }
+};
+
+w.__openalgoAuthNoticeSubscribe = (cb: () => void) => {
+  const handler = () => cb();
+  window.addEventListener('openalgo-auth-notice', handler);
+  return () => window.removeEventListener('openalgo-auth-notice', handler);
+};
+w.__openalgoAuthNoticeGet = () => authNotice;
+w.__openalgoAuthNoticeClear = () => { if (authNotice) { authNotice = null; notifyAuthState(); } };
+
+let activateBound = false;
+const bindActivateOnce = () => {
+  if (activateBound) return;
+  activateBound = true;
+  w.app?.onActivate?.(() => { void resumeBrokerAfterReturn(); });
+};
+
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const DOC_KEYS: string[] = [
+  'README.md', 'README.zh-CN.md', 'README.en.md', 'INSTALL.md', 'DISCLAIMER.md', 'CHANGELOG.md',
+  'CONTRIBUTING.md', 'CONTRIBUTING_CN.md', 'SECURITY.md', 'SECURITY_CN.md', 'CODE_OF_CONDUCT.md',
+  'docs/INDEX.md',
+  'docs/agent/agent-roles-and-prompts.md', 'docs/agent/model-and-modes.md', 'docs/agent/multi-agent-trading-workflow.md',
+  'docs/agent/openalgo-mcp.md', 'docs/agent/openalgo-native-conversion.md',
+  'docs/getting-started/brokers-and-data.md', 'docs/getting-started/first-run-and-apikey.md',
+  'docs/getting-started/indicators-and-charts.md', 'docs/getting-started/installation.md',
+  'docs/getting-started/paper-trading-and-analyzer.md',
+  'docs/remote-i18n-ops/directories-and-backup.md', 'docs/remote-i18n-ops/i18n.md',
+  'docs/remote-i18n-ops/remote-access.md', 'docs/remote-i18n-ops/troubleshooting-and-faq.md',
+  'docs/strategy/custom-indicators.md', 'docs/strategy/openscript.md', 'docs/strategy/python-strategies.md',
+  'docs/strategy/sixiang-qiankun.md',
+  'docs/releasing/verify-downloads.md', 'docs/releasing/verify-downloads.zh-CN.md',
+];
+const DOC_INDEX: Record<string, string> = Object.fromEntries(DOC_KEYS.map((k) => [k, '1']));
 const docDirname = (key: string) => {
   const i = key.lastIndexOf('/');
   return i < 0 ? '' : key.slice(0, i);
@@ -488,7 +693,14 @@ const renderInlineMd = (s: string, current: string, docs: Record<string, string>
     const target = resolveDocKey(url, current, docs);
     if (target) return `<a href="#" data-doc="${target}" style="color:#60a5fa;text-decoration:underline">${label}</a>`;
     if (/^https?:\/\//i.test(url)) return `<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;text-decoration:underline">${label}</a>`;
-    return label;
+    const rawPath = String(url || '').split('#')[0].trim();
+    if (!rawPath || /^[a-z][a-z0-9+.-]*:/i.test(rawPath)) return label;
+    let decoded = rawPath;
+    try { decoded = decodeURIComponent(rawPath); } catch {}
+    const repoRel = normalizeDocPath(docDirname(current), decoded);
+    if (!repoRel || repoRel.startsWith('..')) return label;
+    const repoUrl = `https://github.com/1688mengdie/openlvpa/blob/main/${repoRel.split('/').map(encodeURIComponent).join('/')}`;
+    return `<a href="${repoUrl}" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;text-decoration:underline">${label}</a>`;
   });
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   return out.replace(/\u0000(\d+)\u0000/g, (_, i) => codes[Number(i)]);
@@ -525,7 +737,7 @@ const renderMarkdown = (md: string, current: string, docs: Record<string, string
       i += 2;
       const rows: string[] = [];
       while (i < lines.length && /^\s*\|/.test(lines[i])) {
-        rows.push('<tr>' + cells(lines[i]).map((c) => `<td style="border:1px solid #333a46;padding:5px 8px">${renderInlineMd(c, current, docs)}</td>`).join('') + '</tr>');
+        rows.push('<tr>' + cells(line).map((c) => `<td style="border:1px solid #333a46;padding:5px 8px">${renderInlineMd(c, current, docs)}</td>`).join('') + '</tr>');
         i++;
       }
       html.push(`<div style="overflow:auto"><table style="border-collapse:collapse;margin:8px 0;width:100%"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`);
@@ -557,20 +769,39 @@ const DOC_CATEGORIES: Array<{ key: string; match: (k: string) => boolean }> = [
   { key: 'Disclaimer and licenses', match: (k) => /^(DISCLAIMER|LICENSE|NOTICE|CHANGELOG|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT)/i.test(k) },
   { key: 'Remote access and operations', match: () => true },
 ];
-const defaultDocKey = (docs: Record<string, string>) => {
-  for (const k of ['README.md', 'docs/INDEX.md', 'INSTALL.md', ...Object.keys(docs)]) if (docs[k] !== undefined) return k;
-  return '';
-};
-const DocsOverlay = ({ initialKey, onClose, locale }: { initialKey: string; onClose: () => void; locale: string }) => {
-  const docs: Record<string, string> = w.__OPENALGO_DOCS__ || {};
-  const keys = Object.keys(docs);
-  const [current, setCurrent] = useState(initialKey && docs[initialKey] !== undefined ? initialKey : defaultDocKey(docs));
+const DocsOverlay = ({ initialKey, onClose }: { initialKey: string; onClose: () => void }) => {
+  useContext(LocaleContext);
+  const docs = DOC_INDEX;
+  const keys = DOC_KEYS;
+  const [current, setCurrent] = useState(initialKey && docs[initialKey] !== undefined ? initialKey : 'README.md');
+  const [cache, setCache] = useState<Record<string, string>>({});
+  const [docText, setDocText] = useState<string | null>(() => cache[initialKey] ?? null);
+  const [docError, setDocError] = useState('');
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
-  const html = renderMarkdown(docs[current] || '', current, docs);
+  useEffect(() => {
+    let cancelled = false;
+    setDocError('');
+    if (cache[current] !== undefined) {
+      setDocText(cache[current]);
+      return;
+    }
+    setDocText(null);
+    call('doc', { key: current }).then((r: any) => {
+      if (cancelled) return;
+      const text = typeof r === 'string' ? r : String(r?.content ?? '');
+      setCache((prev) => ({ ...prev, [current]: text }));
+      setDocText(text);
+    }).catch((err: any) => {
+      if (cancelled) return;
+      setDocError(String(err?.message || err || 'Failed to load document'));
+    });
+    return () => { cancelled = true; };
+  }, [current]);
+  const html = docText !== null ? renderMarkdown(docText, current, docs) : '';
   const listItems = DOC_CATEGORIES.map((cat) => ({
     cat,
     items: keys.filter((k) => DOC_CATEGORIES.find((c) => c.match(k))?.key === cat.key),
@@ -581,7 +812,7 @@ const DocsOverlay = ({ initialKey, onClose, locale }: { initialKey: string; onCl
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', borderBottom: '1px solid #2a303b', background: '#1b2029' }}>
           <strong style={{ fontSize: 14 }}>{t('User guide and documentation')}</strong>
           <span style={{ opacity: 0.65, fontSize: 12, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{current}</span>
-          <a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer" style={{ color: '#60a5fa', fontSize: 12, textDecoration: 'none' }}>完整源码 (AGPL-3.0)</a>
+          <a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openExternalUrl('https://github.com/1688mengdie/openlvpa'); }} style={{ color: '#60a5fa', fontSize: 12, textDecoration: 'none' }}>{t('Full source code (AGPL-3.0)')}</a>
           <button type="button" onClick={onClose} style={{ background: '#2b3342', color: '#e6e8eb', border: '1px solid #3c4658', borderRadius: 5, padding: '4px 12px', cursor: 'pointer', fontSize: 12 }}>{t('Close documentation')}</button>
         </div>
         <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
@@ -604,41 +835,180 @@ const DocsOverlay = ({ initialKey, onClose, locale }: { initialKey: string; onCl
               const a = (e.target as Element | null)?.closest?.('a[data-doc]') as HTMLAnchorElement | null;
               if (a) { e.preventDefault(); const next = a.getAttribute('data-doc'); if (next && docs[next] !== undefined) setCurrent(next); }
             }}>
-            <div dangerouslySetInnerHTML={{ __html: html }} />
+            {docError ? <div style={{ opacity: 0.85 }}>{t('Failed to load document')}: {docError}</div> : docText === null ? <div style={{ opacity: 0.7 }}>{t('Loading...')}</div> : <div dangerouslySetInnerHTML={{ __html: html }} />}
           </div>
         </div>
       </div>
     </div>
   );
 };
-const DocsLauncher = ({ locale }: { locale: string }) => {
+const DocsLauncher = () => {
+  useContext(LocaleContext);
   const [open, setOpen] = useState<string | null>(null);
-  const docs: Record<string, string> = w.__OPENALGO_DOCS__ || {};
   const btnStyle: any = { background: 'rgba(30,34,42,0.85)', color: '#d1d5db', border: '1px solid rgba(128,128,128,0.35)', borderRadius: 4, padding: '2px 8px', fontSize: 11, cursor: 'pointer' };
   return (
     <>
       <div style={{ position: 'fixed', right: 8, bottom: 6, zIndex: 9999, display: 'flex', gap: 6, alignItems: 'center' }}>
-        <button type="button" style={btnStyle} onClick={() => setOpen(defaultDocKey(docs))}>{t('Open documentation')}</button>
-        <button type="button" style={btnStyle} onClick={() => setOpen(docs['DISCLAIMER.md'] !== undefined ? 'DISCLAIMER.md' : defaultDocKey(docs))}>{t('Disclaimer')}</button>
-        <a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer" style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>完整源码 (AGPL-3.0)</a>
+        <button type="button" style={btnStyle} onClick={() => setOpen('README.md')}>{t('Open documentation')}</button>
+        <button type="button" style={btnStyle} onClick={() => setOpen(DOC_INDEX['DISCLAIMER.md'] !== undefined ? 'DISCLAIMER.md' : 'README.md')}>{t('Disclaimer')}</button>
+        <a href="https://github.com/1688mengdie/openlvpa" onClick={(e) => { e.preventDefault(); openExternalUrl('https://github.com/1688mengdie/openlvpa'); }} style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>{t('Full source code (AGPL-3.0)')}</a>
+        <a href="https://github.com/1688mengdie/openlvpa/blob/main/LICENSE-AGPL-3.0" target="_blank" rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); openExternalUrl('https://github.com/1688mengdie/openlvpa/blob/main/LICENSE-AGPL-3.0'); }} style={{ fontSize: 11, opacity: 0.8, padding: '1px 6px', borderRadius: 4, background: 'rgba(128,128,128,0.12)', textDecoration: 'none' }}>{t('License')}</a>
       </div>
-      {open !== null ? <DocsOverlay key={locale} initialKey={open} onClose={() => setOpen(null)} locale={locale} /> : null}
+      {open !== null ? <DocsOverlay initialKey={open} onClose={() => setOpen(null)} /> : null}
     </>
   );
 };
 
+const STORAGE_SHIM_KEY = 'openalgo.localStorage';
+const PRELOAD_TIMEOUT_MS = 3000;
+const FLUSH_DELAY_MS = 200;
+
+type BridgeStorage = { get: (key: string) => Promise<unknown>; set: (key: string, value: unknown) => Promise<unknown> };
+
+const createMemoryStorage = (map: Map<string, string>, onWrite?: () => void): Storage => ({
+  get length() { return map.size; },
+  key(index: number) {
+    const i = Number(index);
+    if (!Number.isInteger(i) || i < 0 || i >= map.size) return null;
+    let n = 0;
+    for (const k of map.keys()) {
+      if (n === i) return k;
+      n++;
+    }
+    return null;
+  },
+  getItem(key: string) {
+    const k = String(key);
+    return map.has(k) ? map.get(k)! : null;
+  },
+  setItem(key: string, value: string) {
+    map.set(String(key), String(value));
+    onWrite?.();
+  },
+  removeItem(key: string) {
+    map.delete(String(key));
+    onWrite?.();
+  },
+  clear() {
+    map.clear();
+    onWrite?.();
+  },
+});
+
+const nativeStorageUsable = (name: 'localStorage' | 'sessionStorage'): boolean => {
+  try {
+    window[name].getItem('');
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const installOpenAlgoStorageShim = async (): Promise<void> => {
+  const bridge: BridgeStorage | undefined = (w.app as any)?.storage;
+  const canBridge = !!bridge && typeof bridge.get === 'function' && typeof bridge.set === 'function';
+  if (!nativeStorageUsable('localStorage')) {
+    const map = new Map<string, string>();
+    if (canBridge) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const stored = await Promise.race([
+          bridge.get(STORAGE_SHIM_KEY),
+          new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), PRELOAD_TIMEOUT_MS); }),
+        ]);
+        if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+          for (const [k, v] of Object.entries(stored)) map.set(k, String(v));
+        }
+      } catch {
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+    }
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const scheduleFlush = () => {
+      if (!canBridge) return;
+      if (pending !== undefined) clearTimeout(pending);
+      pending = setTimeout(() => {
+        pending = undefined;
+        try {
+          void bridge.set(STORAGE_SHIM_KEY, Object.fromEntries(map)).catch(() => {});
+        } catch {
+        }
+      }, FLUSH_DELAY_MS);
+    };
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: createMemoryStorage(map, scheduleFlush) });
+  }
+  if (!nativeStorageUsable('sessionStorage')) {
+    Object.defineProperty(window, 'sessionStorage', { configurable: true, value: createMemoryStorage(new Map()) });
+  }
+};
+
+await installOpenAlgoStorageShim();
+const [{ ErrorBoundary }, { installGlobalErrorReporter }, { syncBrokerSession }, { default: App }] = await Promise.all([
+  import('@/components/ErrorBoundary'),
+  import('@/utils/errorReporter'),
+  import('@/components/auth/AuthSync'),
+  import('./src/App.tsx'),
+]);
 installGlobalErrorReporter();
 const root = createRoot(document.getElementById('root')!);
+
 const Host = () => {
-  const [locale, setLocale] = useState<string>(() => w.app?.locale || 'en-US');
+  const [locale, setLocale] = useState(w.app?.locale || '');
+  const [backendState, setBackendState] = useState<'starting' | 'ready' | 'offline'>('starting');
   useEffect(() => {
-    w.app.onLocaleChange((next: string) => setLocale(next));
+    const handlers = w.app?._lifecycleHandlers?.localeChange;
+    const cb = (next?: string) => setLocale(next || w.app?.locale || '');
+    w.app?.onLocaleChange?.(cb);
+    return () => {
+      if (Array.isArray(handlers)) {
+        const i = handlers.indexOf(cb);
+        if (i >= 0) handlers.splice(i, 1);
+      }
+    };
   }, []);
+  const [notice, setNotice] = useState<{ kind: 'external' | 'login'; text: string } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const check = () => call('http', { method: 'GET', path: '/health/status', timeoutMs: 5000 })
+      .then((r: any) => { if (!cancelled && r && r.status === 200) { setBackendState('ready'); clearInterval(timer); } })
+      .catch(() => { if (!cancelled) setBackendState('offline'); });
+    void Promise.resolve(call('ensureBackend', {})).catch(() => { if (!cancelled) setBackendState('offline'); });
+    void check();
+    const timer = setInterval(() => { if (!cancelled) void check(); }, 3000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, []);
+  useEffect(() => {
+    const syncNotice = () => setNotice(w.__openalgoAuthNoticeGet());
+    const unsub = w.__openalgoAuthNoticeSubscribe(syncNotice);
+    syncNotice();
+    bindActivateOnce();
+    const onFocus = () => { void resumeBrokerAfterReturn(); };
+    const onVis = () => { if (document.visibilityState === 'visible') void resumeBrokerAfterReturn(); };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      unsub?.();
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
+  const banner = backendState === 'ready' ? '' : t(backendState === 'starting' ? 'OpenAlgo backend starting...' : 'OpenAlgo backend offline, retrying...');
   return (
     <StrictMode>
       <ErrorBoundary>
-        <App key={locale} />
-        <DocsLauncher locale={locale} />
+        <LocaleContext.Provider value={locale}>
+          <App />
+        </LocaleContext.Provider>
+        {banner ? <div style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 100001, textAlign: 'center', fontSize: 12, padding: '2px 8px', background: 'rgba(30,34,42,0.92)', color: '#d1d5db', pointerEvents: 'none' }}>{banner}</div> : null}
+        {notice ? (
+          <div style={{ position: 'fixed', top: 24, left: '50%', transform: 'translateX(-50%)', zIndex: 100002, fontSize: 12, padding: '6px 12px', background: 'rgba(30,34,42,0.95)', color: '#d1d5db', border: '1px solid rgba(128,128,128,0.4)', borderRadius: 6, display: 'flex', gap: 8, alignItems: 'center' }}>
+            <span>{t(notice.text)}</span>
+            {notice.kind === 'login' ? <button type="button" onClick={() => { setNotice(null); w.__openalgoNavigate?.('/login'); }} style={{ background: '#2b3342', color: '#e6e8eb', border: '1px solid #3c4658', borderRadius: 4, padding: '2px 8px', cursor: 'pointer', fontSize: 12 }}>{t('Sign in to sync')}</button> : null}
+            <button type="button" onClick={() => w.__openalgoAuthNoticeClear()} style={{ background: 'transparent', color: '#9ca3af', border: 'none', cursor: 'pointer', fontSize: 12 }}>×</button>
+          </div>
+        ) : null}
+        <DocsLauncher />
       </ErrorBoundary>
     </StrictMode>
   );

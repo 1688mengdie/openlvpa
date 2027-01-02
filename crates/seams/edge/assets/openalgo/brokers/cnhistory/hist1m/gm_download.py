@@ -71,18 +71,12 @@ def get_gm_token(root=None, u_root=None, force_service=False):
 
 def _load_gm(root=None):
     os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
-    deps = Path(os.environ["CNGM_GM_DEPS"]) if os.environ.get("CNGM_GM_DEPS") else Path(__file__).resolve().parents[3] / "gmdeps"
-    cands = [deps]
-    for base in ([Path(root).resolve()] if root else []) + [Path.cwd().resolve()]:
-        cands += [p / sub for p in (base, *base.parents) for sub in ("gmdeps", "app/gmdeps")]
-    for d in cands:
-        if (d / "gm").is_dir():
-            deps = d
-            break
-    sys.path.insert(0, str(deps))
-    for dll_dir in (deps / "gm" / "csdk", deps / "csdk"):
-        if dll_dir.is_dir() and hasattr(os, "add_dll_directory"):
-            os.add_dll_directory(str(dll_dir))
+    import importlib.util
+    spec = importlib.util.find_spec("gm")
+    if spec is not None and spec.submodule_search_locations:
+        csdk = Path(list(spec.submodule_search_locations)[0]) / "csdk"
+        if csdk.is_dir() and hasattr(os, "add_dll_directory"):
+            os.add_dll_directory(str(csdk))
     import pandas as pd
     import gm.api as gm
     return gm, pd

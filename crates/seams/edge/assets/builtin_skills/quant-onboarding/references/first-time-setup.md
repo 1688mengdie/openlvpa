@@ -1,9 +1,10 @@
 # 首次启动：建管理员账户、登录与首次安全设置
 
 > - 来源：`docs/userguide/05-first-time-setup/README.md`
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/main/docs/userguide/05-first-time-setup/README.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/05-first-time-setup/README.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
+> - 整理入库日期：2026-12-31
+> - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
 > - 许可：`AGPL-3.0-only`
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。
 
@@ -42,6 +43,6 @@ OpenAlgo 默认是**单用户自托管架构**：整台实例只有一个管理�
 
 ## 5. 常见问题
 
-- **忘记管理员密码怎么办**：密码在数据库中加盐哈希存储，无法反查明文。按上游机制需通过受控的密码重置流程（停止服务后在实例本地按官方重置方式处理，或重置管理员记录）；重置后所有会话与 API 客户端状态需重新确认。操作前请备份 `data/openalgo.db` 和 `.env`。
+- **忘记管理员密码怎么办**：密码在数据库中加盐哈希存储，无法反查明文。按上游机制需通过受控的密码重置流程（停止服务后在实例本地按官方重置方式处理，或重置管理员记录）；重置后所有会话与 API 客户端状态需重新确认。操作前请备份 `app/db/openalgo.db` 和 `app/.env`。
 - **能否多人共用一个 OpenAlgo 实例**：不建议。上游架构是单用户模型，所有人共享同一券商会话、持仓视图与 API Key；多人协作请通过 OpenBitFun 的多 Agent 会话编制共享研究结论，而不是把管理员密码分发给多个人同时点单。
 - **界面语言**：OpenLVPA 的中文（简体/繁体）与英文切换走 OpenBitFun 原生语言设置与内置 MiniApp 多语机制，无需在 OpenAlgo 里另装汉化包。

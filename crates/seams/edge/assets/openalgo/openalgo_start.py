@@ -1,9 +1,11 @@
+import contextlib
 import ctypes
 import hashlib
+import io
 import json
 import os
+import runpy
 import socket
-import ssl
 import subprocess
 import sys
 import time
@@ -11,6 +13,7 @@ import traceback
 import urllib.request
 from ctypes import wintypes
 from pathlib import Path
+from urllib.parse import urlsplit
 
 _CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
@@ -81,6 +84,138 @@ k32.WaitForSingleObject.restype = wintypes.DWORD
 k32.ReleaseMutex.argtypes = [ctypes.c_void_p]
 
 
+def _env_value(line):
+    val = line.split("=", 1)[1].strip()
+    if val[:1] in ("\"", "'"):
+        q = val[0]
+        end = val.find(q, 1)
+        return val[1:end] if end > 0 else val[1:]
+    return val.split(" #", 1)[0].strip()
+
+
+def align_host_env(port):
+    env_path = app_dir / ".env"
+    lines = env_path.read_text(encoding="utf-8").splitlines()
+    out = []
+    host_written = False
+    new_host = None
+    redirect_removed = False
+    for line in lines:
+        s = line.strip()
+        body = s[7:].lstrip() if s.startswith("export ") else s
+        if body.startswith("HOST_SERVER") and "=" in body and body.split("=", 1)[0].strip() == "HOST_SERVER":
+            if not host_written:
+                raw = _env_value(line)
+                try:
+                    parts = urlsplit(raw if "://" in raw else f"http://{raw}")
+                    scheme = parts.scheme
+                    hostname = (parts.hostname or "").strip()
+                except ValueError:
+                    scheme = ""
+                    hostname = ""
+                if (
+                    raw.strip().lower() in ("null", "none")
+                    or scheme not in ("http", "https")
+                    or not hostname
+                    or hostname.lower() in ("null", "none")
+                    or any(ch.isspace() for ch in hostname)
+                ):
+                    new_host = f"http://127.0.0.1:{port}"
+                else:
+                    if ":" in hostname and not hostname.startswith("["):
+                        hostname = f"[{hostname}]"
+                    path = parts.path.rstrip("/")
+                    new_host = f"{scheme}://{hostname}:{port}{path}"
+                out.append(f"HOST_SERVER = '{new_host}'")
+                host_written = True
+            continue
+        if body.startswith("REDIRECT_URL") and "=" in body and body.split("=", 1)[0].strip() == "REDIRECT_URL":
+            raw = _env_value(line)
+            drop = "<" in raw or not raw
+            if not drop:
+                try:
+                    rp = urlsplit(raw)
+                    rhost = (rp.hostname or "").lower()
+                    rport = rp.port or (443 if rp.scheme == "https" else 80)
+                    if rhost in ("127.0.0.1", "localhost", "::1") or rport != int(port):
+                        drop = True
+                except Exception:
+                    drop = True
+            if drop:
+                redirect_removed = True
+                continue
+        out.append(line)
+    if new_host is None:
+        new_host = f"http://127.0.0.1:{port}"
+        out.insert(0, f"HOST_SERVER = '{new_host}'")
+    env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    os.environ["HOST_SERVER"] = new_host
+    if redirect_removed:
+        os.environ.pop("REDIRECT_URL", None)
+    return new_host
+
+
+def run_mcp(mcpserver_arg):
+    mcpserver_path = Path(mcpserver_arg).resolve() if mcpserver_arg else None
+    if mcpserver_path is None or not mcpserver_path.is_file():
+        sys.stderr.write("OpenAlgo MCP 服务脚本不存在，请检查 MCP 配置路径。MCP server script not found; check the MCP configuration path.\n")
+        sys.stderr.flush()
+        return 1
+    port = None
+    try:
+        data = json.loads(runtime_file.read_text(encoding="utf-8"))
+        cand = data.get("port") if isinstance(data, dict) else None
+        if isinstance(cand, int) and not isinstance(cand, bool) and 0 < cand <= 65535:
+            port = cand
+    except Exception:
+        port = None
+    online = False
+    if port is not None:
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health/status", timeout=2) as resp:
+                if resp.status == 200:
+                    body = json.loads(resp.read().decode("utf-8", "replace"))
+                    online = isinstance(body, dict) and body.get("serviceId") == "openalgo"
+        except Exception:
+            online = False
+    if not online or port is None:
+        sys.stderr.write(
+            "OpenAlgo 后端未在运行时记录端口上线，请先打开 OpenAlgo MiniApp 待后端启动后再重连 MCP。OpenAlgo backend is offline on the runtime port; open the MiniApp and retry MCP connection.\n"
+        )
+        sys.stderr.flush()
+        return 1
+
+    os.chdir(app_dir)
+    if str(app_dir) not in sys.path:
+        sys.path.insert(0, str(app_dir))
+    api_key = ""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            ensure_keys()
+            align_host_env(port)
+            from database.auth_db import ApiKeys, db_session, decrypt_token
+            row = ApiKeys.query.order_by(ApiKeys.id).first()
+            enc = row.api_key_encrypted if row is not None else None
+            api_key = (decrypt_token(enc) or "").strip() if enc else ""
+    except Exception:
+        api_key = ""
+    finally:
+        try:
+            from database.auth_db import db_session
+            db_session.remove()
+        except Exception:
+            pass
+    if not api_key:
+        sys.stderr.write(
+            "未找到可用的 OpenAlgo 用户 API Key，请先完成 /setup 建号并在 /apikey 获取 API Key 后再重连 MCP。OpenAlgo API Key unavailable; finish /setup and create an API key on /apikey, then reconnect MCP.\n"
+        )
+        sys.stderr.flush()
+        return 1
+    sys.argv = [str(mcpserver_path), api_key, f"http://127.0.0.1:{port}"]
+    runpy.run_path(str(mcpserver_path), run_name="__main__")
+    return 0
+
+
 def free_port():
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
@@ -131,31 +266,19 @@ def write_runtime(payload):
 
 def run_child(port):
     import runpy
+    cleaned_env = _clean_child_env(os.environ)
+    os.environ.clear()
+    os.environ.update(cleaned_env)
+    print("完整源码 (AGPL-3.0): https://github.com/1688mengdie/openlvpa", flush=True)
     os.chdir(app_dir)
     sys.path.insert(0, str(app_dir))
     os.environ["FLASK_PORT"] = str(port)
     ensure_keys()
+    align_host_env(port)
     ns = runpy.run_path(str(app_dir / "app.py"), run_name="__openalgo__")
     flask_app = ns["app"]
     sio = ns["socketio"]
     flask_app.db_ready.wait()
-    from database.broker_keys_db import get_broker_keys, save_broker_keys
-    with flask_app.app_context():
-        gm_token = (os.environ.get("GM_TOKEN") or "").strip()
-        if gm_token:
-            stored = get_broker_keys("cngm")
-            if stored is None or not stored.api_key or stored.api_key == gm_token:
-                ok, msg = save_broker_keys("cngm", {"api_key": gm_token, "api_secret": ""})
-                if not ok:
-                    raise RuntimeError(f"save_broker_keys(cngm) failed: {msg}")
-        tq_user = (os.environ.get("TQ_USERNAME") or "").strip()
-        tq_pass = (os.environ.get("TQ_PASSWORD") or "").strip()
-        if tq_user and tq_pass:
-            stored = get_broker_keys("cntqsdk")
-            if stored is None or not stored.api_key or stored.api_key == tq_user:
-                ok, msg = save_broker_keys("cntqsdk", {"api_key": tq_user, "api_secret": tq_pass})
-                if not ok:
-                    raise RuntimeError(f"save_broker_keys(cntqsdk) failed: {msg}")
     from broker.cnhistory.hist1m import sync_1m
     sync_1m.start_background()
     host_ip = os.getenv("FLASK_HOST_IP", "127.0.0.1")
@@ -166,17 +289,13 @@ def run_child(port):
 
 def _clean_child_env(env):
     cleaned = dict(env)
-    if "SSL_CERT_FILE" in cleaned:
-        try:
-            ssl.create_default_context(cafile=cleaned["SSL_CERT_FILE"])
-        except (OSError, ssl.SSLError, ValueError):
-            cleaned.pop("SSL_CERT_FILE", None)
-    if "REQUESTS_CA_BUNDLE" in cleaned and not Path(cleaned["REQUESTS_CA_BUNDLE"]).is_file():
-        cleaned.pop("REQUESTS_CA_BUNDLE", None)
+    for key in ("SSL_CERT_FILE", "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "OPENSSL_DIR", "OPENSSL_STATIC"):
+        cleaned.pop(key, None)
     return cleaned
 
 
 def supervise(port, host_pid):
+    print("完整源码 (AGPL-3.0): https://github.com/1688mengdie/openlvpa", flush=True)
     hjob = k32.CreateJobObjectW(None, job_name)
     if not hjob:
         return 1
@@ -186,15 +305,9 @@ def supervise(port, host_pid):
     ok = k32.SetInformationJobObject(
         hjob, JobObjectExtendedLimitInformation, ctypes.byref(info), ctypes.sizeof(info)
     )
-    hhost = k32.OpenProcess(0x100000, False, host_pid)
+    hhost = k32.OpenProcess(0x100000, False, host_pid) if host_pid else None
     if ok and hhost:
         k32.AssignProcessToJobObject(hjob, k32.GetCurrentProcess())
-    if not ok or not hhost:
-        if hhost:
-            k32.CloseHandle(hhost)
-        k32.TerminateJobObject(hjob, 1)
-        k32.CloseHandle(hjob)
-        return 1
 
     sys.path.insert(0, str(app_dir))
     ensure_keys()
@@ -227,6 +340,7 @@ def supervise(port, host_pid):
                         "supervisor_pid": os.getpid(),
                         "port": port,
                         "job_name": job_name,
+                        "status": "ready",
                     }
                 )
                 ready = True
@@ -236,8 +350,11 @@ def supervise(port, host_pid):
             sys.stderr.write("OPENALGO_BACKEND_HEALTH_TIMEOUT\n")
             return 1
 
-        handles = (ctypes.c_void_p * 2)(ctypes.c_void_p(hhost), ctypes.c_void_p(int(child._handle)))
-        k32.WaitForMultipleObjects(2, handles, False, 0xFFFFFFFF)
+        if hhost:
+            handles = (ctypes.c_void_p * 2)(ctypes.c_void_p(hhost), ctypes.c_void_p(int(child._handle)))
+            k32.WaitForMultipleObjects(2, handles, False, 0xFFFFFFFF)
+        else:
+            k32.WaitForSingleObject(int(child._handle), 0xFFFFFFFF)
         return 0
     except Exception:
         traceback.print_exc()
@@ -295,13 +412,37 @@ def launch():
             return 1
         existing = running_backend()
         if existing is not None:
+            align_host_env(existing)
             print(json.dumps({"port": existing}), flush=True)
             return 0
+        try:
+            cur = json.loads(runtime_file.read_text(encoding="utf-8"))
+            cur_port = cur.get("port")
+            cur_pid = int(cur.get("supervisor_pid") or 0)
+            hproc = k32.OpenProcess(0x1000, False, cur_pid) if cur_pid > 0 else None
+            if hproc:
+                k32.CloseHandle(hproc)
+            if (
+                cur.get("status") == "starting"
+                and hproc
+                and isinstance(cur_port, int)
+                and 0 < cur_port <= 65535
+                and time.time() - runtime_file.stat().st_mtime < 90
+            ):
+                align_host_env(cur_port)
+                deadline = time.monotonic() + 20
+                while time.monotonic() < deadline and not healthy(cur_port):
+                    time.sleep(0.5)
+                print(json.dumps({"port": cur_port, "starting": True}), flush=True)
+                return 0
+        except Exception:
+            pass
         run_stop(8)
         runtime_file.unlink(missing_ok=True)
         prepare_runtime()
         port = free_port()
-        host_pid = int(os.environ.get("OPENLVPA_HOST_PID") or os.getppid())
+        align_host_env(port)
+        host_pid = int(os.environ.get("OPENLVPA_HOST_PID") or 0)
         logs_dir = runtime_dir / "logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         with open(logs_dir / "supervisor.log", "ab") as sup_log:
@@ -314,24 +455,9 @@ def launch():
                 close_fds=True,
                 creationflags=_CREATE_NO_WINDOW,
             )
-        deadline = time.monotonic() + 50
-        while time.monotonic() < deadline:
-            if proc.poll() is not None:
-                break
-            try:
-                data = json.loads(runtime_file.read_text(encoding="utf-8"))
-            except Exception:
-                data = {}
-            if data.get("port") == port and data.get("supervisor_pid") == proc.pid and healthy(port):
-                print(json.dumps({"port": port}), flush=True)
-                return 0
-            time.sleep(0.25)
-
-        run_stop(5)
-        msg = "OPENALGO_BACKEND_START_FAILED"
-        sys.stderr.write(msg + "\n")
-        print(json.dumps({"error": msg}), flush=True)
-        return 1
+        write_runtime({"port": port, "supervisor_pid": proc.pid, "status": "starting", "started_at": time.time()})
+        print(json.dumps({"port": port}), flush=True)
+        return 0
     finally:
         if acquired:
             k32.ReleaseMutex(hmutex)
@@ -339,6 +465,8 @@ def launch():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 2 and sys.argv[1] == "--mcp":
+        sys.exit(run_mcp(sys.argv[2] if len(sys.argv) > 2 else ""))
     if len(sys.argv) >= 3 and sys.argv[1] == "--child":
         run_child(int(sys.argv[2]))
         sys.exit(0)

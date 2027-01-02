@@ -2,7 +2,13 @@
 
 [中文版](./SECURITY_CN.md)
 
-OpenLVPA is an open-source Chinese localization and integration distribution package for multi-agent collaborative quantitative trading, integrating and localizing OpenBitFun (desktop AI agent runtime, NSH 2.0 kernel) and OpenAlgo (quantitative trading MiniApp and local backend). It is an unofficial community integration distribution, not an official release of OpenBitFun or OpenAlgo. It runs on your own machine with broad capabilities: filesystem, terminal, Git, MCP child processes, remote control, and access to broker accounts and market/trading APIs. Because of this reach, we take security reports seriously.
+OpenLVPA is an open-source Chinese localization and integration distribution package for multi-agent collaborative quantitative trading, integrating and localizing OpenBitFun (desktop AI agent runtime, NSH 2.0 kernel) and OpenAlgo (quantitative trading MiniApp and local backend). It is an unofficial community integration distribution, not an official release of OpenBitFun or OpenAlgo. It runs on the user's machine with broad capabilities: filesystem, terminal, Git, MCP child processes, remote control, and access to broker accounts and market/trading APIs. Because of these permissions, security reports are prioritized.
+
+## 中文导读
+
+OpenLVPA 的安全政策只覆盖最新发布的 `0.0.x` 版本（当前首版为 `0.0.1` beta 预发布版），旧版本不单独回补安全修复。发现漏洞时请通过 GitHub 私密安全公告渠道 **[提交安全报告](https://github.com/1688mengdie/openlvpa/security/advisories/new)** 私下报告，切勿公开开 Issue、Discussion 或 PR 披露漏洞细节；若无法使用 Security Advisories，可只发一条不含任何技术细节与凭据的简短公开 Issue 请求维护者建立私下沟通渠道。
+
+必须严格保密的对象包括：OpenAlgo 平台 API Key 与券商凭据、MiniApp 密钥文件 `app/.env`（含 `APP_KEY`、`API_KEY_PEPPER`、`FERNET_SALT`）、主数据库 `app/db/openalgo.db` 与本地历史库目录 `app/db/history_1m/`。数据库密文由 `app/.env` 派生密钥解密，两者必须配对保密、配对备份；严禁把真实 API Key、`.env`、`openalgo.db`、会话 Cookie 或账户对账单贴进任何公开报告。完整中文安全说明见 **[SECURITY_CN.md](./SECURITY_CN.md)**。
 
 ## Supported Versions
 
@@ -17,7 +23,7 @@ Before reporting a bug, upgrade to the latest [release](https://github.com/1688m
 
 ## Reporting a Vulnerability
 
-**Please do not open a public issue, discussion, or pull request for security vulnerabilities.** Public disclosure before a fix is available puts users' funds and accounts at risk.
+**Do not open a public issue, discussion, or pull request for security vulnerabilities.** Public disclosure before a fix is available puts users' funds and accounts at risk.
 
 Report privately through GitHub Security Advisories:
 
@@ -44,7 +50,7 @@ OpenLVPA stores sensitive material locally. Treat the following as highly confid
 
 Operational guidance:
 
-- **Back up `app/.env` and `app/db/openalgo.db` together**, and store backups encrypted or offline. Never modify `API_KEY_PEPPER` or `FERNET_SALT` by hand (doing so makes existing encrypted columns undecryptable). Note that `app/.env` is preserved and merged across built-in MiniApp re-seeding, while `app/db/` is preserved whole.
+- **Back up `app/.env` and `app/db/openalgo.db` together**, and store backups encrypted or offline. Never modify `API_KEY_PEPPER` or `FERNET_SALT` by hand (doing so makes existing encrypted columns undecryptable). An existing `app/.env` is preserved verbatim across built-in MiniApp re-seeding (written from the initial template only when missing, without merging `VALID_BROKERS` or removing `FLASK_PORT`), and `app/db/` is preserved whole.
 - Do not share cloud-synced or publicly accessible folders containing these files. Restrict Windows NTFS permissions to your own user account.
 - `openalgo-runtime.json` contains runtime PIDs and the local `port` of the Flask-SocketIO backend on `127.0.0.1`. It is not a password file, but never expose the loopback backend port directly to the public internet.
 
@@ -52,11 +58,11 @@ Operational guidance:
 
 OpenAlgo's stdio MCP server (`python/python.exe` + `app/mcp/mcpserver.py`) exposes **51 native tools** across 5 toolsets (`orders` 11, `account` 9, `marketdata` 17, `utility` 5, `research` 9):
 
-- **14 tools are write/destructive** (including order placement/cancellation, position closing, `analyzer_toggle`, and external Telegram/Slack/Discord alert senders). Passing an API key to `args[1]` gives the MCP process full ability to call those tools unless restricted.
+- **14 tools are write/destructive** (including order placement/cancellation, position closing, `analyzer_toggle`, and external Telegram/Slack/Discord alert senders). Once the MCP process receives a valid platform API key at launch, it can call those tools unless restricted.
 - **Default recommendation: set `OPENALGO_MCP_READ_ONLY=1` in the MCP `env` block.** This removes all 14 write tools from MCP registration (`tools/list`), leaving **37 read-only tools**. Also use `OPENALGO_MCP_TOOLSETS=marketdata,account,research` (comma-separated lowercase names) to narrow exposure further if order account data is not needed.
 - **Analyzer mode and `analyzer_toggle`**: `analyzer_toggle` itself is marked as a write tool (`orders` toolset, `destructive=True`) and is hidden in read-only mode. Switch Analyzer paper-trading mode manually in the OpenAlgo UI rather than granting unrestricted order tools to an agent just to toggle it.
 - **`retry_safe: false` and write timeouts**: order requests do not carry a client idempotency key. When a write operation times out and returns `retry_safe: false` (`verify_first: true`), the broker may already have received and filled or queued the order. **Never blindly retry**: first use read tools such as `get_order_book`, `get_trade_book` or `get_position_book` (the `verify_with` hint) to verify actual state.
-- **Pass API keys via `args`**: the stdio server expects `args = [".../app/mcp/mcpserver.py", "<API_KEY>", "http://127.0.0.1:<port>"]` (full base URL with actual `port` from `openalgo-runtime.json`, not `proxy_port`). Avoid pasting the resulting `config/app.json` or MCP JSON view publicly because `args` contains the plaintext API key.
+- **API key resolution at launch (not stored in app.json)**: the persisted openalgo config in `config/app.json` (`mcp_servers` / `mcpServers.openalgo`) defaults to `"command": ".../python/python.exe"` and `"args": [".../openalgo_start.py", "--mcp", ".../app/mcp/mcpserver.py"]`. At launch, `openalgo_start.py`'s `run_mcp` reads the actual port from `openalgo-runtime.json`, checks backend health, decrypts the platform API key from the runtime database (`app/db/openalgo.db`), and sets `sys.argv` to `[".../mcpserver.py", "<API_KEY>", "http://127.0.0.1:<port>"]` in process memory via `runpy`, without writing the key back to `app.json` or passing it on the wrapper command line. Do not hardcode a key into `args` in `config/app.json` yourself. If you bypass the wrapper and run `app/mcp/mcpserver.py` directly (native contract: `sys.argv[1]` = API key, `sys.argv[2]` = base URL), the key appears on that child process command line; redact it from process listings / command-line dumps before sharing them publicly.
 - **Custom indicators and Python strategies**: custom `.js` indicators in `app/strategies/indicators/` run as non-sandboxed ES modules in the browser page (full DOM/network access). OpenScript is sandboxed (no file/network/DOM access), but Python strategies run as real Python subprocesses. Only install scripts and indicators from trusted sources.
 
 ## Disclosure Process
@@ -77,10 +83,8 @@ Out of scope:
 
 - Issues in third-party dependencies that require upstream fixes with no OpenLVPA-specific exposure (report upstream first).
 - Attacks that require a pre-compromised machine, physical access, or already-elevated administrator privileges on the host.
-- Losses resulting from market movements, strategy logic decisions, or orders placed within permissions and write access you explicitly granted to an Agent (note: granting write tools is your choice; vulnerabilities that bypass configured read-only or auth controls **are** in scope).
+- Losses resulting from market movements, strategy logic decisions, or orders placed within permissions and write access you explicitly granted to an Agent (granting write tools is your choice; vulnerabilities that bypass configured read-only or auth controls **are** in scope).
 
 ## Safe Harbor
 
 We will not pursue or support legal action against researchers who, in good faith, discover and report vulnerabilities in accordance with this policy and who avoid privacy violations, real-account trading, data destruction and service disruption during testing.
-
-Thank you for helping keep OpenLVPA and its users safe.

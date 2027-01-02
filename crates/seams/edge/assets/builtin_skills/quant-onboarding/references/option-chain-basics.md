@@ -1,9 +1,10 @@
 # 期权链基础：`/api/v1/optionchain` 参数、Greeks 与字段解读
 
 > - 来源：`docs/api/options-services/optionchain.md`
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/main/docs/api/options-services/optionchain.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/api/options-services/optionchain.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
+> - 整理入库日期：2026-12-31
+> - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
 > - 许可：`AGPL-3.0-only`
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。
 

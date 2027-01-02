@@ -60,7 +60,7 @@
 - [ ] 所有 Markdown 相对链接指向真实存在的文件（含 `docs/INDEX.md`、`getting-started/`、`agent/`、`strategy/`、`remote-i18n-ops/`、`releasing/` 与根目录治理文件）。
 - [ ] 文档所写命令、路径、端口、配置键、工具数与代码一致，特别核对：
   - 真实数据库为 `app/db/openalgo.db`，1m 库在 `app/db/history_1m/`，密钥文件在 `app/.env`（**没有** `data/.env` 镜像）；
-  - `openalgo-runtime.json` 记录真实 `port` 字段（**无 `proxy_port`**）；MCP `args` 末项为完整 `http://127.0.0.1:<port>`；
+  - `openalgo-runtime.json` 记录真实 `port` 字段（**无 `proxy_port`**）；MCP `args` 为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]` 3 项，端口与平台 API Key 由 `run_mcp` 每次启动动态解析；
   - MCP 工具集共 5 个 toolset（`orders`、`account`、`marketdata`、`utility`、`research`），未开只读时 51 个工具、开 `OPENALGO_MCP_READ_ONLY=1` 时 37 个只读工具（工具数以实际源码枚举复核为准）；
   - 已清除旧私有 HTTP 服务、已拆除的 `/api/v1/orderflow` 旁路、写死的 `18741` 端口与 `proxy_port` 旧描述。
 - [ ] 安装包未 Authenticode 签名、更新检查仍指上游 OpenBitFun 更新源等已知边界已在 README / 发行说明中如实写明，未把计划写成已支持。
@@ -74,52 +74,66 @@
 
 ## 三 隔离环境全链路验收
 
-> **保护 L0 现用环境**：L0 本机可能正在运行 NSH 桌面端、掘金终端（`goldminer3.exe` / `gmterm-serv.exe`），用户配置根 `%APPDATA%\openbitfun`（`G:\C_Link\Users\Administrator\AppData\Roaming\openbitfun`）下的 `data/miniapps/openalgo` 存有约 54GB 历史数据。
-> **严禁**为了验收去杀 L0 进程、重启掘金终端、删除或覆盖 L0 的 `data/miniapps/openalgo` 或其他配置目录。
+> **保护本机现用环境**：本机可能正在运行 NSH 桌面端、掘金终端（`goldminer3.exe` / `gmterm-serv.exe`），真实用户配置根 `%APPDATA%\openbitfun` 下的 `data/miniapps/openalgo` 存有大量历史数据，`<dirs::data_dir()>\openbitfun\skills\.system` 存有当前已安装版本的内置技能。
+> **严禁**为了验收去结束本机正在运行的进程、重启掘金终端、删除或覆盖真实用户的 `data/miniapps/openalgo`、`.system` 技能目录或其他配置目录。隔离验收只能在独立目录与独立用户根下进行。
 
-### 1. 为什么要同时设置两个隔离变量
+### 1. 路径解析与 `.system` 技能目录隔离原理
 
-源码 `path_manager.rs` 中：
-- `OPENBITFUN_USER_ROOT` 决定用户配置根（MiniApp 释放目录 `data/miniapps/openalgo`、会话与配置所在处）；
-- `OPENBITFUN_HOME` 决定默认 `~/.openbitfun` 对应的主目录数据落点（dispatch 等数据）。
+源码 `path_manager.rs` 与 `dirs` crate 的真实解析规则如下：
 
-只设其中一个会导致另一部分数据仍落回真实用户目录（`OPENBITFUN_E2E_STORAGE_GUARD=1` 保护模式下也强制要求两者同设）。因此**两个必须同时设成同一隔离基目录下的不同子目录**。
+- `OPENBITFUN_USER_ROOT`（或 `OPENBITFUN_E2E_USER_ROOT`）决定 `PathManager::get_user_config_root()` 的用户配置根（MiniApp 释放目录 `data/miniapps/openalgo`、会话、`config/app.json`、`agents/` 等所在处）。
+- `OPENBITFUN_HOME`（或 `OPENBITFUN_E2E_HOME`）决定 `product_home_dir()` 的产品主目录覆盖落点（对应默认 `~/.openbitfun` 的助手工作区与 dispatch 数据）。
+- 开启 `OPENBITFUN_E2E_STORAGE_GUARD=1` 时，`validate_e2e_storage_guard()` 强制要求上述两组根目录变量同时设置。因此这两个变量**必须同时设成同一隔离基目录下的不同子目录**。
+- **内置技能 `.system` 目录不受上述两个变量控制**：`PathManager::user_skills_dir()` 在 Windows 上返回 `dirs::data_dir().join(data_namespace()).join("skills")`（`builtin_skills_dir()` 为其下 `.system`）。`dirs` 6.0 在 Windows 的 `data_dir()` 由 `dirs-sys` 调用 Win32 `Shell::SHGetKnownFolderPath(FOLDERID_RoamingAppData)` 返回系统已知文件夹路径（通常为 `%APPDATA%`，即 `...\AppData\Roaming`），**不读取进程环境变量 `$env:APPDATA`**；在进程内把 `$env:APPDATA` 改成其它目录不会改变该 API 返回值。
+- 技能扫描链 `SkillRegistry::scan_user_skill_sources()` 每次都会调用 `ensure_builtin_skills_installed()`（`skills/builtin.rs`）：当 `user_skills_dir()\.system` 内 manifest 的 `bundle_hash` 与程序内嵌内置技能包哈希不一致时，会把内嵌包写入 staging 目录并通过 `publish_staged_skills` 将旧 `.system` 重命名备份后整体替换。本整合包内嵌内置技能包含量化技能与转换技能，与未安装本包的原版 OpenBitFun `.system` 内容不同，因此在同一 Windows 用户下运行隔离实例会**真实刷新/替换真实用户根下的 `.system` 目录**。
+- 另外，`pnpm run desktop:dev -- --isolated-data`（`scripts/desktop-nsh-dev.mjs`）也只设置 `OPENBITFUN_USER_ROOT` 与 `OPENBITFUN_HOME`，同样不会把 Windows `.system` 目录隔离到临时目录。
 
-### 2. 启动隔离实例（PowerShell 进程级环境变量）
+**隔离 `.system` 的唯一可靠做法是让 `FOLDERID_RoamingAppData` 本身指向隔离位置**。全链路隔离实跑必须在独立的 Windows 用户账户、Windows 沙箱或虚拟机的独立用户配置与独立目录中执行；此时 `dirs::data_dir()` 落在该隔离用户配置的 `AppData\Roaming` 下，`$env:APPDATA` 不作为 `.system` 隔离手段。若执行环境无法提供独立 Windows 用户根，宁可暂不执行并如实上报环境阻塞，不在本机主 Windows 用户下启动会刷新 `.system` 技能目录的实例，也不对主用户 `.system` 做备份覆盖式恢复。
 
-在**新开的独立 PowerShell 窗口**中执行（进程级 `$env:` 只影响该窗口及其子进程，不改系统环境变量）：
+### 2. 启动隔离实例（独立 Windows 测试账户 + PowerShell 进程级环境变量）
+
+在**隔离 Windows 测试账户**下新开的独立 PowerShell 窗口中执行（进程级 `$env:` 只影响该窗口及其子进程，不改系统环境变量）：
 
 ```powershell
-# 使用仓外独立临时目录，验收完成后整体清理；不要指向 L0 真实目录
+# 使用独立临时目录，验收完成后整体清理；不要指向真实用户数据目录
 $Stamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $Base = "E:\openlvpa-e2e-$Stamp"
 
 $env:OPENBITFUN_USER_ROOT = Join-Path $Base "user_root"
 $env:OPENBITFUN_HOME      = Join-Path $Base "home"
-# 可选加强隔离：把漫游/本地配置也指向临时目录，避免与已装实例串配置
+$env:OPENBITFUN_E2E_STORAGE_GUARD = "1"
+# 仅对仍直接读取 APPDATA/LOCALAPPDATA 环境变量的组件起辅助作用；
+# 不影响 dirs::data_dir()（后者在独立 Windows 测试账户下已由 FOLDERID_RoamingAppData 隔离）
 $env:APPDATA              = Join-Path $Base "appdata"
 $env:LOCALAPPDATA         = Join-Path $Base "localappdata"
 New-Item -ItemType Directory -Force $env:OPENBITFUN_USER_ROOT, $env:OPENBITFUN_HOME, $env:APPDATA, $env:LOCALAPPDATA | Out-Null
 
-# 方式 A：直接解压/安装到隔离目录后从该窗口启动 EXE（避免覆盖系统已装的同一 AppId 程序）
+# 先核对系统技能目录解析落点不在真实用户配置下：
+# [Environment]::GetFolderPath('ApplicationData') 应位于该隔离测试账户的 AppData\Roaming
+
+# 方式 A：安装到隔离目录后从该窗口启动 EXE（避免覆盖系统已装的同一 AppId 程序）
 # 若安装 Inno 安装包，可在该窗口运行并指定隔离安装目录：
 # & ".\OpenLVPA-Desktop-0.0.1-windows-x64.exe" /VERYSILENT /DIR="$Base\install"
 # 然后从隔离安装目录启动 openbitfun-desktop.exe（保持上述环境变量仍在同一窗口内生效）
 & "$Base\install\<实际安装子目录>\openbitfun-desktop.exe"
 ```
 
-若用开发模式验证，也可在 `.lvpa/` 下运行 `pnpm run desktop:dev -- --isolated-data`（上游 NSH 自带的隔离数据参数），但仍建议同时设置上面两个环境变量双保险。注意验证期间不要在该隔离实例里启动依赖 L0 本机掘金终端独占会话的操作；掘金/天勤券商登录若需要单独验证，使用测试账号或只验证其报错与状态链路，不动 L0 已登录会话。
+验证期间不要在该隔离实例里启动依赖本机掘金终端独占会话的操作；掘金/天勤券商登录若需要单独验证，使用测试账号或只验证其报错与状态链路，不动本机已登录会话。
 
-### 3. 隔离验收执行清单（全部在隔离实例与隔离用户根下完成）
+### 3. 执行责任、频次与隔离验收清单
+
+全链路隔离实跑由第一路或专项执行 L3 承担（验收操作限独立目录与独立用户根），验收完成后清理全部测试临时物。执行频次：**首轮发行验收与每次发行定版各执行一次完整全链路隔离实跑**；后续小改只补测受影响项，并引用未改动项的既有实测记录（引用时注明对应代码版本/构建哈希）。
+
+以下清单全部在隔离实例与隔离用户根下完成：
 
 - [ ] **安装**：在隔离目录完成安装，未覆盖系统正在使用的安装。
-- [ ] **首启**：NSH 主窗口正常打开，无黑窗弹出；版本显示 `0.0.1` 与基线关系符合预期。
+- [ ] **首启**：NSH 主窗口正常打开，无黑窗弹出；版本显示 `0.0.1` 与基线关系符合预期；内置技能释放到隔离用户的 `skills\.system` 下（含 `quant-onboarding` 与量化转换技能），未改动本机主用户 `.system`。
 - [ ] **三语切换**：在原生语言设置中依次切换 `zh-CN`（简中）、`zh-TW`（繁中）、`en-US`（英文），OpenAlgo MiniApp 词表随之切换且无残留旧键。
 - [ ] **OpenAlgo MiniApp 自启与 `/setup` 建号**：在隔离用户根 `$env:OPENBITFUN_USER_ROOT\data\miniapps\openalgo\` 下释放新版 MiniApp；MiniApp 自启后端（Flask-SocketIO 监听 OS 动态空闲端口，`openalgo-runtime.json` 记录实际 `port`）；在 `/setup` 创建隔离测试管理员账户并登录，在 `/apikey` 生成测试 API Key；确认界面无悬浮「启动/停止后端」控制窗、右上角用原生窗口按钮。
-- [ ] **数据源/券商登录**：至少用一类不依赖 L0 会话的数据源/模拟账号完成登录与合约搜索（如公共源 `cnquotes`/`cnhistory` 或测试用加密源拉取真实 K 线；若测天勤使用独立模拟账号，不抢占实盘会话）。
-- [ ] **MCP stdio 连接与只读拉数**：按文档配置 `mcp_servers.mcpServers.openalgo`（`command` 指向该隔离 MiniApp 的 `python/python.exe`，`args` 只写 `app/mcp/mcpserver.py` 完整路径，端口与 API Key 由 `prepare_openalgo_mcp` 自动解析，`OPENALGO_MCP_READ_ONLY=1`），打开 MiniApp 让后端自启或手动在设置界面重连 MCP；`tools/list` 返回 37 个只读工具，调用 `get_quote` 等只读工具拉到真实返回（缺数据如实返回空/错误而非伪造）。
-- [ ] **多 Agent 会话调用 MCP**：在非极简模式会话下，按 L1/L2/L3 军团角色派发单级别量价时空分析子任务，子 Agent 经 MCP 拉取行情/OI/delta 并只做单级别分析、不给直接买卖信号，跨级别收敛由汇总席完成；开启 Analyzer 模拟模式后由人工确认完成一次模拟下单并查单核仓。
-- [ ] **桌面与远控桥路径与外链**：核对前端 `entry.tsx` 将回环请求转 `window.app.call('http')` 交 `worker.js` 代连本机回环后端的桥代码路径生效，不直连远端浏览器自身的 `127.0.0.1`；界面官方论坛/GitHub/「完整源码 (AGPL-3.0)」等外链通过 `window.app.system.openExternal` 正常打开浏览器。
+- [ ] **数据源/券商登录**：至少用一类不依赖本机既有会话的数据源/模拟账号完成登录与合约搜索（如公共源 `cnquotes`/`cnhistory` 或测试用加密源拉取真实 K 线；若测天勤使用独立模拟账号，不抢占实盘会话）。
+- [ ] **MCP stdio 连接与只读拉数**：确认 `mcp_servers.mcpServers.openalgo` 预置生效（`command` 指向该隔离 MiniApp 的 `python/python.exe`，`args` 为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]` 3 项，端口（读 `openalgo-runtime.json`）与平台 API Key（从 `app/db/openalgo.db` 解密）由 `openalgo_start.py` `run_mcp` 每次启动动态解析并同进程拉起未修改的原生 `mcpserver.py`，预置 `OPENALGO_MCP_READ_ONLY=1`）。先打开 MiniApp 让后端自启并在 `/setup`、`/apikey` 建号取 Key，再到 MCP 设置界面点重连；`tools/list` 返回 37 个只读工具，调用 `get_quote` 等只读工具拉到真实返回（缺数据如实返回空/错误而非伪造）。
+- [ ] **多 Agent 会话调用 MCP**：在非极简模式会话下，按军团角色派发单级别量价时空分析子任务，子 Agent 经 MCP 拉取行情/OI/delta 并只做单级别分析、不给直接买卖信号，跨级别收敛由汇总角色完成；开启 Analyzer 模拟模式后由人工确认完成一次模拟下单并查单核仓。
+- [ ] **桌面与远控桥路径与外链**：核对前端 `entry.tsx` 将回环请求转 `window.app.call('http')` 交 `worker.js` 代连本机回环后端的桥代码路径生效，不直连远端浏览器自身的 `127.0.0.1`；界面官方论坛/GitHub/「完整源码 (AGPL-3.0)」等外链通过原生 `system.openExternal` 能力正常打开浏览器。
 - [ ] **正常退出与无残留**：通过正常退出应用（而非只关 MiniApp 标签页）关闭隔离 NSH；在任务管理器或 PowerShell 中确认该隔离目录下的 `openbitfun-desktop.exe`、`openbitfun-nsh.exe` 与 MiniApp `python.exe` 整棵进程树均已退出，无孤儿进程、无残留黑色控制台窗口。
 
 ### 4. 验收后清理
@@ -131,7 +145,7 @@ New-Item -ItemType Directory -Force $env:OPENBITFUN_USER_ROOT, $env:OPENBITFUN_H
 Remove-Item -LiteralPath $Base -Recurse -Force
 ```
 
-**绝不对** `%APPDATA%\openbitfun`、`G:\C_Link\...` 或任何 L0 真实用户根执行上述清理命令。
+**绝不对**真实用户的 `%APPDATA%\openbitfun`（含 `skills\.system` 与 `data\miniapps\openalgo`）执行上述递归删除命令。
 
 ## 四 构建与产物核对命令
 
@@ -242,20 +256,32 @@ gh release view $Tag --repo 1688mengdie/openlvpa
 
 ### 3. L0 方式 B（等价备选）：不预推 tag，由 `gh release create` 一步建 tag
 
-若 tag 尚未推送，也可以由 `gh release create` 直接基于目标合并提交创建 tag 与 Release（`--target` 指向目标 PR 合并后的 `main` commit 完整 SHA）：
+若 tag 尚未推送，也可以由 `gh release create` 直接基于目标合并提交创建 tag 与 Release（`$Commit` 为 PR 合并后的 `origin/main` 完整 SHA；同样先确认本地 `main` 已快进到远端 `main`，且本地已备好与方式 A 相同的 `$Staging` 三件发布文件）：
 
 ```powershell
-gh release create v0.0.1 `
-  "E:\openlvpa-release-0.0.1\OpenLVPA-Desktop-0.0.1-windows-x64.exe" `
-  "E:\openlvpa-release-0.0.1\SHA256SUMS" `
+Set-Location E:\openlvpa
+git checkout main
+git pull --ff-only origin main
+
+$Tag = "v0.0.1"
+$Commit = git rev-parse HEAD
+$Staging = "E:\openlvpa-release-0.0.1"
+
+if ($Commit -ne (git rev-parse origin/main)) { throw "本地 main 与 origin/main 不一致" }
+
+gh release create $Tag `
+  "$Staging\OpenLVPA-Desktop-0.0.1-windows-x64.exe" `
+  "$Staging\SHA256SUMS" `
   --repo 1688mengdie/openlvpa `
-  --target <PR合并后的main commit完整SHA> `
+  --target $Commit `
   --title "OpenLVPA 0.0.1 (beta)" `
-  --notes-file "E:\openlvpa-release-0.0.1\0.0.1.md" `
+  --notes-file "$Staging\0.0.1.md" `
   --prerelease
+
+gh release view $Tag --repo 1688mengdie/openlvpa
 ```
 
-注意：若 `<合并commit>` 相对 tag 基点改动了 GitHub workflow 文件，`--target` 可能要求 `workflows:write` 权限；遇到权限拒绝时改用方式 A，不要为绕权限去改写历史。
+注意：若该合并提交相对 tag 基点改动了 GitHub workflow 文件，`--target` 可能要求 `workflows:write` 权限；遇到权限拒绝时改用方式 A，不要为绕权限去改写历史。
 
 ### 4. 不可变 tag 纪律与发布后核对
 

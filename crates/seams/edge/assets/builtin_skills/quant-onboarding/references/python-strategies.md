@@ -1,9 +1,10 @@
 # Python 策略托管指南：`/python` 目录契约、调度、环境变量与生命周期
 
 > - 来源：`docs/userguide/20-python-strategies/README.md`（并参考已核对的官方在线页 `https://docs.openalgo.in/new-features/python-strategy-hosting.md`）
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/main/docs/userguide/20-python-strategies/README.md`、`https://docs.openalgo.in/new-features/python-strategy-hosting.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/20-python-strategies/README.md`、`https://docs.openalgo.in/new-features/python-strategy-hosting.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
+> - 整理入库日期：2026-12-31
+> - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
 > - 许可：`AGPL-3.0-only`
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。
 

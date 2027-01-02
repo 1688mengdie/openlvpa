@@ -1,155 +1,493 @@
-# 自定义指标完整契约（`/charts` 终端）
+<!-- 来源：OpenAlgo .claude/skills/chart-indicator/reference/contract.md；Copyright OpenAlgo contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo） -->
 
-本文件整理 OpenAlgo 图表指标描述对象的全部字段、钩子签名与边界行为。在 OpenBitFun 中可用原生 `Read` 读取本文件（释放位置通常在用户配置目录 `skills/.system/chart-indicator/references/contract.md`），无需也不应寻找 `.claude/` 目录。
+# The descriptor contract
 
-## 1. 描述对象顶层字段
+What `registerIndicator` accepts, and what the runtime actually does with it.
+Behaviour here is read from `openalgo-charts` `src/model/indicator-instance.ts`,
+not inferred from the type declarations.
 
-传给 `registerIndicator({...})` 或 `chart.addIndicator({...})` 的对象：
+## Shape
 
-| 字段 | 必填 | 说明 |
-|---|---|---|
-| `id` | 是 | 全局唯一字符串；撞内置 id 会覆盖内置并产生 warning |
-| `name` | 是 | 界面显示名 |
-| `category` | 否 | 分组名（如 `'Trend'`、`'Momentum'`） |
-| `placement` | 是 | `'onchart'`（叠加主图）或 `'pane'`（独立副图） |
-| `inputs` | 是 | 参数声明数组（可为空数组） |
-| `plots` | 是 | 输出序列声明数组 |
-| `fills` | 否 | 两条 plot 之间的填色带数组 |
-| `calc(bars, settings, store, ctx?)` | 是 | 纯函数，返回 `{ [plotKey]: column }`，列长必须等于 `bars.length` |
-| `calcTail(bars, settings, fromIndex, previous, store, ctx?)` | 否 | 仅尾变化时的增量重算；返回 `null` 回退全量 `calc` |
-| `markers({ bars, values, settings })` | 否 | 返回标记数组，返回 `[]` 清空标记层 |
-| `draws({ bars, values, settings })` | 否 | 返回图形绘制对象数组（线、框、标签、折线） |
-| `levels(settings)` | 否 | 返回水平线数组 `[{ price, title, color, lineStyle, lineWidth }]` |
-| `range(settings)` | 否 | 返回 `{ min, max }` 或 `null`；只在自有副图生效 |
-| `table({ bars, values, settings })` | 否 | 返回 `{ rows, options }` 或 `null` |
-| `background({ bars, values, settings })` | 否 | 返回长 `bars.length` 的每根背景色数组（元素为颜色或 `null`） |
-| `barColors({ bars, values, settings })` | 否 | 返回长 `bars.length` 的主图蜡烛改色数组（元素为颜色或 `null`） |
-| `alerts` | 否 | 告警定义数组，只在尾变化时评估 |
-| `attach(ctx)` | 否 | 每实例挂载一次的副作用入口，返回清理函数 |
-| `markerAnchor` | 否 | `'price'` 时主图 `aboveBar/belowBar` 相对蜡烛高低点定位（2.4.6） |
+```js
+{
+  id: string,                    // required, unique registry key
+  name: string,                  // required, picker + legend
+  category?: string,             // picker rail grouping; 'Custom' by convention
+  placement: 'onchart' | 'pane', // required
+  inputs: IndicatorInput[],      // required (use [] for none)
+  plots: IndicatorPlot[],        // required, at least one
+  fills?: IndicatorFillSpec[],           // each may carry overlay: true (2.4.0)
+  calc(bars, settings, store, ctx?): IndicatorValues,   // required; a throw is reported, not fatal (2.4.0)
+  calcTail?(bars, settings, fromIndex, previous, store, ctx?),
+  markers?({ bars, values, settings }),
+  draws?({ bars, values, settings }),          // 1.7.1
+  levels?(ctx),                                // 1.7.1: ctx carries bars + values
+  range?(settings),
+  table?({ bars, values, settings }),
+  background?({ bars, values, settings }),     // 1.8.1
+  barColors?({ bars, values, settings }),      // 1.8.1
+  alerts?: IndicatorAlertSpec[],               // 1.8.1
+  attach?(ctx),
+}
+```
 
-## 2. bar、ctx 与运行时循环
+## The calculation context (1.8.1)
 
-- `bar` 结构：`{ time, open, high, low, close, volume?, oi? }`。
-  - `time` 是 **UTC 秒**（不是毫秒）。
-  - `volume` 在指数等序列上可能缺失（`undefined`）。
-  - `oi` 是持仓量**水平存量**而非流量：折叠到更高周期桶时取桶内最新非空值，**绝不求和**；`0` 是真实数值，缺失才是 `null`。
-- 第四参 `ctx` 可选，内部字段全部可选，使用时用 `ctx?.` 守卫：
-  - `ctx.barState`：`{ isNew, isConfirmed, isRealtime, lastIndex }`。
-  - `ctx.symbol` / `ctx.interval`：纯 `chart.addIndicator` 或未提供合约上下文时为 `undefined`。
-  - `ctx.timezone`、`ctx.now()`。
-  - `ctx.tickSize`：来自价格轴 `minMove`；宿主未设置或设为 `0` 时表示未知，写 `const tick = Number(ctx?.tickSize) || 0` 守卫。交易位阶（止损、目标、带边）用 `roundToTick` 对齐 tick；均线、振荡器、比率不要对齐 tick。合约点值（point value）图表引擎不知道，需要的指标用 `type:'number'` input 声明且默认 `1`。
-  - `ctx.transformed`（2.6.0）：图表开启 Heikin Ashi、Renko、Range、Line Break 且指标设置「Compute on: Chart bars」时为 `true`，此时 `bars` 是变换后元素（Renko 砖块不是固定时间段；Kagi 元素 `volume` 是线宽而非成交量）。只用于提示或跳过时间敏感判断，不改变数值含义。
-- 运行与刷新（1.8.4+）：数据更新把指标标脏，每个动画帧绘制前统一 flush 一次 `calc`（不是每个 tick 跑一次）；`chart.indicators()` / `values()` 会先触发 flush。
-- 纯函数要求：`calc` 只依赖 `(bars, settings)`，不要把中间状态累加进 `store` 再返回（全量重算会重复累加）；`store` 只供每实例临时草稿与异步缓存使用。
-- 取值规则：运行时按 `plot.key` 读取 `values[key]`，缺 key 调 `series.setData([])` 静默清空；循环索引 `0..bars.length-1`，短列出 `undefined` 画成缺口、长列被截尾；`null`、`undefined`、`NaN` 都转成断线缺口并被自动缩放跳过，`0` 不是缺口。校验器对返回 `undefined` 的列报错。
+`calc` and `calcTail` take an optional trailing `ctx`. Optional and last, so
+nothing written before it changes.
 
-## 3. inputs 参数类型（`/charts` 只认 8 种）
+```js
+calc(bars, settings, store, ctx) {
+  // ctx.barState.isNew        the last update appended a bar
+  // ctx.barState.isConfirmed  the last bar is closed, not still forming
+  // ctx.barState.isRealtime   a live feed is driving updates
+  // ctx.barState.lastIndex
+  // ctx.symbol, ctx.interval  may be undefined, see below
+  // ctx.timezone, ctx.now()
+  // ctx.tickSize             1.8.2, the instrument tick, or undefined
+}
+```
 
-所有 input 必填 `key`、`type`、`label`、`default`，可选 `tooltip`（2.2.1）、`group`（分组标题）：
+### Tick size and point value
 
-| type | 附加字段与说明 |
-|---|---|
-| `number` | `min`、`max`、`step`；清空输入框得到 `''`，计算前写 `Math.max(2, Math.floor(Number(settings.n) || 20))` 强转 |
-| `boolean` | 布尔开关 |
-| `color` | 颜色字符串默认值；供 `markers`/`draws`/`background`/`fills` 等无自动生成控件处读取 |
-| `text` | 字符串，如 session `'0915-1530'` |
-| `source` | 合法源 `open, high, low, close, hl2, hlc3, ohlc4, volume`；注意 **`/charts` 下拉只列 7 个价格源不含 `volume`**，要 volume 请用 `select` 显式 `options` |
-| `select` | `options: [{ label, value }]`，`default` 必须等于某个 option 的 `value`；如 `options: [...INDICATOR_SOURCES, { label: 'Volume', value: 'volume' }]` |
-| `interval` | 周期代码字符串，`''` 表示跟随图表本周期（2.4.0） |
-| `time` | 图表时区下 `'YYYY-MM-DD HH:MM'` 字符串（2.4.0） |
+`ctx.tickSize` is the instrument's tick, taken from the pane's price scale
+`minMove`. It is the same number the axis formats to and `snapToTick` snaps to,
+so **read it rather than adding an input for it**.
 
-**禁止写** `symbol`、`session`、`multiline`、`price`、`timestamp`、`timeframe`、`enum` 等类型：`/charts` 加载器直接拒绝含前五种类型的文件，未知类型静默不渲染控件。`visibleWhen`、`activeWhen`、`inline` 与 `allowStudyOutputs` 在 `/charts` 上被忽略，所有参数平铺显示。线条颜色、线宽、线型、透明度由 `indicatorStyleInputs` 根据 `plots[].style` 自动生成，**不要**再为 plot 手搓颜色或线宽 input；但 `markers`/`draws`/`background` 读取的颜色可以声明 `color` input，`fills` 用 `colorUpKey`/`colorDownKey` 指向 `color` input。
+It is `undefined` when the host has not set `minMove`. The scale treats 0 as
+"infer precision from the visible range", which is not a tick size, so guard:
 
-## 4. plots、ohlc、fills 与 colorBy
+```js
+const tick = Number(ctx?.tickSize) || 0
+const snap = (v) => (Number.isFinite(v) && tick > 0 ? Math.round(v / tick) * tick : v)
+```
 
-- 单值 plot `type`：`'line'`、`'line-markers'`、`'step'`、`'area'`、`'histogram'`、`'column'`；K 线类 plot `type: 'candlestick'` 等配 `ohlc: { open: 'o', high: 'h', low: 'l', close: 'c' }`，此时 `plot.key` 只是标签，`calc` 必须返回 `ohlc` 点名的四列且列长正确，缺列或错长会直接 throw。
-- `style`：`{ color, lineWidth, lineStyle: 'solid'|'dashed'|'dotted', base, visible, precision }`。`visible: false` 可声明只供 hooks 读取而不绘制的辅助列。
-- 其他 plot 字段：
-  - `priceScaleId`：指定自有价格轴（仅叠加主图自有轴有意义）。
-  - `priceFormat: { type: 'percent' }`：**只加 `%` 后缀不做乘 100 缩放**，值 `0.62` 显示为 `0.62%`（类型支持 `percent`/`volume`/`custom`）。
-  - `offset: n`（2.4.0）：向右偏移 n 根绘制。
-  - `colorKey`：指向 `color` input 的 key，使线与填色带共用颜色设置。
-  - `colorBy`：**必须是函数** `({ value, index, values, settings }) => colorOrNull`，传字符串会调用崩溃。逐柱变色 1.7.1 起支持 `line/area/step` 与 `histogram/column`；趋势翻转处要同时断线变色仍可用双 plot 拆列+`null` 法。
-  - `overlay: true`：副图指标中的单条线画到主图价格面。
-  - `colorParts`：蜡烛 body/wick/border 分色配置。
-- `fills` 元素：
-  - `between: ['keyA', 'keyB']`（两端值都非 `null` 才填色）
-  - `colorUp`、`colorDown`、`opacity`
-  - `colorUpKey`、`colorDownKey`（指向 **`color` input** 的 key，不是 plot key；若声明了不存在的 key 校验器报 ERROR）
-  - `gradient`、`gradientBy`、`colorBy`（`colorBy({ index, a, b, values, settings })` 优先级高于 gradient 与 up/down）、`overlay`。
+**Snap any level a trader would act on.** A stop, a band edge, an entry level: a
+price sitting between two valid ticks cannot be traded. Do not snap a smoothed
+average or an oscillator, where the extra precision is the point.
 
-## 5. markers、draws 与 levels
+**Point value has no equivalent.** The chart knows what an instrument's prices
+look like, not what a point of it is worth. If a study needs it, take it as an
+input and default it to 1, which is correct for Indian equities, futures and
+options.
 
-### markers 元素
-- `time`：**必须严格等于某根 `bar.time`**（UTC 秒），不匹配任何 bar 的标记校验器报 ERROR 且不绘制。
-- `position`：`'aboveBar'`、`'belowBar'`、`'inBar'`、`'atPrice'`（必须给 `price`）、`'paneTop'`、`'paneBottom'`。
-  - 默认锚定指标自己的第一条 plot 线；`onchart` 指标想让买卖标记贴蜡烛高点上方/低点下方，顶层声明 `markerAnchor: 'price'`；副图指标把标记投到主图蜡烛上，在单个 marker 上加 `overlay: true`（或 `plot: '<plotKey>'` 指定面板与价格轴）。
-  - `atPrice` 不加留白，自行用 `bar.low - pad` 之类按品种波动计算留白，不要写死点数。
-- `shape`：`'arrowUp'`、`'arrowDown'`、`'circle'`、`'square'`、`'triangleUp'`、`'triangleDown'`、`'diamond'`、`'flag'`、`'text'`、`'labelUp'`、`'labelDown'`、`'cross'`、`'xcross'`。`labelUp` 底板在下尾朝上，`labelDown` 底板在上尾朝下。
-- 其他字段：`size`（`'tiny'|'small'|'medium'|'big'`）、`color`、`text`（1.7.1 起支持 `\n` 多行）、`overlay`、`plot`、`markerAnchor`。
+`symbol` and `interval` are `undefined` under a plain `chart.addIndicator`: the
+engine is handed bars and never an instrument. A host that knows them supplies
+them through its own `IndicatorHost`. Always guard.
 
-### draws 元素（`draws()` 返回值）
-锚点一律用 `{ time, price }`（`time` 为 UTC 秒，不是数组索引；支持晚于最后一根 bar 的未来时间锚点）：
-- `{ kind: 'line', from, to, extendLeft?, extendRight?, color, lineWidth?, lineStyle? }`
-- `{ kind: 'box', from, to, color?, fillColor?, opacity?, text?, ... }`
-- `{ kind: 'label', at, text, color?, textColor?, align?, ... }`
-- `{ kind: 'polyline', points, closed?, fillColor?, color?, ... }`
+## Drawings (1.7.1)
 
-具体可选样式键以原生 `references/api-cookbook.md` 或 OpenAlgo 原料 `chart-indicator` 的 `reference/contract.md` 示例为准。`plot` 列不能画到末根之后，要在末根之后延伸折线用 `plot.offset` 或 `draws`。
+`draws(ctx)` returns free-standing geometry anchored to `{ time, price }`:
 
-### levels(settings)
-返回 `[{ price, title, color, lineStyle: 'solid'|'dashed'|'dotted', lineWidth }]`（`lineStyle` 优先于旧的布尔 `dashed` 字段），适合做斐波那契回撤、前高前低等水平线。
+| kind | shape |
+| --- | --- |
+| `line` | `from`, `to`, plus `extendLeft` / `extendRight` |
+| `box` | `from`, `to`, `fillColor`, `opacity`, `text` |
+| `label` | `at`, `text` (splits on `\n`), `align` |
+| `polyline` | `points[]`, `closed`, `fillColor` |
 
-## 6. range、table、background、barColors、alerts
+Anchors are **times, not indices**: paging history in shifts every index, so an
+index-anchored trendline slides off its pivots. The layer contributes nothing to
+autoscale, and shapes fully off-pane are culled.
 
-- `range(settings)`：返回 `{ min, max }` 或 `null`。**只在指标自己创建的副图上生效**，叠加主图或共享副图时被忽略。
-- `table({ bars, values, settings })`：
-  - 返回 `{ rows: [[cell, ...], ...], options: {...} }` 或 `null`（`null` 隐藏表格）。
-  - `cell` 字段：`text`、`bgColor`、`textColor`、`align`、`fontSize`、`bold`、`tooltip`、`colSpan`、`rowSpan` 等。
-  - `options`：`position`（九宫格位置如 `'top-right'`、`'bottom-left'` 等）、`margin`、`cellWidth`（数字/数组/`'auto'`）、`cellHeight`、`widthPercent`、`heightPercent`、`rowWeights`、`fontSize`（数字或 `'auto'`）、`borderColor`、`borderWidth`、`background`。
-- `background` / `barColors`：返回**长度严格等于 `bars.length`** 的数组，元素为颜色字符串或 `null`（`null` 表示不动该根）。`barColors` 改的是主图价格蜡烛颜色（不改共享数据），多个指标同时改色时后写覆盖先写，移除指标恢复原色。`/charts` 不支持 `background` 返回 `[{ colors, overlay, plot }]` 列表形式，只收每 bar 一色数组（且画在指标所在面板，想给主图蜡烛背景染色请设 `placement: 'onchart'`）。
-- `alerts`：数组元素 `{ id, title, message, when, frequency? }`。
-  - `id`、`title` 必填（`title` 是宿主显示文本），缺了校验器报 ERROR。
-  - `when({ bars, values, settings, index })` 返回布尔；`message` 为字符串或函数。
-  - **只在尾部变化时每根新 bar（或一次追加多根时逐根）评估一次**；首次加载历史、修改参数、翻页补历史、切换标的都不触发。不要试图用 `store` 记录状态去绕过这个设计。告警经宿主 `chart.on('indicator:alert')` 投递，**不会自动下单**。
+## Background and bar colours (1.8.1)
 
-## 7. calcTail、attach 与 Tier-2 外部数据源
+```js
+background: ({ bars, values }) => bars.map((b, i) => cond(i) ? '#26a69a22' : null),
+barColors:  ({ bars, values }) => bars.map((b, i) => cond(i) ? '#26a69a' : null),
+```
 
-- `calcTail(bars, settings, fromIndex, previous, store, ctx?)`：
-  - 只在纯尾部变化时被调用；`fromIndex = previous.length - 1`（运行时传入 `previousCount - 1`），上一根末 bar 可能被 tick 改写，所以**至少重算一根已有 bar**。
-  - 返回 `[fromIndex, bars.length)` 范围内各 plot 列拼接所需的完整列（或运行时契约要求的切片结果），边界值必须与 `calc` 完全一致，返回 `null` 回退全量。若边界值与 `calc` 不一致校验器报 ERROR，实时图与刷新重载结果会不一致。
-  - 实现了 `markers` 时**不要写 `calcTail`**（markers 每次全量重算，省不下计算还容易出错）。
-- `attach(ctx)`：
-  - 每个指标实例挂载时执行一次，返回 teardown 清理函数（清定时器、`AbortController.abort()`、退订事件、`removePrimitive`）。
-  - `ctx` 提供：`settings()`、`bars()`、`store`、`requestRecompute()`、`timezone()`、`now()`、`paneIndex()`、可选 `symbol?.()` / `interval?.()`、`addPrimitive` / `removePrimitive`、`emit`、`requestBars?`、`dataContext?.()`。
-  - 异步取数完成后写入 `store` 并调用 `ctx.requestRecompute()` 触发重算。
-  - `ctx.requestBars`（2.4.0）拉其他合约历史时**必须显式传 `exchange`**（`/charts` 的 provider 把省略的 `exchange` 当成空字符串而非默认交易所；同所可从 `ctx.dataContext?.()?.exchange` 读）。不支持或拒绝时如实标记 unsupported，不伪造序列。
-- Tier-2（自带外部数据源、需随行情订阅推送的指标）：用库导出 `createTier2Indicator({ id, name, placement, inputs, plots, refetchOn, fetch({ settings, bars, from, to }), subscribe({ settings }, push) })`。
-  - `fetch` 返回 `[{ time, values: { [plotKey]: v } }]`；`subscribe` 返回退订函数。
-  - 对齐语义：每根 bar 取时间**不晚于**该 bar 时间的最近一个外部数据点，不插值、不前看（未来数据不外泄），首个外部点之前为 `null`。
+One entry per bar, exactly `bars.length` long, `null` to leave a bar alone.
+`background` shades the pane behind the plots; `barColors` repaints the **main
+price candles**, overriding the up/down verdict for that bar. Removing the
+indicator restores the original colours, and the shared bar data is never
+mutated.
 
-## 8. 从 Pine/脚本语言概念映射到本契约
+## Candle and bar plots (1.8.1)
 
-| 源概念 | 本契约写法 |
-|---|---|
-| `overlay=true / false` | `placement: 'onchart' / 'pane'` |
-| `input.int/float/bool/color/session/string` | `inputs` 中对应 `number/boolean/color/text` 类型（session 用 `text` + `parseSessionSpec`） |
-| `plot(x, color=..., offset=n)` | `plots` 声明 key + `calc` 返回同名等长列 + `style` / `colorBy` / `offset` |
-| `plotshape/plotchar` | `markers()` |
-| `hline` | `levels(settings)` |
-| `fill` | `fills`（颜色用 `color` input + `colorUpKey/colorDownKey`） |
-| `bgcolor` | `background()`（每 bar 一色数组） |
-| `barcolor` | `barColors()` |
-| `plotcandle` / Heikin Ashi 蜡烛 | `type: 'candlestick'` + `ohlc: { open:'o', high:'h', low:'l', close:'c' }` 四列 |
-| `line.new/box.new/label.new/linefill` | `draws()` 的 `line`/`box`/`label`/`polyline`（锚点用 `{time, price}`） |
-| `alertcondition` | `alerts[]`（仅尾部触发） |
-| `x[1]`（历史引用） | 循环里 `arr[i - 1]` 且先判 `i >= 1` 与非空 |
-| `na` | `null`（配合 `nulls()` 转换 helper 输出的 NaN）+ `!= null` 守卫 |
-| `barstate.isnew/confirmed/realtime` | `ctx?.barState?.isNew` 等 |
-| `session` 过滤 | `parseSessionSpec` + `inSessionAt` / `sessionFlags`（注意星期编号约定） |
-| `request.security(sym, tf, expr)` | 同合约高周期用 `securitySeries(bars, tf, opts)`；跨合约用 `attach` + `ctx.requestBars` 或 Tier-2，绝不手搓不齐桶 |
-| 参数非法时报错 | `throw new IndicatorInputError(msg)`（2.6.0 起重载时保留错误态而不阻断其他指标恢复） |
+A plot may be fed by four columns instead of one:
 
----
-来源：OpenAlgo 原料 `.claude/skills/chart-indicator/reference/contract.md` 整理翻译，遵循 AGPL-3.0-only（上游 `https://github.com/marketcalls/openalgo`）。
+```js
+plots: [{ key: 'ha', type: 'candlestick', title: 'Heikin Ashi',
+          ohlc: { open: 'o', high: 'h', low: 'l', close: 'c' } }]
+calc: () => ({ o: [...], h: [...], l: [...], c: [...] })
+```
+
+The plot key is only a label. A missing or wrong-length column throws out of
+`addIndicator`.
+
+## Alerts (1.8.1)
+
+```js
+alerts: [{
+  id: 'cross-up',
+  title: 'Close crossed above the mean',
+  message: 'optional, defaults to title',
+  when: ({ bars, values, settings, index }) => /* boolean */,
+}]
+```
+
+Evaluated **once per bar, only on a tail-only change**. Loading history,
+changing settings, paging history and switching symbol fire nothing. Delivery is
+`chart.on('indicator:alert', cb)` with `{ indicatorId, instanceId, alertId,
+title, message, time, index }`.
+
+`ctx.emit(event, payload)` on the attach context covers the imperative case.
+
+The development candidate also exports `AlertController` for trader-created
+price, study-plot, drawing and named candle conditions. These use
+`alert:triggered`, whose delivery fields `alertId`, `title`, `message`, `time`
+and `index` match the descriptor event above. The terminal displays both locally;
+neither event places an order. A trader alert defaults to `onBarClose` and
+`once`. Descriptor alerts retain their existing timing contract.
+
+Saved chart studies carry `instanceId` so plot alerts restore to the same study.
+An indicator template deliberately drops this identity when creating a new
+instance. Custom hosts must restore drawings before their alerts and retain
+unrelated alert/drawing documents when applying a partial chart restore.
+
+The context-menu target identifies a clicked study plot with `instanceId` and
+`plotKey`. Legend targets omit `plotKey`. Use the clicked logical index to seed
+its reading, and keep absent readings unavailable rather than substituting zero.
+Named workspace alert lifecycle snapshots are isolated by account and pane and
+merged only onto matching saved definitions before evaluation resumes. This
+preserves a fired once-only record when workspace autosave is off; it does not
+implicitly save new alert definitions or changed conditions.
+
+## Bars
+
+```js
+{ time: number,   // UTC SECONDS, not milliseconds
+  open: number, high: number, low: number, close: number,
+  volume?: number,
+  oi?: number }
+```
+
+`oi` is a level, not a flow. When folding bars, retain the latest defined
+reading in the bucket and never sum readings. Zero is a real value; absence
+means unavailable. Instrument capability is separate from per-bar availability:
+`chart.hasOpenInterest` is true for a supported instrument, false for an
+unsupported one, and undefined when metadata is unknown. A supported instrument
+can still have no reading on its forming candle.
+
+`volume` is genuinely optional. Index series carry none, so guard any divide by
+it.
+
+## `calc` and how its output is consumed
+
+**When it runs (changed in 1.8.4).** A data update marks the indicators stale and
+schedules a frame; `calc` runs in that frame, before the paint. So it is called
+**once per frame, not once per tick**, and a burst of ticks between two frames
+collapses into a single call. Reading `chart.indicators()`, or an instance's
+`values()`, flushes any pending recompute first, so a caller that updates a bar
+and reads a value back in the same turn still gets the fresh number.
+
+Two consequences for a descriptor:
+
+- **`calc` must be a pure function of `(bars, settings)`.** It always had to be,
+  but before 1.8.4 it happened to run on every tick, so an indicator that counted
+  its own calls or accumulated into `store` could look like it worked. It no
+  longer will: the number of calls is now a property of the frame rate.
+- Do not use `calc` as a tick hook. If you need per-tick work, that is what
+  `attach` and its own subscription are for.
+
+The runtime does this, per plot, every recompute:
+
+```js
+const col = values[plot.key]
+if (col === undefined) { series.setData([]); continue }   // plot draws NOTHING
+for (let i = 0; i < bars.length; i++) {
+  const v = col[i]
+  const value = (v === null || v === undefined) ? NaN : v
+  ...
+}
+```
+
+Three consequences that matter:
+
+- **A missing plot key is silent.** The series is emptied, no error.
+- **Length is not checked.** Iteration is over `bars.length`, so a short column
+  reads `undefined` past its end (drawn as a gap) and a long one has its tail
+  ignored. Neither raises.
+- **`null`, `undefined` and `NaN` are equivalent** and all become gaps. The
+  declared type is `number | null`; the shipped helpers emit `NaN` and `nulls()`
+  converts. Either is safe. `0` is not a gap and will distort autoscale.
+
+Non-finite points break the line renderer cleanly and are skipped by autoscale,
+which is exactly what a warmup gap should do.
+
+## Inputs
+
+| type | Renders as | Extra |
+| --- | --- | --- |
+| `number` | number box with steppers | `min`, `max`, `step` |
+| `boolean` | tick box | |
+| `color` | colour swatch | |
+| `text` | text box | |
+| `select` | dropdown | `options: [{ label, value }]` |
+| `source` | price-source dropdown | default must be a valid source |
+| `interval` | timeframe select (2.4.0) | a code the engine can bucket by; `''` means the chart's own interval |
+| `time` | wall-clock text (2.4.0) | `YYYY-MM-DD HH:MM` in the chart zone; `zonedStringToUtcSeconds` makes a bar time |
+
+Every input needs `key`, `type`, `label`, `default`. Valid sources: `open`,
+`high`, `low`, `close`, `hl2`, `hlc3`, `ohlc4`, `volume`. `/charts`'s dialog
+offers only the seven price sources in a `source` dropdown, though, so a
+`source` input defaulting to `volume` installs but shows no matching option,
+and once changed the user cannot pick volume again. For a study that may read
+volume, declare a `select` with explicit options (volume among them) and pass
+its value to `sourceValues`.
+
+**Those eight are all `/charts` takes** (six before 2.4.0). The library
+added `symbol`, `session`, `multiline`, `price` and `timestamp` in 2.5.4, but
+the terminal's loader refuses a descriptor that declares one, and so does the
+validator (pitfall 25). There is no `enum` type. A renderer switches on
+`input.type` with no default case, so an unrecognised type is dropped in
+silence: the default still applies and the study computes correctly, while the
+control never appears and the user cannot change it. A session is a `text` input you parse
+yourself; a fixed set of choices is a `select`. `/charts`'s own dialog
+whitelists input types, so `interval` and `time` reach it only once it lists
+them; on an older host they are dropped the same silent way.
+
+Any input may also carry `tooltip` (2.2.1), help text that `/charts`'s dialog
+renders as a line under the input's row (the packaged widget shows it as a
+focusable `?` beside the label). A label has to stay short enough for a dense
+panel, so put the explanation here rather than in a parenthetical:
+
+```js
+{ key: 'per', type: 'number', label: 'Days per bar unit', default: 1, min: 1,
+  tooltip: 'Calendar days each bar covers: 1 for intraday and daily, 7 for weekly and above.' }
+```
+
+An empty string draws nothing, which is the difference between no help and a
+mark with nothing behind it.
+
+A cleared text or number field arrives as `''`, not as the default. Always
+coerce: `Math.max(2, Math.floor(Number(settings.length) || 20))`.
+
+`group` buckets inputs in the dialog. `visibleWhen`, `activeWhen` and
+`inline` (2.5.6) are presentation hints the library's own form honours;
+`/charts`'s dialog ignores them, so every input shows on its own row.
+
+## Plots
+
+```js
+{ key: 'ma',                 // must match a calc output key
+  type: 'line',              // registered chart type
+  title: 'MA',               // legend label
+  style: { color: '#4f8cff', lineWidth: 2, lineStyle: 'dashed' },
+  priceScaleId: 'right',     // own axis if you name a different one
+  priceFormat: { type: 'percent' },  // 2.2.1: axis/crosshair format for this plot's scale
+  offset: 26,                // 2.4.0: paint the column 26 bars to the right (a displaced cloud)
+  colorKey: 'lineColor',     // optional: an input key holding the colour
+  colorBy({ value, index, values, settings }) { return '#ef5350' },
+  colorParts({ value, index, values, settings }) { return { body: '#ef535080', wick: '#ef5350' } } }  // 2.4.0, candle plots
+```
+
+Single-column plot types: `line`, `line-markers`, `step`, `area`, `histogram`,
+`column`. The full registry also has `candlestick`, `hollow-candle`,
+`volume-candle`, `bar`, `high-low`, `hlc-area`, `baseline`, which expect richer
+data and are rarely right for an indicator.
+
+`colorBy` is a **function**, not the name of a column: passing a string means the runtime calls it, and the chart dies with `a is not a function`. It reaches the renderer as `Bar.color`, so every Family-A plot type honours it: `histogram`, `column`, candles, OHLC bars, `line`, `step` and `area`. It is skipped for non-finite
+values.
+
+**Style controls are generated for you.** `indicatorStyleInputs` derives colour,
+opacity, thickness, line style and plot style per plot, defaulting from
+`plot.style.color` (or the input named by `colorKey`) and `plot.style.lineWidth`.
+Do not hand-roll them.
+
+## Fills
+
+Shade the area between two plots.
+
+```js
+fills: [{ between: ['upper', 'lower'], colorUp: '#4f8cff', colorDown: '#4f8cff', opacity: 0.08 }]
+```
+
+Each key names a plot or a column `calc` returns (2.5.4: an unplotted column
+uses the band's local scale). `colorUp` applies where the first plot is above
+the second, `colorDown` where it is below, so pointing them at two different
+colours makes the band recolour where the series cross. Point both at the same
+colour to keep one tint regardless.
+
+`colorUpKey` / `colorDownKey` take the colour from an **input** key instead of a
+literal, which is what makes a ribbon restyleable from the settings dialog. They
+name an input, never a plot style, so a shaded indicator has to declare colour
+inputs even though plain plots do not need them.
+
+**A fill draws only where both endpoints are non-null.** That single rule is how
+Supertrend and HalfTrend get a ribbon that flips sides and recolours with the
+trend, with no per-bar colour logic:
+
+```js
+// The level is split in two. Each carries null while the other is active, so
+// the line recolours at a flip and each ribbon appears only in its own trend.
+plots: [
+  { key: 'up',       type: 'line', colorKey: 'upColor' },
+  { key: 'down',     type: 'line', colorKey: 'downColor' },
+  { key: 'upEdge',   type: 'line', colorKey: 'upColor' },
+  { key: 'downEdge', type: 'line', colorKey: 'downColor' },
+],
+fills: [
+  { between: ['up', 'upEdge'],     colorUpKey: 'upColor',   colorDownKey: 'upColor',   opacity: 0.15 },
+  { between: ['down', 'downEdge'], colorUpKey: 'downColor', colorDownKey: 'downColor', opacity: 0.15 },
+]
+```
+
+Worked out in full in `examples/shaded_trend_zone.js`.
+
+## Markers
+
+```js
+{ time,                    // must equal a bar's time exactly
+  position,                // 'aboveBar' | 'belowBar' | 'inBar' | 'atPrice'
+                           // | 'paneTop' | 'paneBottom' (pinned to the plot edge, no price)
+  price,                   // required for 'atPrice'
+  shape,                   // arrowUp arrowDown circle square triangleUp
+                           // triangleDown diamond flag text labelUp labelDown
+                           // cross xcross
+  size,                    // 'tiny' | 'small' | 'medium' | 'big'
+  color, text,
+  overlay,                 // optional: true anchors the mark to the candles from a pane study
+  plot }                   // optional: a plot key whose series the mark anchors to
+```
+
+Runs after every `calc` and is handed the values it just produced. Returning
+`[]` clears the layer, which is how a `showSignals` toggle should work.
+
+**Anchoring.** For a buy or sell mark on an overlay, declare
+`markerAnchor: 'price'` on the descriptor (2.4.6): `aboveBar` and `belowBar`
+then measure against the instrument's candles, above the high and below the
+low. From a study in its own pane, where `markerAnchor` is ignored, put
+`overlay: true` on the marker instead. Without either, the renderer resolves
+`aboveBar` from `a.high` and `belowBar` from `a.low`, where `a` is a point of
+**the series the markers are attached to**, which by default is the study's own
+first plot, so on an overlay both resolve against your line, not the candle.
+`atPrice` uses `price` directly and adds no padding, so it is for an explicit
+price: compute any gap yourself and scale it to the instrument.
+
+`labelUp` puts the plate below the anchor with the tail pointing up; `labelDown`
+puts it above with the tail pointing down. Plate text colour is automatic.
+
+## Levels, range, table
+
+```js
+levels: (settings) => [{ price: 70, title: '70', color: '#ef5350', lineStyle: 'dotted', lineWidth: 1 }]
+range:  (settings) => ({ min: 0, max: 100 })     // or null
+table:  (ctx) => ({
+  rows: [
+    [{ text: 'VWAP', bold: true }, { text: '123.45', align: 'right' }],
+    [{ text: 'Side' }, { text: 'Above', bgColor: '#26a69a' }],   // textColor derives from bgColor
+  ],
+  options: { position: 'top-right', cellWidth: [64, 80], cellHeight: 18, fontSize: 11 },
+})   // or null
+```
+
+A level's `lineStyle` is `'solid' | 'dashed' | 'dotted'`; `dashed: true` is
+the older two-state form and `lineStyle` wins when both are given.
+
+`range` applies only when the indicator created its own pane; two indicators
+sharing a pane would otherwise fight over it. It is a fixed range, so navigation
+and the automatic-range animation added in 2.1.8 leave it authoritative.
+
+`table` is for things that are not a value per bar, such as a scoreboard or a
+seasonality matrix. Its `options` are the whole `ChartTableOptions` geometry:
+`position` (nine keywords, `top-left` through `bottom-right`), `margin`,
+`cellWidth` (a number or a per-column array), `cellHeight`, `widthPercent` /
+`heightPercent` to stretch to a share of the plot, `rowWeights`, `fontSize`
+(a number, or `'auto'` from 2.4.0 to fit each cell), `borderColor`,
+`borderWidth` and `background`. Each cell is a `TableCell` with `text`,
+`bgColor`, `textColor`, `align`, `fontSize` and `bold`, and from 2.5.4 also
+`tooltip`, `italic`, `fontFamily`, `verticalAlign`, `colSpan` and `rowSpan`.
+So a source's dashboard position, size, text size, per-cell colours, merged
+cells and cell tooltips all port.
+
+## calcTail
+
+```js
+calcTail(bars, settings, fromIndex, previous, store) -> values | null
+```
+
+Called **instead of** `calc` when only the tail changed. The runtime uses it when
+`bars.length === previousCount` or `previousCount + 1`, passing
+`fromIndex = previousCount - 1` (the previously-last bar may have been replaced
+by a tick). Return values for `[fromIndex, bars.length)`, which the runtime
+splices onto the previous result, or `null` to fall back to a full `calc`.
+
+Without it a recompute is a full pass over every bar. **Since 1.8.4 that is paid
+once per animation frame, not once per tick**: the engine marks the indicators
+stale on a data update and flushes them before the next paint, so a burst of
+ticks between two frames costs one recompute rather than one per tick. That
+removed the tick-rate problem, so `calcTail` now only matters when a single pass
+over the loaded history is itself too slow, which means deep history rather than
+a fast feed.
+
+Many built-ins carry one (sixteen from 2.5.8, the seven 2.6.0 added, and more
+since; `registeredIndicators().filter((d) => typeof d.calcTail === 'function')`
+lists them on the pinned build), held as a property a spread does not copy
+(pitfall 24). For your own
+study, reach for it when your `calc` is heavy and the chart carries tens of
+thousands of bars, not by default. Return every column `calc` returns: from
+2.6.0 a tail that leaves one out is dropped for a full `calc`.
+
+**If you also implement `markers`, skip `calcTail`**: markers re-run in full
+after every recompute, so it saves nothing.
+
+A `calcTail` that disagrees with `calc` makes the live chart differ from what a
+reload shows. The validator checks the two agree at the boundary index.
+
+## The attach context
+
+`attach(ctx)` runs once per instance and returns a teardown function. It is how
+an indicator that owns external data fetches it, and it is the only hook that
+can reach the chart rather than just the bars.
+
+```js
+attach(ctx) {
+  ctx.settings()          // live settings, read at call time
+  ctx.bars()              // the chart's current source bars
+  ctx.store               // the same scratch object calc receives
+  ctx.requestRecompute()  // re-run calc and repaint, after data arrives
+  ctx.timezone()          // the chart's configured zone
+  ctx.now()               // UTC seconds from the chart clock
+  ctx.paneIndex()         // which pane this instance landed on
+  ctx.symbol?.()          // may be undefined: the engine is handed bars
+  ctx.interval?.()        // may be undefined, same reason
+  ctx.addPrimitive(p)     // attach your own IPrimitive to this indicator's pane
+  ctx.removePrimitive(p)  // and detach it; do this in the teardown
+  ctx.emit(event, data)   // imperative alert, alongside the declarative slot
+  return () => { /* teardown: remove primitives, cancel timers, close sockets */ }
+}
+```
+
+`requestRecompute` is the one to understand: `calc` is pure and synchronous, so
+anything asynchronous lands in `store` and then asks for a recompute. Everything
+returned from `attach` must be undone in the teardown, or a symbol change leaks
+it.
+
+`addPrimitive` / `removePrimitive` are the escape hatch for drawing something the
+descriptor cannot express. Prefer `draws()`, which needs no lifecycle management.
+
+## attach (Tier 2)
+
+For data the chart does not have. Prefer `createTier2Indicator`, which wraps
+`fetch` / `subscribe` into an ordinary descriptor:
+
+```js
+createTier2Indicator({
+  id, name, placement, inputs, plots,
+  refetchOn: ['symbol'],
+  async fetch({ settings, bars, from, to }) {
+    return [{ time: 1700000000, values: { oi: 12345 } }]
+  },
+  subscribe({ settings }, push) { return () => {} },
+})
+```
+
+Each bar takes the most recent external point **at or before** its time. Never
+interpolated, never forward-looking; bars before the first point are `null`.
+
+## Registration order
+
+The chart imports the built-in tier first, then user modules, so a custom
+indicator with a built-in id **overrides** it. Prefix your ids.

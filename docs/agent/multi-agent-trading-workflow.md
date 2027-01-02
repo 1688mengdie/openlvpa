@@ -6,17 +6,17 @@
 
 ## 1. 不可违反的原则
 
-1. **单级别分析席只做单级别量价时空分析，不给直接买卖交易信号。** 它回答的是：本级别趋势与结构、量能、持仓量 OI 变化、主动买卖 `delta`、时空位置、关键价位与结构失效条件。每个实例只负责一个 `(品种, 级别)`。
+1. **单级别分析席只做单级别量价时空分析，不给直接买卖交易信号。** 分析范围包括：本级别趋势与结构、量能、持仓量 OI 变化、主动买卖 `delta`、时空位置、关键价位与结构失效条件。每个实例只负责一个 `(品种, 级别)`。
 2. **跨级别收敛与交易决策归多 Agent 会话军团沿会话链路汇总完成。** 不在单个策略代码里塞多级别收敛或交易决策。
-3. **交集收敛，不投票凑方向。** 参考《策略实现指南》（本机研究参考件 `E:/lvpa-baselines/canon-final/策略实现指南.md` L6817–6831，基准《理论总纲》v14-final /《量化总纲》v14.2-final）的合成契约：
+3. **交集收敛，不投票合成方向。** 参考《策略实现指南》（本机研究参考件 `E:/lvpa-baselines/canon-final/策略实现指南.md` L6817–6831，基准《理论总纲》v14-final /《量化总纲》v14.2-final）的合成契约：
    - 实例按 `(品种, 主级别)` 划分，互不共享可变中间缓存；
-   - 只有方向一致且条件相容时才取交集汇总（`direction="long"`/`"short"`，`conclusion="consensus"`）；禁止多数决、禁止加权打分凑方向；
+   - 只有方向一致且条件相容时才取交集汇总（`direction="long"`/`"short"`，`conclusion="consensus"`）；禁止多数决、禁止加权打分合成方向；
    - 方向不一致或触发任一硬风控否决（**止损位缺失、数据缺失、反向大级别否决**）时，输出 `direction="neutral", conclusion="no_conclusion"`；
    - 任一实例交叉验证出现 `cv_status == "conflict"` 时，降级输出 `cv_status="conflict", direction="neutral", conclusion="no_conclusion"`，不自动下单；
    - 跨品种之间只做强弱对照，不强行合成「全市场方向」；参考区间取交集、无交叠记 `entry_price=null` 与 `entry_zone_no_overlap`，不取折中均价。
-4. **该参考指南的定位说明**：`策略实现指南.md` 是量价时空规则与收敛契约的研究口径参考，不是本成品的运行接口手册。其中提及的已废除本地代理端口与 `/api/v1/orderflow` 接口在本成品**不存在**，一律不用；运行取数只走 OpenAlgo 原生 `/api/v1/history` 等接口与本文 MCP 工具。
-5. **缺数据如实报 `null` 与原因。** 缺 OI 不补零；`delta` 来源分级标注（真实逐笔/交易所序列 vs 天勤盘口价差法估算），估算不冒充真实全市场主动买卖；不拿旧数据当最新数据。
-6. **默认只读与模拟验证。** 军团日常拉数只挂 `OPENALGO_MCP_READ_ONLY=1`（37 个只读工具）；下单必须先开 Analyzer 模拟（`analyze`）验证，实盘必须经用户本人明确拍板。详见 [免责声明](../../DISCLAIMER.md)。
+4. **该参考指南的定位说明**：`策略实现指南.md` 是量价时空规则与收敛契约的研究口径参考，不是本成品的运行接口手册。其中提及的已废除本地代理端口与 `/api/v1/orderflow` 接口在本成品**不存在**，不得使用；运行取数只走 OpenAlgo 原生 `/api/v1/history` 等接口与本文 MCP 工具。
+5. **缺数据如实报 `null` 与原因。** 缺 OI 不补零；`delta` 来源分级标注（真实逐笔/交易所序列 vs 天勤盘口价差法估算），估算不冒充真实全市场主动买卖；不以旧数据冒充最新数据。
+6. **默认只读与模拟验证。** 军团日常拉数只挂 `OPENALGO_MCP_READ_ONLY=1`（37 个只读工具）；下单必须先开 Analyzer 模拟（`analyze`）验证，实盘必须经用户本人明确确认。详见 [免责声明](../../DISCLAIMER.md)。
 
 ## 2. 交易军团编制表（与内置原生 Agent 对应）
 
@@ -25,16 +25,18 @@
 | 军团层级 / 角色 | `agent_type`（即 frontmatter `id`） | `kind` | 核心职责 | 禁止事项 |
 |:--|:--|:--|:--|:--|
 | 新手引导主 Agent / 总教练 | `openlvpa-quant-coach` | `mode` | 带新手完成券商与数据源登录、`/apikey` 与 MCP 检查、首笔 Analyzer 模拟单、指标与策略解释，并在研究/交易请求中按军团拆解派发 | 不替用户做实盘下单决定 |
-| 跨级别收敛汇总席 | `openlvpa-quant-conductor` | `subagent` | 汇总各单级别报告为唯一走势研判与条件情景（基准/备选/失效），整合风控与呈报结论 | 不在数据未齐或级别冲突时强行凑方向；不给直接买卖信号 |
+| 跨级别收敛汇总席 | `openlvpa-quant-conductor` | `subagent` | 汇总各单级别报告为唯一走势研判与条件情景（基准/备选/失效），整合风控与呈报结论 | 不在数据未齐或级别冲突时强行合成方向；不给直接买卖信号 |
 | 平行单级别量价时空分析席（可多个实例，如 `rb-15m`、`rb-1h`、`IF-15m`） | `openlvpa-quant-analyst` | `subagent` | 经 OpenAlgo 只读 MCP 拉 K 线/行情/OI/delta/研究指标，只做本级别量价时空分析 | 不给买卖指令；不跨级别代替别的席下结论；缺数据不补零 |
-| 风控与模拟复核席 | `openlvpa-quant-risk` | `subagent` | 读资金 `get_funds`、持仓簿 `get_position_book`、保证金试算 `calculate_margin`、Analyzer 模式 `analyzer_status`，核对风险敞口与只读/模拟环境 | 不做行情方向预测；不代替用户拍板 |
+| 风控与模拟复核席 | `openlvpa-quant-risk` | `subagent` | 读资金 `get_funds`、持仓簿 `get_position_book`、保证金试算 `calculate_margin`、Analyzer 模式 `analyzer_status`，核对风险敞口与只读/模拟环境 | 不做行情方向预测；不代替用户决策 |
 | 下单呈报与查单席 | `openlvpa-quant-execution` | `subagent` | 生成标准化订单草稿 JSON 交人工确认；核对 `retry_safe` 纪律，超时先查单绝不盲目重发 | 未经用户明确确认绝不调用下单写工具 |
 
-**运行位置**：新手或日常军团协作可直接在原生会话选择 `openlvpa-quant-coach`（`kind: mode`，自动并入动态 `mcp__` 工具并可用派发工具），也可用 `Standard` / `Ultimate` 模式主会话充当总指挥，通过 `AgentSpawn` 并行派出 4 个 `subagent`。跨会话隔离运行时可用 `SessionControl`/`SessionMessage` 传 `agent_type` 新建会话（见 [model-and-modes.md](./model-and-modes.md) 第 5 节）。完整转换契约见 [OpenAlgo 原生转换映射](./openalgo-native-conversion.md)。
+**运行位置**：新手或日常军团协作可直接在原生会话选择 `openlvpa-quant-coach`（`kind: mode`，自动并入动态 `mcp__` 工具并可用派发工具），也可用 `Standard` / `Ultimate` 模式主会话作为主协调会话，通过 `AgentSpawn` 并行派出 4 个 `subagent`。跨会话隔离运行时可用 `SessionControl`/`SessionMessage` 传 `agent_type` 新建会话（见 [model-and-modes.md](./model-and-modes.md) 第 5 节）。完整转换契约见 [OpenAlgo 原生转换映射](./openalgo-native-conversion.md)。
 
 ## 3. 端到端操作主线（8 步）
 
-以下示例以「研究 `rb2605`（上期所 `SHFE`）未来数日走势，并评估是否值得模拟试仓」为样板，全部数值仅作格式示意。实际调用时替换为你通过 `search_instruments` 确认的真实合约代码与交易所。
+以下示例以「研究 `rb2605`（上期所 `SHFE`）未来数日走势，并评估是否值得模拟试仓」为示例，全部数值仅作格式示意。实际调用时替换为通过 `search_instruments` 确认的真实合约代码与交易所。
+
+**运行前置边界**：多 Agent 模型会话与跨 Agent 派发须宿主先在原生模型设置中配置可用模型凭据（`AgentSpawn` 指定 `model_id` 时该模型档位也须可用）；OpenAlgo MCP 须先建号取 key，若 `openalgo` 状态为 Failed，须在 设置 → MCP 对应服务行的 `...`（更多）菜单中点「重启」重新连接后再开始派发。
 
 ### 步骤 1：用户提出研究 / 交易问题
 
@@ -77,7 +79,7 @@
 { "bg_task_id": "bg_7f3a91", "agent_id": "rb-15m", "status": "running" }
 ```
 
-**人工检查点**：确认主会话一次派出的子席数量与你的 API 额度/并发承受力匹配；`Ultimate` 模式并发高、token 消耗快。
+**人工检查点**：确认主会话一次派出的子席数量与 API 额度/并发承受力匹配；`Ultimate` 模式并发高、token 消耗快。
 
 ### 步骤 3：子 Agent 经 OpenAlgo MCP 拉真实数据
 
@@ -124,14 +126,14 @@
 }
 ```
 
-数据口径须知：
+数据口径说明：
 
 - `get_historical_data` 的 OHLCV 来自原生历史链；若返回的 bar 带 `oi`/`delta` 字段可直接引用，否则子席应如实声明该 MCP 返回里没有 OI/delta 字段，而不是自己编造。**四象/乾坤图表指标走的 `/api/v1/history` 与本地持仓/估算库口径见 [四象与乾坤指南](../strategy/sixiang-qiankun.md)**。
 - OI 必须是同源连续序列差分，严禁拿不同交易所或不同合约的 OI 差分拼假 `P`。
 - `delta` 来源：加密合约来自本地 1m 库 `taker_buy_volume` 推算；天勤 `cntqsdk` 因上游 `tqsdk` 不提供全市场主动买卖统计，采用实时盘口价差法估算（成交价 ≥ 卖一归主动买、≤ 买一归主动卖）在独立 WAL 库累积，属估算值，且没有启动会话之前的历史估算数据。掘金 `cngm` 需本机掘金终端 `gmterm-serv` 运行。详见 [券商与数据源](../getting-started/brokers-and-data.md)。
 - 返回 `data.status == "error"` 或 HTTP 超时时，如实记入 `data_status`，不把错误响应当空数组 0 值。
 
-**人工检查点**：若某品种行情源未登录/券商会话过期，先在 MiniApp 券商登录页处理（`cngm` 检查 `gmterm-serv`），再让子席重拉，不让子席用猜的价格继续分析。
+**人工检查点**：若某品种行情源未登录/券商会话过期，先在 MiniApp 券商登录页处理（`cngm` 检查 `gmterm-serv`），再让子席重拉，禁止子席使用推测价格继续分析。
 
 ### 步骤 4：单级别量价时空分析成文回传
 
@@ -233,11 +235,11 @@
 }
 ```
 
-**人工检查点**：若 `analyzer_status` 显示 `mode == "live"`（非模拟），而用户本意只是模拟验证，立即停止下单环节，请用户在 OpenAlgo 界面手动切回 Analyzer 模拟（注意 `analyzer_toggle` 是写工具，默认只读模式下不可调，且不应由 Agent 悄悄切换用户的实盘模式）。
+**人工检查点**：若 `analyzer_status` 显示 `mode == "live"`（非模拟），而用户本意只是模拟验证，立即停止下单环节，请用户在 OpenAlgo 界面手动切回 Analyzer 模拟（注意 `analyzer_toggle` 是写工具，默认只读模式下不可调，且不应由 Agent 擅自切换用户的实盘模式）。
 
-### 步骤 7：执行呈报席生成订单草稿与风险提示呈报用户拍板
+### 步骤 7：执行呈报席生成订单草稿与风险提示呈报用户确认
 
-派发执行呈报席（它的 `tools` 只有只读核对工具，不会自己下单）：
+派发执行呈报席（默认 `OPENALGO_MCP_READ_ONLY=1` 下 6 个写工具在 MCP 侧不注册、当轮被 `tools` 交集滤掉，只执行只读核对与草稿呈报）：
 
 ```text
 根据收敛结论（附 JSON）与风控复核（附 JSON），生成一份标准化订单草稿 JSON 供用户审阅。
@@ -266,11 +268,11 @@
 }
 ```
 
-**人工检查点（最重要的一道闸门）**：由用户本人逐项核对合约、方向、数量、价格类型、产品类型、止损计划与当前账户环境（Analyzer 还是 Live），明确回复「确认下单」或修改参数。**在此之前任何 Agent 不得调用任何下单写工具。** 远控（手机/浏览器）拍板同样适用本纪律，见 [远程访问](../remote-i18n-ops/remote-access.md) 第 4 节风险说明。
+**人工检查点（关键确认环节）**：由用户本人逐项核对合约、方向、数量、价格类型、产品类型、止损计划与当前账户环境（Analyzer 还是 Live），明确回复「确认下单」或修改参数。**在此之前任何 Agent 不得调用任何下单写工具。** 远控（手机/浏览器）确认同样适用本纪律，见 [远程访问](../remote-i18n-ops/remote-access.md) 第 4 节风险说明。
 
 ### 步骤 8：用户确认后下单并用原生链核单
 
-只有收到用户对**具体这一份草稿**的明确确认后，才执行写操作：
+只有收到用户对**具体这一份草稿**的明确确认后，才执行写操作（默认 `OPENALGO_MCP_READ_ONLY=1` 下写工具不注册，须用户先在 **设置 → MCP** 把 `openalgo` 的 env `OPENALGO_MCP_READ_ONLY` 改为 `"0"` 或删除该项、确认 `OPENALGO_MCP_TOOLSETS` 含 `orders` 并重连 MCP）：
 
 方式一（在 MCP 未开只读的前提下，由主会话调原生写工具 `mcp__openalgo__place_order`）入参示例：
 
@@ -338,11 +340,11 @@
 把收敛结论与风控结论转成订单草稿 JSON（含 symbol/exchange/action/quantity/price_type/price/product/strategy/reference_stop/warnings）。标注 draft_only=true、mode_required，并写明：未经用户明确确认不下单；超时 retry_safe=false 必须先查 get_order_status/get_order_book/get_position_book，绝不盲目重发。
 ```
 
-## 5. 远控多端接力查看与拍板
+## 5. 远控多端接力查看与确认
 
 - **原生桥打开**：桌面 WebView 与 NSH 远控（手机 App / 浏览器）打开同一个 OpenAlgo MiniApp 时，走内置 MiniApp 原生 `srcdoc` / `window.app` RPC 桥与宿主原生网络能力。**远端手机/浏览器绝不能去直连它自身的 `127.0.0.1` 端口**（回环指向远端设备本身必然拒绝），也不要写死私有桥端口。外链（如官方论坛/GitHub）经宿主 `system.openExternal` 打开。详见 [远程访问](../remote-i18n-ops/remote-access.md)。
 - **接力方式**：桌面会话生成的研判、订单草稿可直接在手机/浏览器远控的同一 NSH 会话里查看、追问 `AgentSendInput` 或 `SessionMessage`；MiniApp 界面图表与持仓簿经原生桥在两端显示同一份后端数据。
-- **远控下单纪律**：手机屏幕上尤其容易误触。远控默认只做只读核对与查看；确需远控拍板时，要求主会话把订单草稿以完整字段 JSON 单独重发一遍，逐项核对后再明确回复确认，且优先在 Analyzer 模拟环境验证链路。会话记录与 API Key 不要经非加密公共群转发，安全要求见 [SECURITY.md](../../SECURITY.md)。
+- **远控下单纪律**：手机端误触风险较高。远控默认只做只读核对与查看；确需远控确认时，要求主会话把订单草稿以完整字段 JSON 单独重发一遍，逐项核对后再明确回复确认，且优先在 Analyzer 模拟环境验证链路。会话记录与 API Key 不要经非加密公共群转发，安全要求见 [SECURITY.md](../../SECURITY.md)。
 
 ## 6. 三语环境与参数契约稳定性
 

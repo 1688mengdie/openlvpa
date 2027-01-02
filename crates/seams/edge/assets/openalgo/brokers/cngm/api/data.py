@@ -4,7 +4,16 @@ import pandas as pd
 
 from broker.cngm.api import gm_session
 from broker.cngm.api.auth_api import parse_auth_token
-from broker.cngm.api.contract_map import INTERVAL_MAP, clean_float, from_gm_symbol, to_gm_symbol
+from broker.cngm.api.contract_map import INTERVAL_MAP, from_gm_symbol, to_gm_symbol
+
+
+def _opt_float(value):
+    try:
+        f = float(value)
+        return None if f != f or f in (float("inf"), float("-inf")) else f
+    except (TypeError, ValueError):
+        return None
+
 
 BJ_TZ = timezone(timedelta(hours=8))
 timeframe_map = INTERVAL_MAP
@@ -20,19 +29,43 @@ def _bar_ts(value):
     return int(dt.timestamp())
 
 
+def _bar_open_ts(bar, interval):
+    bob = bar.get("bob")
+    if bob is not None and str(bob) != "":
+        return _bar_ts(bob)
+    eob = bar.get("eob")
+    if eob is None:
+        return None
+    freq = INTERVAL_MAP[interval]
+    secs = 86400 if freq == "1d" else int(freq[:-1])
+    return _bar_ts(eob) - secs
+
+
+def _quote_ts(tick):
+    created = tick.get("created_at")
+    if created is None or str(created) == "":
+        return None
+    try:
+        return _bar_ts(created) * 1000
+    except Exception:
+        return None
+
+
 def _quote_dict(tick):
     quotes = tick.get("quotes") or []
     q0 = quotes[0] if quotes else {}
+    vol = _opt_float(tick.get("cum_volume"))
     return {
-        "bid": clean_float(q0.get("bid_p")),
-        "ask": clean_float(q0.get("ask_p")),
-        "open": clean_float(tick.get("open")),
-        "high": clean_float(tick.get("high")),
-        "low": clean_float(tick.get("low")),
-        "ltp": clean_float(tick.get("price")),
-        "prev_close": clean_float(tick.get("pre_close")),
-        "volume": int(clean_float(tick.get("cum_volume"))),
-        "oi": int(clean_float(tick.get("cum_position"))),
+        "bid": _opt_float(q0.get("bid_p")),
+        "ask": _opt_float(q0.get("ask_p")),
+        "open": _opt_float(tick.get("open")),
+        "high": _opt_float(tick.get("high")),
+        "low": _opt_float(tick.get("low")),
+        "ltp": _opt_float(tick.get("price")),
+        "prev_close": _opt_float(tick.get("pre_close")),
+        "volume": None if vol is None else int(vol),
+        "oi": _opt_float(tick.get("cum_position")),
+        "timestamp": _quote_ts(tick),
     }
 
 
@@ -74,25 +107,26 @@ class BrokerData:
         ) or []
         rows = []
         for b in bars:
-            ts = _bar_ts(b.get("eob") or b.get("bob"))
-            o = clean_float(b.get("open"))
-            if o <= 0 or ts < start_ts or ts > end_ts:
+            ts = _bar_open_ts(b, interval)
+            o = _opt_float(b.get("open"))
+            if ts is None or o is None or o <= 0 or ts < start_ts or ts > end_ts:
                 continue
-            pos = b.get("position")
-            try:
-                oi_val = float(pos)
-                oi_val = None if oi_val != oi_val else oi_val
-            except (TypeError, ValueError):
-                oi_val = None
+            vol = _opt_float(b.get("volume"))
             rows.append({
-                "timestamp": ts, "open": o, "high": clean_float(b.get("high")),
-                "low": clean_float(b.get("low")), "close": clean_float(b.get("close")),
-                "volume": int(clean_float(b.get("volume"))), "oi": oi_val,
+                "timestamp": ts, "open": o,
+                "high": _opt_float(b.get("high")),
+                "low": _opt_float(b.get("low")),
+                "close": _opt_float(b.get("close")),
+                "volume": None if vol is None else int(vol),
+                "oi": _opt_float(b.get("position")),
             })
         if not rows:
             return pd.DataFrame(columns=cols)
-        out = pd.DataFrame(rows, columns=cols).astype({"timestamp": "int64", "volume": "int64"})
-        out["oi"] = [None if v is None else v for v in out["oi"]]
+        out = pd.DataFrame(rows, columns=cols).astype({"timestamp": "int64"})
+        for col in ("high", "low", "close"):
+            out[col] = pd.Series(out[col], index=out.index, dtype=float)
+        out["volume"] = pd.Series(out["volume"], index=out.index, dtype="Int64")
+        out["oi"] = pd.Series(list(out["oi"]), index=out.index, dtype=object)
         return out
 
     def get_quotes(self, symbol, exchange):
@@ -125,18 +159,27 @@ class BrokerData:
         quotes = tick.get("quotes") or []
         bids = []
         asks = []
+        buy_qtys, sell_qtys = [], []
         for i in range(5):
             q = quotes[i] if i < len(quotes) else {}
-            bids.append({"price": clean_float(q.get("bid_p")), "quantity": int(q.get("bid_v") or 0)})
-            asks.append({"price": clean_float(q.get("ask_p")), "quantity": int(q.get("ask_v") or 0)})
+            bp = _opt_float(q.get("bid_p"))
+            ap = _opt_float(q.get("ask_p"))
+            bv = _opt_float(q.get("bid_v"))
+            av = _opt_float(q.get("ask_v"))
+            bids.append({"price": bp, "quantity": None if bv is None else int(bv)})
+            asks.append({"price": ap, "quantity": None if av is None else int(av)})
+            if bp:
+                buy_qtys.append(bv or 0.0)
+            if ap:
+                sell_qtys.append(av or 0.0)
         snap = _quote_dict(tick)
         return {
             "bids": bids, "asks": asks,
             "high": snap["high"], "low": snap["low"], "ltp": snap["ltp"],
             "open": snap["open"], "prev_close": snap["prev_close"],
             "volume": snap["volume"], "oi": snap["oi"],
-            "totalbuyqty": sum(b["quantity"] for b in bids),
-            "totalsellqty": sum(a["quantity"] for a in asks),
+            "totalbuyqty": sum(buy_qtys) if buy_qtys else None,
+            "totalsellqty": sum(sell_qtys) if sell_qtys else None,
         }
 
 

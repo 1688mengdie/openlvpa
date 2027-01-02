@@ -1,9 +1,10 @@
 # 原生自定义指标机制（JS 指标）与四象/乾坤使用边界
 
 > - 来源：`docs/custom-indicators.md`（四象/乾坤参数口径另按 OpenLVPA 种子指标说明核对）
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/main/docs/custom-indicators.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/custom-indicators.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
+> - 整理入库日期：2026-12-31
+> - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
 > - 许可：`AGPL-3.0-only`
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。四象与乾坤内置指标说明为整合包定制事实补充。
 
@@ -148,7 +149,7 @@ registerIndicator(createTier2Indicator({
   plots: [{ key: 'oi', type: 'line', title: 'OI' }],
   refetchOn: ['symbol'],   // 这些 settings 变化时重新拉外部数据
   async fetch({ settings, from, to }) {
-    // 走原生 /api/v1/*，在 MiniApp 页面内由原生桥自动补 apikey 与会话
+    // 走原生 /api/v1/*；同源请求携带 Cookie 会话，apikey 先从 /auth/session-status 获取会话 Key 并显式传入
     return rows.map(r => ({ time: r.t, values: { oi: r.oi } }))
   },
 }))
@@ -157,7 +158,7 @@ registerIndicator(createTier2Indicator({
 - 对齐规则：每根 K 线取 **`at or before`（早于或等于该 bar 时间）最近的一个外部点**；**绝不插值、绝不使用未来数据（无前视偏差）**；第一个外部点之前的 K 线全部为 `null`。
 - **严禁把 API Key、券商 token、机器人 token 或 webhook 地址硬编码进指标文件**（也不要写进 `input` 的 `default`）：
   1. OpenAlgo 在手机/TV App 同步指标前会扫描文件内容是否包含已保存的 API Key、`APP_KEY`、`API_KEY_PEPPER`、券商 token 等敏感串；一旦命中，该指标文件会被**拒绝下发到手机/TV**。
-  2. 在 OpenLVPA MiniApp 内请求 `/api/v1/history` 等接口时由宿主桥自动补会话 Key，根本不需要手填 Key；四象/乾坤即直接走原生 `/api/v1/history` 取数，无私有旁路接口。
+  2. 在 OpenLVPA MiniApp 内请求 `/api/v1/history` 等接口时同源 Cookie 会话自动携带，但 apikey 不会由桥自动注入，需先从 `/auth/session-status` 读取当前会话 `api_key` 显式传入（四象/乾坤即先取 session-status 再携带 apikey 调原生 `/api/v1/history`，无私有旁路接口），不要把个人 API Key 硬编码写进指标文件。
 
 ### 对数与上下文的辅助函数
 

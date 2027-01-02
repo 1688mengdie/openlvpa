@@ -12,11 +12,12 @@ os.dup2(_devnull, 1)
 os.dup2(_devnull, 2)
 os.close(_devnull)
 
-_deps = Path(os.environ.get("CNGM_GM_DEPS") or Path(__file__).resolve().parents[3] / "gmdeps")
-sys.path.insert(0, str(_deps))
-_csdk = _deps / "gm" / "csdk"
-if _csdk.is_dir() and hasattr(os, "add_dll_directory"):
-    os.add_dll_directory(str(_csdk))
+import importlib.util
+_spec = importlib.util.find_spec("gm")
+if _spec is not None and _spec.submodule_search_locations:
+    _csdk = Path(list(_spec.submodule_search_locations)[0]) / "csdk"
+    if _csdk.is_dir() and hasattr(os, "add_dll_directory"):
+        os.add_dll_directory(str(_csdk))
 
 import gm.api as gm
 

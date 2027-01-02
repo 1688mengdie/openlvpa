@@ -1,8 +1,6 @@
 import pandas as pd
-from broker._shared.http_feed import cached_history, merge_oi
-from broker.okx.api.http_feed import (
-    COLUMNS, depth_from_quote, http_get, make_quote, multiquotes,
-)
+from broker._shared.http_feed import _ts, cached_history, merge_oi, persist_oi
+from broker._shared.http_feed import COLUMNS, depth_from_quote, http_get, make_quote, multiquotes
 
 TIMEFRAME_MAP = {"1m": "1m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "2h": "2H", "4h": "4H", "D": "1D", "W": "1W"}
 timeframe_map = TIMEFRAME_MAP
@@ -13,25 +11,30 @@ def inst_id(symbol):
     s = str(symbol).strip().upper().replace("-", "")
     if s.endswith("SWAP"):
         s = s[:-4]
-    for q in ("USDT", "USDC", "USD"):
+    if s.endswith("USDFUT"):
+        return s[:-6] + "-USDT-SWAP"
+    if s.endswith("FUT"):
+        s = s[:-3]
+    for q in ("USDT", "USDC"):
         if s.endswith(q) and s != q:
             return s[:-len(q)] + "-" + q + "-SWAP"
     raise ValueError(f"Unsupported OKX linear swap symbol: {symbol}")
 
 
-def _ms_date(d, end=False):
-    from datetime import datetime
-    dt = datetime.strptime(str(d)[:10], "%Y-%m-%d")
-    return int(dt.timestamp() * 1000) + (86399999 if end else 0)
+OI_PERIODS = {"1m": "5m", "3m": "5m", "5m": "5m", "15m": "15m", "30m": "30m", "1h": "1H", "2h": "2H", "4h": "4H", "D": "1D", "W": "1D"}
+OI_PERIOD_SEC = {"5m": 300, "15m": 900, "30m": 1800, "1H": 3600, "2H": 7200, "4H": 14400, "1D": 86400}
 
 
-def fetch_oi_map(symbol, start_ms, end_ms):
+def fetch_oi_map(symbol, start_ms, end_ms, interval="5m"):
+    period = OI_PERIODS.get(interval)
+    if not period:
+        return {}
     iid = inst_id(symbol)
     out = {}
     cursor_end = int(end_ms)
     for _ in range(10_000):
         payload = http_get(f"{BASE}/api/v5/rubik/stat/contracts/open-interest-history", {
-            "instId": iid, "period": "5m", "after": cursor_end,
+            "instId": iid, "period": period, "after": cursor_end,
         }).json()
         if payload.get("code") != "0":
             raise ValueError(f"OKX open-interest-history error: {payload.get('msg')}")
@@ -58,7 +61,7 @@ def fetch_bars(symbol, exchange, interval, start_date, end_date):
     if not bar:
         raise ValueError(f"Unsupported okx interval: {interval}")
     iid = inst_id(symbol)
-    s_ms, e_ms = _ms_date(start_date), _ms_date(end_date, True)
+    s_ms, e_ms = _ts(start_date) * 1000, _ts(end_date, True) * 1000 + 999
     out = []
     after = e_ms + 1
     for _ in range(10_000):
@@ -91,13 +94,15 @@ def fetch_quote(symbol, exchange):
     if payload.get("code") != "0" or not rows:
         raise ValueError(f"OKX ticker error: {payload.get('msg') or symbol}")
     r = rows[0]
-    oi_payload = http_get(f"{BASE}/api/v5/public/open-interest", {"instType": "SWAP", "instId": inst_id(symbol)}).json()
-    oi_rows = oi_payload.get("data") or []
-    if oi_payload.get("code") != "0" or not oi_rows or oi_rows[0].get("oiCcy") is None:
-        raise ValueError(f"OKX open-interest error: {oi_payload.get('msg') or symbol}")
+    try:
+        oi_payload = http_get(f"{BASE}/api/v5/public/open-interest", {"instType": "SWAP", "instId": inst_id(symbol)}).json()
+        oi_rows = oi_payload.get("data") or []
+        oi_val = float(oi_rows[0]["oiCcy"]) if oi_payload.get("code") == "0" and oi_rows and oi_rows[0].get("oiCcy") is not None else None
+    except Exception:
+        oi_val = None
     q = make_quote(r.get("last"), r.get("open24h"), r.get("high24h"), r.get("low24h"),
                    r.get("open24h"), r.get("vol24h"), None, r.get("bidPx"), r.get("askPx"))
-    q["oi"] = float(oi_rows[0]["oiCcy"])
+    q["oi"] = oi_val
     return q
 
 
@@ -111,7 +116,11 @@ class BrokerData:
                             lambda s, e: fetch_bars(symbol, exchange, interval, s, e))
         if df is None or df.empty:
             raise ValueError(f"No okx history data for {exchange}:{symbol}")
-        return merge_oi(df, fetch_oi_map(symbol, _ms_date(start_date), _ms_date(end_date, True)))
+        oi_map = fetch_oi_map(symbol, _ts(start_date) * 1000 - 3_600_000, _ts(end_date, True) * 1000 + 999, interval)
+        oi_period = OI_PERIODS.get(interval)
+        merged = merge_oi(df, oi_map, tolerance=OI_PERIOD_SEC.get(oi_period, 300))
+        persist_oi("okx_swap", symbol, exchange, interval, merged)
+        return merged
 
     def get_quotes(self, symbol, exchange):
         return fetch_quote(symbol, exchange)

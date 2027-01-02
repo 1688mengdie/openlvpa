@@ -23,17 +23,17 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于
 - **双源互补主体**：以 OpenBitFun（NSH `2.0.0` 原生框架基线，`main` 分支最新）为主体，合成 OpenAlgo（`https://github.com/marketcalls/openalgo`，`main` 分支最新）原生运行时作为同等地位的**完整内置 MiniApp**。OpenAlgo 原始源码与本体构建链不改，所有针对 OpenAlgo 的定制经 OpenBitFun/种子侧合成接缝生效。
 - **OpenAlgo MiniApp 原生释放与生命周期**：随内置 MiniApp 机制释放到用户配置目录 `data/miniapps/openalgo`（默认 `%APPDATA%\openbitfun\data\miniapps\openalgo`），释放后与源码完全解耦、可热更新；自带托管 `python/python.exe` 与 `openalgo_start.py` 自启后端，监听 OS 动态分配回环空闲端口（`openalgo-runtime.json` 的 `port` 字段），无悬浮启动控制窗、无本地反向代理。
 - **OpenBitFun 供应商适配 wrapper**：移植 CodeBuddy 与 Qoder 两项适配器 wrapper 机制，编在接缝上、原版公开接口不裁剪、Qoder WASM 运行时完整保留。
-- **OpenBitFun 工具级搜索硬超时**：搜索类工具单次执行超过 **10 秒**立即中止底层搜索并失败返回，提示用户缩小路径、文件类型或模式范围后重试（按成品定制功能保留，不作垃圾门禁清理）。
-- **LNFU 派发枚举移植**：在种子合成阶段放开会话/子代理派发枚举限制——会话侧 `SessionControl` / `SessionMessage`（`SessionMessageAgentType` 支持 `Standard`/`Cowork`/`DeepResearch`/自定义 `Other(String)` 透传）与子代理派发 `AgentSpawn`（参数 `agent_id`/`agent_type`/`prompt`）支持自定义 mode/subagent 类型，不带多余门禁判据。
+- **OpenBitFun 工具级搜索硬超时**：搜索类工具单次执行超过 **10 秒**立即中止底层搜索并失败返回，提示用户缩小路径、文件类型或模式范围后重试（按成品定制功能保留，不作为冗余门禁清理）。
+- **LNFU 派发枚举移植**：在种子合成阶段放开会话/子代理派发枚举限制——会话侧 `SessionControl` / `SessionMessage`（`SessionMessageAgentType` 支持 `Standard`/`Cowork`/`DeepResearch`/自定义 `Other(String)` 透传）与子代理派发 `AgentSpawn`（参数 `agent_id`/`agent_type`/`prompt`）支持自定义 mode/subagent 类型，不附加额外门禁判据。
 - **国内期货与自建券商插件**（经合成阶段放开上游 `VALID_EXCHANGES`、schema `OneOf`、service 白名单与前端交易所下拉限制，统一走原生 `/api/v1/*`）：
   - `cngm`（掘金）：依赖本机 `gmterm-serv` 终端，支持自动取本地 token 与死桥复用修复；主连与普通合约历史携带真实持仓量 `oi`。
   - `cntqsdk`（天勤）：账号密码独立登录（支持 `TqAccount`/`TqKq` 模式），不依赖掘金终端；主动买卖 `delta` 采用实时盘口价差法在独立 WAL 库累积估算（标注估算、买卖量与成交量守恒、不伪造更早历史）。
   - `cnhistory` / `cnquotes`：公共历史与实时行情源；1m 本地历史库落 `app/db/history_1m/`（`crypto_1m.db`、`cn_futures_1m.db`），后台同步首延 5 秒、每轮 60 秒并带 `disk_ok` 磁盘安全闸。
-  - 加密数据（`binance`/`okx`/`bybit` 等）：1m 历史与最新 K 线、OI 历史与快照、按需逐笔 `aggTrades`（原生 `POST /api/v1/history` 路由支持 `interval="aggTrades"`）落库；OI 同源连续不跨所差分，外网不可达时切可达官方公开源。
+  - 加密数据（`binance`/`okx`/`bybit` 等）：1m 历史与最新 K 线、OI 历史与快照、逐笔 `aggTrades` 由本地归档任务写入 `app/db/history_1m/crypto_1m.db` 的 `agg_trades` 表，可经本地 `get_agg_trades`/`query_agg_trades` 或原生 `POST /api/v1/history` 的可选参数 `data_type="aggTrades"` 读取（`interval` 参数保持原生 `SUPPORTED_INTERVALS` 周期，不接受 `aggTrades` 伪周期）；OI 同源连续不跨所差分，Binance 源故障时共享取数层自动回退 Bybit/OKX 公共端点（OI 历史整段窗口切单一备源，不拼接、不跨源差分、不补零）。
 - **四象与乾坤原生自定义指标**：`sixiang.js`（副图 `pane`，固定常量 `SZ=0, DL=1`）与 `qiankun.js`（主图 `onchart` 八色 K 线替换，固定周期常量 `T=1`）随释放落入 `app/strategies/indicators/`（同名文件强制更新）；走原生 `POST /api/v1/history` 取数，缺 `oi`/`delta` 置 `null` 不补零。
 - **远控与外链原生桥**：OpenAlgo MiniApp 在桌面 WebView `srcdoc` 与 NSH 远控（手机 App/远端浏览器）中均经 `window.app.call('http', ...)` → 宿主 Node worker（`worker.js`）访问回环后端，远端浏览器不直连 `127.0.0.1`；官方论坛、GitHub、「完整源码 (AGPL-3.0)」等外链统一经 `system.openExternal` 打开。
-- **原生多语切换**：OpenAlgo 内置 React 界面显示文本编译为 `__openalgoT` 并读取随释放的 `locales.json`（含 `zh-CN`、`zh-TW`、`en-US` 词表），经 `onLocaleChange` 跟随 NSH 原生三语设置切换。
-- **进程与黑窗防护**：后端子进程 `CREATE_NO_WINDOW` 与 Windows Job Object（`KILL_ON_JOB_CLOSE`）随宿主退出回收；`openalgo_stop.py` 严格校验托管 `python/python.exe` 路径只清理本 MiniApp 进程树，不误杀 MCP；宿主 MCP 子进程 stderr 改为 `Stdio::null()` 防断管，运行期与构建链无无框黑控制台残留。
+- **原生多语切换**：OpenAlgo MiniApp 以种子 `locales.json`（14,423 键，含 `zh-CN`/`zh-TW`/`en-US`）为唯一词表，单份内联进 `ui.js`（用户释放目录根不写入也不读取 `locales.json`）；壳层与构建期转换后的业务展示位统一经宿主原生 `window.app.t(ROWS[key], key)` 查词（回退顺序：当前 locale 精确命中 → `zh*` 回退 `zh-CN` → `en-US` → `zh-CN` → 表首值 → fallback key）。构建期 `miniappI18nPlugin`（Vite `enforce: 'pre'` 插件，使用上游依赖已有的 `@babel/parser` 做 AST 展示位转换，无运行期 DOM 替换）将 `<frontend>/src` 下非测试 `.tsx` 文件的白名单展示位——组件内 `JSXText`、原生标签 `title`/`placeholder`/`aria-label`/`alt`/`label`、白名单自定义组件 `label`/`placeholder` 及 `toast.success/error/info/warning`/`alert` 首参字符串——替换为 `virtual:openalgo-i18n` 的 `t` 调用并在组件内注入一次 `useT()`。`Host` 通过 `onLocaleChange` 更新 `LocaleContext.Provider` value，Context 更新穿透 `React.memo` 触发消费组件原地重渲染，不卸载重挂 `<App />`、保留 `MemoryRouter` 路由与局部 state、不重启后端。业务枚举与逻辑字面量（`'BUY'`/`'LIMIT'`/`value` 等）不改写；10 个歧义词（`Open`/`Close`/`Day`/`Week`/`Month`/`Year`/`High`/`Low`/`Change`/`Exit`）及菜单对象 `label`、模块顶层常量 JSX、class `render` 等非白名单位置保持英文原文。
+- **进程与黑窗防护**：后端子进程 `CREATE_NO_WINDOW` 与 Windows Job Object（`KILL_ON_JOB_CLOSE`）随宿主退出回收；`openalgo_stop.py` 严格校验托管 `python/python.exe` 路径只清理本 MiniApp 进程树，不误杀 MCP；宿主 MCP stdio 保持原生 `Stdio::piped()` 持续排空 stderr（前 32 块写 debug 日志）防管道缓冲写满死锁，运行期与构建链无无框黑控制台残留。
 
 ### Docs · 文档与开源治理
 

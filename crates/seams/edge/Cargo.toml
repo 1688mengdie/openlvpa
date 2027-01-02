@@ -15,6 +15,7 @@ lvpa-codebuddy-adapter = { path = "../codebuddy-adapter" }
 lvpa-qoder-adapter = { path = "../qoder-adapter" }
 reqwest = { workspace = true, features = ["json"] }
 serde_json = { workspace = true }
+openbitfun-config-contracts = { path = "../../../src/crates/contracts/config-contracts" }
 
 [lints]
 workspace = true

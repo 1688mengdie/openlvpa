@@ -17,9 +17,9 @@ description: 编写、移植或排查由 OpenAlgo /python 页面托管运行的�
 | 配置文件 | `<MiniApp根>/app/strategies/strategy_configs.json`（由 `/python` 界面维护，不要手工并发改它） |
 | 运行日志 | `<MiniApp根>/app/log/strategies/`（stdout/stderr 合并写入，日志时间戳按 **IST** 打印） |
 | 解释器 | `<MiniApp根>/python/python.exe`（Windows 由后端 `get_python_executable()` 拉起，无窗口子进程） |
-| 重释放风险 | **内置 MiniApp 重释放会清理 `app/strategies/scripts/` 与 `strategy_configs.json`**；`app/data/` 在重释放保留白名单内 |
+| 重释放行为 | **内置 MiniApp 重释放不会清理或覆盖 `app/strategies/scripts/` 与 `app/strategies/strategy_configs.json`**：重释放同步守卫对 `app/strategies/` 整个第一层目录子树以及任意层级名为 `strategy_configs.json` 的文件直接跳过（只复制覆盖未跳过的文件、不删除多余文件）；`app/data/` 同样在跳过保留范围内（仅 `app/strategies/indicators/` 下内置 `sixiang.js`、`qiankun.js` 在同步后被强制覆写）。策略脚本与配置不会因重释放丢失，外部备份仅用于防误删、手动清空 MiniApp 目录或磁盘故障 |
 
-因此：**权威母本放在 `<MiniApp根>/app/data/strategy-master/<name>.py`**（可用 `app/data/strategy-master/README.md` 记录各脚本的 `/python` 上传名与交易所参数），通过 `/python` 页面 Add Strategy 上传/同步到 `app/strategies/scripts/`。不要直接往 `strategies/scripts/` 塞文件就宣称已在 `/python` 注册运行——`/python` 只运行它配置表里登记并启动的条目。
+为便于版本管理与容灾：**权威母本可放在 `<MiniApp根>/app/data/strategy-master/<name>.py`**（可用 `app/data/strategy-master/README.md` 记录各脚本的 `/python` 上传名与交易所参数），通过 `/python` 页面 Add Strategy 上传/同步到 `app/strategies/scripts/`。不要直接往 `strategies/scripts/` 塞文件就宣称已在 `/python` 注册运行——`/python` 只运行它配置表里登记并启动的条目。
 
 ### 后端实际注入子进程的环境变量（核对自 `blueprints/python_strategy.py`）
 
@@ -41,9 +41,9 @@ description: 编写、移植或排查由 OpenAlgo /python 页面托管运行的�
 
 ## 本技能的边界与验证诚实性
 
-- 上游技能附带的 `.claude/skills/python-strategy/` 下的 `validate.py`、`backtest.py`、`rehearse.py`、`kit_sync.py` 是上游仓库辅助脚本，**不随本内置技能释放**；OpenAlgo 51 个 MCP 工具里也没有「编译/校验/试运行 Python 策略」工具。**不要编造已运行上述脚本的结果。**
+- 上游技能附带的辅助脚本 `_host.py`、`kit.py`、`validate.py`、`rehearse.py`、`backtest.py`、`kit_sync.py` **已随本内置技能原样释放在 `references/helpers/` 目录**；但 OpenAlgo 51 个 MCP 工具里没有「编译/校验/试运行 Python 策略」工具，脚本也**不会在宿主里自动执行**。这些脚本经 `_host.py` 按上游仓库目录层级定位宿主源码常量：`SKILL` 取脚本所在目录，`REPO` 取 `SKILL.parents[2]`，模板与 `.env` 等按 `REPO` 相对路径查找。若在 `references/helpers/` 原位直接运行，`REPO` 会指向错误层级而失败。需要实跑时，先把这 6 个 `.py` 拷到 `<MiniApp根>/app/.claude/skills/python-strategy/` 目录层级下（使 `REPO` 解析到 `<MiniApp根>/app`，并把模板放入对应 `references` 结构或向 `kit_sync.py` 显式传文件路径），再用 `<MiniApp根>/python/python.exe` 以 `<MiniApp根>/app` 为工作目录运行并显式传策略 `.py` 路径。各脚本性质不同：`validate.py` 为静态契约检查，`rehearse.py` 在本地 guard 拦截下单，`backtest.py` 会拉取历史行情回放（`--source api|db`），`kit_sync.py --check` 只比对模板引擎块。未实际运行绝不编造结果。
 - 你可以做的真实验证（按本地可用条件如实说明做了哪一步）：
-  1. **静态契约自检**（用原生 `Read` 复读文件 + 按 `references/contract.md` 清单逐项核对导入、SDK 参数、平仓姿势、入口保护等）。
+  1. **静态契约自检**（用原生 `Read` 复读文件 + 按 `references/contract.zh-CN.md` 清单逐项核对导入、SDK 参数、平仓姿势、入口保护等）。
   2. **Python 语法检查**：若需用本机 Python 做纯语法编译检查（`python -m py_compile <文件>` 或 `ast.parse`），只检查语法与导入是否存在于标准库/本地环境，**不要在非托管目录乱启动会连真实账户下单的策略进程**。
   3. **历史回测**：纯信号函数 `signals(df)` 可用 `mcp__openalgo__get_historical_data` 拉真实历史 K 线在本地 Python 里回放计算（核对无未来函数），或衔接 `backtesting` 技能说明 `openalgo.backtest` 本地回放口径；回测计入手续费与滑点，亏损如实报告。
   4. **Analyzer 模拟验证**：部署前用 `mcp__openalgo__analyzer_status` 核实当前全局是否处于 Analyzer 模拟档（`analyze_mode == 1` / `mode` 为模拟），向用户明确说明当前订单会进模拟撮合还是真实券商；上实盘必须经用户明确确认。
@@ -51,7 +51,7 @@ description: 编写、移植或排查由 OpenAlgo /python 页面托管运行的�
 ## 本整合包的策略定位纪律（0.2 定标）
 
 - **单级别策略只做单级别量价时空分析，不输出直接买卖交易信号，不在单个策略代码内写多级别收敛或跨级别交易决策**。跨级别收敛与交易决策由交易多 Agent 会话军团沿会话链路完成。
-- 如果用户要的是「托管一个行情分析脚本，产出当前级别的量价时空状态供 Agent 读取」，用 `references/contract.md` 里的**纯分析模板**：只计算并输出状态 JSON（写到 `app/data/strategy-state/<name>.json`），不下任何订单；缺 `oi`/`delta` 字段时写 `null` 并标注 `data_status`，绝不补零。
+- 如果用户要的是「托管一个行情分析脚本，产出当前级别的量价时空状态供 Agent 读取」，用 `references/contract.zh-CN.md` 里的**纯分析模板**：只计算并输出状态 JSON（写到 `app/data/strategy-state/<name>.json`），不下任何订单；缺 `oi`/`delta` 字段时写 `null` 并标注 `data_status`，绝不补零。
 - 如果用户明确要传统自动交易托管策略（如 EMA 交叉），仍须：止损/止盈/追踪止损/日亏损上限走 OpenAlgo 原生风险引擎（`services/risk`，kit 已封装 `make_risk`/`step_risk`，不要另写第二套风控评估器），并遵守下面的文件契约与全部陷阱规则。
 
 ## 托管策略文件契约（写 `/python` 脚本必须满足）
@@ -67,10 +67,10 @@ description: 编写、移植或排查由 OpenAlgo /python 页面托管运行的�
 
 ## 常见陷阱速查
 
-- **`smart_order` 平仓数量写错会反向开仓**（见 `references/contract.md` 详细算式）：持多 10 手时 `action="SELL", quantity=10, position_size=0` 平掉 10 手；但若手动或券商已先平掉，账户已空仓时同样的调用会**卖出开空 10 手**（所有券商插件和 Sandbox 都遵循这张表）。**唯一安全的平仓写法是 `quantity=0, position_size=0`**（由后端按当前实际持仓计算平仓量）。不要把网上流传的 `openalgo-execution-skills` 里 `quantity=10, position_size=0` 平仓写法照搬进来。
+- **`smart_order` 平仓数量写错会反向开仓**（见 `references/contract.zh-CN.md` 详细算式）：持多 10 手时 `action="SELL", quantity=10, position_size=0` 平掉 10 手；但若手动或券商已先平掉，账户已空仓时同样的调用会**卖出开空 10 手**（所有券商插件和 Sandbox 都遵循这张表）。**唯一安全的平仓写法是 `quantity=0, position_size=0`**（由后端按当前实际持仓计算平仓量）。不要把网上流传的 `openalgo-execution-skills` 里 `quantity=10, position_size=0` 平仓写法照搬进来。
 - **Supertrend 方向反直觉**：`ta.supertrend` 返回方向列中 **`-1` 代表上涨趋势、`+1` 代表下跌**；`ta.crossover` 返回的是 `numpy` 数组而非 `pandas.Series`（用 `pd.Series(..., index=df.index)` 对齐索引）。
 - **日线决策时点与 session 最后一根**：日线策略在收盘前 `DECISION_TIME`（上游模板默认 15:20 IST，国内期货按对应收盘前 IST 时点调整）用当前快照合成当日 bar 决策，收盘后下单会被交易所拒单。session 最后一根 K 线信号在实盘收盘后才触发会被拒，而在隔日持仓回测里会算到次日开盘成交——两种结果差异要向用户解释清楚。
-- **Kit 使用边界**：上游 `templates/` 里的策略下半段（从 `# openalgo-strategy-kit <ver> BEGIN` 到文件尾）是同一套固定引擎块，若从用户已有 kit 模板改写，**只改 `BEGIN` 上方的配置区与 `signals(df)`（或时间驱动型策略的 `run_live()`），不动 BEGIN 以下引擎代码**；不要凭记忆手搓半套 kit。`references/contract.md` 给出了 `signals(df)` 列契约与可用钩子清单。
+- **Kit 使用边界**：上游 `templates/` 里的策略下半段（从 `# openalgo-strategy-kit <ver> BEGIN` 到文件尾）是同一套固定引擎块，若从用户已有 kit 模板改写，**只改 `BEGIN` 上方的配置区与 `signals(df)`（或时间驱动型策略的 `run_live()`），不动 BEGIN 以下引擎代码**；不要凭记忆手搓半套 kit。`references/contract.zh-CN.md` 给出了 `signals(df)` 列契约与可用钩子清单。
 
 ## 交付与上线步骤（交给用户在 `/python` 操作）
 
@@ -81,4 +81,19 @@ description: 编写、移植或排查由 OpenAlgo /python 页面托管运行的�
 5. 启动后查看 `/python` 日志（或 `app/log/strategies/` 下对应日志文件）确认连接成功、K 线收盘判断正常、无 traceback；停止按钮在 Windows 强杀进程不平仓，提醒用户检查账户残留持仓。
 
 ---
-来源：翻译整理自 OpenAlgo `.claude/skills/python-strategy`（`SKILL.md`、`templates/ema_crossover.py` 配置段及 `blueprints/python_strategy.py` 环境注入事实核对），许可证 AGPL-3.0-only；已剔除 Claude Code 私有 `allowed-tools` 与不随技能释放的 `validate.py`/`backtest.py`/`rehearse.py` 本地执行声明，路径与端口对齐 OpenLVPA MiniApp 释放契约。
+来源：翻译整理自 OpenAlgo `.claude/skills/python-strategy`（`SKILL.md`、`templates/ema_crossover.py` 配置段及 `blueprints/python_strategy.py` 环境注入事实核对），许可证 AGPL-3.0-only；已剔除 Claude Code 私有 `allowed-tools`，上游 `templates/` 与辅助 `.py` 已原样收入 `references/templates/` 与 `references/helpers/`（辅助脚本不在宿主里自动执行；实跑前置目录层级要求见「本技能的边界与验证诚实性」），路径与端口对齐 OpenLVPA MiniApp 释放契约。
+
+## 参考资料与示例索引（完整上游原文与中文导读）
+
+- `SKILL.md` 正文为中文操作指南；`references/` 下同时收录完整上游 `reference/` 原文与全部示例/模板代码（文件首行保留来源与 `AGPL-3.0-only` 声明），以及带 `.zh-CN.md` 后缀的中文导读整理。用原生 `Read` 按需读取下列相对路径。
+
+- [`references/contract.zh-CN.md`](references/contract.zh-CN.md)
+- `helpers/` 目录（6 个文件）：
+  - [`references/helpers/_host.py`](references/helpers/_host.py)
+  - [`references/helpers/backtest.py`](references/helpers/backtest.py)
+  - [`references/helpers/kit.py`](references/helpers/kit.py)
+  - [`references/helpers/kit_sync.py`](references/helpers/kit_sync.py)
+  - [`references/helpers/rehearse.py`](references/helpers/rehearse.py)
+  - [`references/helpers/validate.py`](references/helpers/validate.py)
+- `templates/` 目录（1 个文件）：
+  - [`references/templates/ema_crossover.py`](references/templates/ema_crossover.py)

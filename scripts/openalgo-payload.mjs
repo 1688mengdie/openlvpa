@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, lstatSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { productRoot, takeRoot, REPOSITORY_ROOT } from './absorbed-sources.mjs';
 import { run } from './target-dir.mjs';
@@ -26,10 +25,17 @@ function stripPythonCaches(dir) {
   }
 }
 
-export const CUSTOM_BROKERS = ['cnhistory', 'cnquotes', 'cntqsdk', 'cngm', 'yfinance', 'okx', 'binance', 'bybit', 'stooq', 'baostock', 'pytdx', 'tushare', 'finnhub', 'twelvedata', 'moex'];
-
+export const CUSTOM_BROKERS = ['cngm', 'cntqsdk', 'cnhistory', 'cnquotes', 'binance', 'okx', 'bybit'];
 export function mergeEnvText(text) {
-  const body = text.split(/\r?\n/).filter((line) => !/^[ \t]*(?:export[ \t]+)?FLASK_PORT[ \t]*=/.test(line)).join('\n');
+  const body = text
+    .split(/\r?\n/)
+    .filter((line) => !/^[ \t]*(?:export[ \t]+)?(?:FLASK_PORT|REDIRECT_URL)[ \t]*=/.test(line))
+    .map((line) => {
+      const m = line.match(/^([ \t]*(?:export[ \t]+)?(BROKER_API_KEY|BROKER_API_SECRET|BROKER_API_KEY_MARKET|BROKER_API_SECRET_MARKET)[ \t]*=[ \t]*)(['"]?)([^'"\r\n#]*)(['"]?)([ \t]*(?:#.*)?)$/);
+      if (m && m[4].trim().startsWith('YOUR_BROKER_')) return `${m[1]}''`;
+      return line;
+    })
+    .join('\n');
   const key = /^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=.*$/m;
   const m = body.match(/^[ \t]*(?:export[ \t]+)?VALID_BROKERS[ \t]*=[ \t]*['"]?([^'"\r\n]*)/m);
   const brokers = (m ? m[1] : '').split(',').map((b) => b.trim().toLowerCase()).filter(Boolean);
@@ -50,7 +56,13 @@ export function installOpenAlgoDependencies(project, environment) {
     return name.startsWith('cpython-') && st.isDirectory() && !st.isSymbolicLink();
   });
   const pyExe = join(pythonDir, home, 'python.exe');
-  run('uv', ['pip', 'install', '--python', pyExe, '--break-system-packages', '.'], source, environment);
+  const overridesPath = join(root, 'uv-overrides.txt');
+  writeFileSync(overridesPath, 'protobuf==6.33.5\ncachetools==7.1.7\nsetuptools==84.1.0\n', 'utf8');
+  try {
+    run('uv', ['pip', 'install', '--python', pyExe, '--break-system-packages', '--overrides', overridesPath, '.', 'tqsdk==3.10.6', 'gm==3.0.185'], source, environment);
+  } finally {
+    rmSync(overridesPath, { force: true });
+  }
   for (const name of readdirSync(pythonDir)) {
     const at = join(pythonDir, name);
     if (lstatSync(at).isSymbolicLink()) {
@@ -77,13 +89,13 @@ export function buildOpenAlgoRuntime(project, environment) {
     filter: (from) => !/(^|[\\/])(\.git|\.github|\.venv|node_modules|__pycache__|\.env)([\\/]|$)/.test(from) && !lstatSync(from).isSymbolicLink(),
   });
   writeFileSync(join(app, '.env'), mergeEnvText(readFileSync(join(app, '.sample.env'), 'utf8')), 'utf8');
-  for (const name of ['LICENSE', 'LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
+  for (const name of ['LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
     cpSync(fileURLToPath(new URL('../' + name, import.meta.url)), join(app, name));
   }
   writeFileSync(join(app, 'OPENALGO_LICENSE.txt'), [
     'OpenLVPA license notice',
-    'OpenLVPA main body: MIT License (see LICENSE-MIT in this directory).',
-    'OpenAlgo parts (upstream OpenAlgo and OpenLVPA OpenAlgo customizations): AGPL-3.0-only, no additional terms (see LICENSE-AGPL-3.0 and NOTICE in this directory).',
+    'OpenLVPA integration package main body: MIT License (LICENSE-MIT in this directory corresponds to LICENSE in the OpenLVPA integration repository root).',
+    'OpenAlgo backend and OpenLVPA OpenAlgo customizations: AGPL-3.0-only, no additional terms (see License.md and LICENSE-AGPL-3.0 in this directory, and NOTICE).',
     'Upstream OpenAlgo source: https://github.com/marketcalls/openalgo',
     'OpenLVPA corresponding source (all synthesis patches, MiniApp customization source and build scripts): https://github.com/1688mengdie/openlvpa',
     '',
@@ -93,14 +105,6 @@ export function buildOpenAlgoRuntime(project, environment) {
     cpSync(join(seedBrokers, name), join(app, 'broker', name), { recursive: true });
   }
   patchOpenAlgoNativeDataRoutes(app);
-  run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'tqdeps'), '--no-deps', 'tqsdk==3.10.6', 'tqsdk_ctpse==1.2.1', 'tqsdk_sm==1.0.5', 'sgqlc==19', 'shinny_structlog==0.0.4'], source, environment);
-  stripPythonCaches(join(app, 'tqdeps'));
-  run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'gmdeps'), '--no-deps', 'gm==3.0.185'], source, environment);
-  stripPythonCaches(join(app, 'gmdeps'));
-  run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'bsdeps'), '--no-deps', 'baostock==0.9.4'], source, environment);
-  stripPythonCaches(join(app, 'bsdeps'));
-  run('uv', ['pip', 'install', '--python', join(root, 'python', 'python.exe'), '--target', join(app, 'tdxdeps'), '--no-deps', 'pytdx==1.72'], source, environment);
-  stripPythonCaches(join(app, 'tdxdeps'));
   const frontend = join(app, 'frontend');
   const env = { ...environment, OPENUI_TELEMETRY_DISABLED: '1' };
   try {
@@ -110,12 +114,16 @@ export function buildOpenAlgoRuntime(project, environment) {
   } finally {
     rmSync(join(frontend, 'node_modules'), { recursive: true, force: true });
   }
+  const webIndex = join(frontend, 'dist', 'index.html');
+  const webHtml = readFileSync(webIndex, 'utf8');
+  const agplTag = '<div style="position:fixed;right:8px;bottom:4px;z-index:9999;font-size:11px;opacity:.8;background:rgba(255,255,255,.85)"><a href="https://github.com/1688mengdie/openlvpa" target="_blank" rel="noopener noreferrer">完整源码 (AGPL-3.0)</a><a href="https://github.com/1688mengdie/openlvpa/blob/main/LICENSE-AGPL-3.0" target="_blank" rel="noopener noreferrer" style="margin-left:8px">许可 (License)</a></div>';
+  writeFileSync(webIndex, webHtml.includes('完整源码 (AGPL-3.0)') ? webHtml : webHtml.replace('</body>', agplTag + '</body>'), 'utf8');
   landMiniAppDocs(app);
 }
 
 function collectMiniAppDocs() {
   const docs = {};
-  for (const name of ['README.md', 'README.zh-CN.md', 'README.en.md', 'INSTALL.md', 'DISCLAIMER.md', 'CHANGELOG.md', 'LICENSE', 'LICENSE-MIT', 'LICENSE-AGPL-3.0', 'NOTICE']) {
+  for (const name of ['README.md', 'README.zh-CN.md', 'README.en.md', 'INSTALL.md', 'DISCLAIMER.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'CONTRIBUTING_CN.md', 'SECURITY.md', 'SECURITY_CN.md', 'CODE_OF_CONDUCT.md']) {
     const from = join(REPOSITORY_ROOT, name);
     if (existsSync(from)) docs[name] = readFileSync(from, 'utf8');
   }
@@ -123,8 +131,8 @@ function collectMiniAppDocs() {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const at = join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (entry.name !== 'releasing') walk(at);
-      } else if (entry.name.endsWith('.md')) {
+        walk(at);
+      } else if (entry.name.endsWith('.md') && (entry.name !== 'releasing.md')) {
         const key = at.slice(REPOSITORY_ROOT.length + 1).split('\\').join('/');
         docs[key] = readFileSync(at, 'utf8');
       }
@@ -139,8 +147,7 @@ function landMiniAppDocs(app) {
   const docs = collectMiniAppDocs();
   const targetRoot = join(app, 'docs');
   for (const [key, content] of Object.entries(docs)) {
-    const rel = key.startsWith('docs/') ? key.slice(5) : key;
-    const to = join(targetRoot, rel);
+    const to = join(targetRoot, key);
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, content, 'utf8');
   }
@@ -155,93 +162,215 @@ function patchOpenAlgoNativeDataRoutes(app) {
     }
     writeFileSync(p, raw.replace(from, to), 'utf8');
   };
-  const insertInFunction = (file, defName, anchor, insertText, argsExpr) => {
-    const p = join(app, file);
-    const raw = readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
-    const defIdx = raw.indexOf(defName);
-    if (defIdx === -1) throw new Error(`function not found: ${defName}`);
-    const at = raw.indexOf(anchor, defIdx);
-    if (at === -1) throw new Error(`anchor not found after ${defName}`);
-    const next = raw.slice(0, at) + insertText(argsExpr) + raw.slice(at);
-    writeFileSync(p, next, 'utf8');
-  };
-
-  cpSync(
-    fileURLToPath(new URL('../crates/seams/edge/assets/openalgo/services/lvpa_data_route.py', import.meta.url)),
-    join(app, 'services', 'lvpa_data_route.py'),
-  );
-
   replaceOnce(
     'utils/constants.py',
     '    EXCHANGE_CRYPTO,\n]',
     '    EXCHANGE_CRYPTO,\n    "SH", "SZ", "BJ", "SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX",\n]',
   );
-  const importAnchor = '    broker_module = import_broker_module(broker)\n';
-  const routeInsert = (argsExpr) =>
-    `    from services.lvpa_data_route import resolve_data_route\n    broker, auth_token = resolve_data_route(${argsExpr})\n`;
+  replaceOnce(
+    'utils/broker_keys.py',
+    '    "zerodha": "Zerodha",\n}',
+    '    "zerodha": "Zerodha",\n    "cngm": "CNGM 掘金",\n    "cntqsdk": "TqSdk 天勤",\n    "cnhistory": "CNHistory",\n    "cnquotes": "CNQuotes",\n    "binance": "Binance",\n    "okx": "OKX",\n    "bybit": "Bybit"\n}',
+  );
+  replaceOnce(
+    'utils/broker_setup_guide.py',
+    '    },\n}\n\n\ndef guide(broker):',
+    '    },\n    "cngm": {\n        "name": "CNGM 掘金",\n        "sign_in": "saved_keys",\n        "fields": ({"key": "api_key", "label": "GM Token", "hint": "GM token from myquant.cn. Leave blank to use the local Goldminer terminal token.", "secret": False, "required": False}, {"key": "api_secret", "label": "GM Account ID", "hint": "Optional GM account_id required for order placement; leave blank for market data only.", "secret": False, "required": False}),\n        "banner": "Signs in with the saved GM Token and optional GM Account ID, or with the local Goldminer terminal (gmterm-serv) token when left blank.",\n        "redirect_hint": "",\n    },\n    "cntqsdk": {\n        "name": "TqSdk 天勤",\n        "sign_in": "saved_keys",\n        "fields": ({"key": "api_key", "label": "TqSdk Account", "hint": "TqSdk account username (API Key slot).", "secret": False, "required": True}, {"key": "api_secret", "label": "TqSdk Password", "hint": "TqSdk account password (API Secret slot).", "secret": True, "required": True},),\n        "banner": "Sign in with your TqSdk (Kuaiqi) account and password. Uses TqAuth with TqKq simulation by default; set TQ_BROKER_ID, TQ_ACCOUNT_ID and TQ_ACCOUNT_PASSWORD in .env for TqAccount.",\n        "redirect_hint": "",\n    },\n    "cnhistory": {\n        "name": "CNHistory",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public CNHistory market data: no broker API key or secret is required. Login checks public quote availability and opens a market-data session.",\n        "redirect_hint": "",\n    },\n    "cnquotes": {\n        "name": "CNQuotes",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public CNQuotes market data: no broker API key or secret is required. Login checks public quote availability and opens a market-data session.",\n        "redirect_hint": "",\n    },\n    "binance": {\n        "name": "Binance",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public Binance perpetual market data only: no API key is required. Login checks Binance public server time. This feed is read-only and does not place orders.",\n        "redirect_hint": "",\n    },\n    "okx": {\n        "name": "OKX",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public OKX perpetual market data only: no API key is required. Login checks OKX public server time. This feed is read-only and does not place orders.",\n        "redirect_hint": "",\n    },\n    "bybit": {\n        "name": "Bybit",\n        "sign_in": "saved_keys",\n        "fields": (),\n        "banner": "Public Bybit perpetual market data only: no API key is required. Login checks Bybit public server time. This feed is read-only and does not place orders.",\n        "redirect_hint": "",\n    },\n}\n\n\ndef guide(broker):',
+  );
+  replaceOnce(
+    'services/history_service.py',
+    '        # Ensure all responses include \'oi\' field, set to 0 if not present\n        if "oi" not in df.columns:\n            df["oi"] = 0\n',
+    '        if broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n            values = df["oi"].tolist() if "oi" in df.columns else [None] * len(df)\n            df["oi"] = pd.Series([None if pd.isna(v) else v for v in values], index=df.index, dtype=object)\n        elif "oi" not in df.columns:\n            df["oi"] = 0\n',
+  );
+  replaceOnce(
+    'frontend/src/hooks/useSupportedExchanges.ts',
+    'const FNO_CODES = new Set([\'NFO\', \'BFO\', \'MCX\', \'CDS\', \'BCD\', \'NCO\', \'NCDEX\', \'CRYPTO\'])',
+    'const FNO_CODES = new Set([\'NFO\', \'BFO\', \'MCX\', \'CDS\', \'BCD\', \'NCO\', \'NCDEX\', \'CRYPTO\', \'SHFE\', \'DCE\', \'CZCE\', \'CFFEX\', \'INE\', \'GFEX\'])',
+  );
+  replaceOnce(
+    'frontend/src/hooks/useSupportedExchanges.ts',
+    'const FALLBACK_EXCHANGES = [\'NSE\', \'BSE\', \'NFO\', \'BFO\', \'CDS\', \'MCX\', \'CRYPTO\']',
+    'const FALLBACK_EXCHANGES = [\'NSE\', \'BSE\', \'NFO\', \'BFO\', \'CDS\', \'MCX\', \'CRYPTO\', \'SH\', \'SZ\', \'BJ\', \'SHFE\', \'DCE\', \'CZCE\', \'CFFEX\', \'INE\', \'GFEX\']',
+  );
+  replaceOnce(
+    'utils/broker_keys.py',
+    '    return broker_type(broker) == "crypto"\n',
+    '    return broker_type(broker) == "crypto" or broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes")\n',
+  );
+  replaceOnce(
+    'utils/session.py',
+    '    return broker_type(logged_in_broker()) == "crypto"\n',
+    '    return broker_type(logged_in_broker()) == "crypto" or logged_in_broker() in ("cngm", "cntqsdk", "cnhistory", "cnquotes")\n',
+  );
+  replaceOnce(
+    'utils/session.py',
+    '    if crypto_login or is_session_expiry_disabled():\n',
+    '    if crypto_login or broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes") or is_session_expiry_disabled():\n',
+  );
+  replaceOnce(
+    'database/market_calendar_db.py',
+    'SUPPORTED_EXCHANGES = ["NSE", "BSE", "NFO", "BFO", "MCX", "BCD", "CDS", "NCO", "CRYPTO"]\n',
+    'SUPPORTED_EXCHANGES = ["NSE", "BSE", "NFO", "BFO", "MCX", "BCD", "CDS", "NCO", "CRYPTO", "SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX", "SH", "SZ", "BJ"]\n',
+  );
+  replaceOnce(
+    'database/market_calendar_db.py',
+    '    "CRYPTO": {"start_offset": 0, "end_offset": 86399000},  # 00:00 - 23:59:59 (24/7)\n}',
+    '    "CRYPTO": {"start_offset": 0, "end_offset": 86399000},  # 00:00 - 23:59:59 (24/7)\n'
+    + '    "SHFE": {"start_offset": 23400000, "end_offset": 45000000},  # IST 06:30 - 12:30 = 09:00 - 15:00 CST (day session)\n'
+    + '    "DCE": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "CZCE": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "CFFEX": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "INE": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "GFEX": {"start_offset": 23400000, "end_offset": 45000000},\n'
+    + '    "SH": {"start_offset": 25200000, "end_offset": 45000000},  # IST 07:00 - 12:30 = 09:30 - 15:00 CST\n'
+    + '    "SZ": {"start_offset": 25200000, "end_offset": 45000000},\n'
+    + '    "BJ": {"start_offset": 25200000, "end_offset": 45000000},\n'
+    + '}',
+  );
+  replaceOnce(
+    'blueprints/python_strategy.py',
+    '    ("CRYPTO", None),\n]\n',
+    '    ("CRYPTO", None),\n'
+    + '    ("SHFE", "Commodity"),\n'
+    + '    ("DCE", "Commodity"),\n'
+    + '    ("CZCE", "Commodity"),\n'
+    + '    ("CFFEX", "CFFEX"),\n'
+    + '    ("INE", "INE"),\n'
+    + '    ("GFEX", "GFEX"),\n'
+    + '    ("SH", "Equity"),\n'
+    + '    ("SZ", "Equity"),\n'
+    + '    ("BJ", "Equity"),\n'
+    + ']\n',
+  );
   replaceOnce(
     'utils/constants.py',
-    '    "D",\n    "W",\n    "M",\n    "Q",\n    "Y",\n]',
-    '    "D",\n    "W",\n    "M",\n    "Q",\n    "Y",\n    "aggTrades",\n]',
+    'CRYPTO_BROKERS: set[str] = {"coindcx", "deltaexchange"}\n',
+    'CRYPTO_BROKERS: set[str] = {"coindcx", "deltaexchange", "binance", "okx", "bybit"}\n',
   );
-  insertInFunction(
+  replaceOnce(
+    'utils/constants.py',
+    'FNO_EXCHANGES: set[str] = {\n    EXCHANGE_NFO,\n    EXCHANGE_BFO,\n    EXCHANGE_MCX,\n    EXCHANGE_CDS,\n    EXCHANGE_BCD,\n    EXCHANGE_NCDEX,\n    EXCHANGE_NCO,\n} | CRYPTO_EXCHANGES\n',
+    'FNO_EXCHANGES: set[str] = {\n    EXCHANGE_NFO,\n    EXCHANGE_BFO,\n    EXCHANGE_MCX,\n    EXCHANGE_CDS,\n    EXCHANGE_BCD,\n    EXCHANGE_NCDEX,\n    EXCHANGE_NCO,\n} | CRYPTO_EXCHANGES | {"SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"}\n',
+  );
+  replaceOnce(
+    'utils/symbol_utils.py',
+    '    if exchange in FNO_EXCHANGES - CRYPTO_EXCHANGES:\n        return symbol.endswith("FUT")\n',
+    '    if exchange in FNO_EXCHANGES - CRYPTO_EXCHANGES:\n        if exchange in ("SHFE", "DCE", "CZCE", "CFFEX", "GFEX", "INE"):\n            return not symbol.endswith(("CE", "PE"))\n        return symbol.endswith("FUT")\n',
+  );
+  replaceOnce(
+    'restx_api/data_schemas.py',
+    'F_AND_O_EXCHANGES = ["NFO", "BFO", "MCX", "CDS", "NCO", "BCD", "NCDEX", "CRYPTO"]\n',
+    'F_AND_O_EXCHANGES = ["NFO", "BFO", "MCX", "CDS", "NCO", "BCD", "NCDEX", "CRYPTO", "SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX"]\n',
+  );
+  replaceOnce(
+    'database/token_db_enhanced.py',
+    '                if inst_type == "FUT" and not symbol_upper.endswith("FUT"):\n',
+    '                if inst_type == "FUT" and not symbol_upper.endswith("FUT") and (symbol_data.instrumenttype or "").upper() != "FUT":\n',
+  );
+  replaceOnce(
+    'frontend/src/components/trading/SymbolSearchDialog.tsx',
+    "  CRYPTO: 'Crypto',\n}\n",
+    "  CRYPTO: 'Crypto',\n"
+    + "  SHFE: 'Commodity',\n  DCE: 'Commodity',\n  CZCE: 'Commodity',\n  INE: 'Commodity',\n  GFEX: 'Commodity',\n"
+    + "  CFFEX: 'F&O',\n  SH: 'Cash',\n  SZ: 'Cash',\n  BJ: 'Cash',\n}\n",
+  );
+  replaceOnce(
+    'frontend/src/lib/trading/terminal.ts',
+    "const DERIVATIVE_EXCHANGES = new Set(['NFO', 'BFO', 'CDS', 'BCD', 'MCX', 'NCO', 'NCDEX', 'CRYPTO'])\n",
+    "const DERIVATIVE_EXCHANGES = new Set(['NFO', 'BFO', 'CDS', 'BCD', 'MCX', 'NCO', 'NCDEX', 'CRYPTO', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'INE', 'GFEX'])\n",
+  );
+  replaceOnce(
+    'frontend/src/lib/trading/terminal.ts',
+    "  return DERIVATIVE_EXCHANGES.has(exchange) ? ['MIS', 'NRML'] : ['MIS', 'CNC']\n",
+    "  return exchange === 'SHFE' || exchange === 'DCE' || exchange === 'CZCE' || exchange === 'CFFEX' || exchange === 'INE' || exchange === 'GFEX' ? ['NRML', 'MIS'] : DERIVATIVE_EXCHANGES.has(exchange) ? ['MIS', 'NRML'] : ['MIS', 'CNC']\n",
+  );
+  replaceOnce(
+    'utils/broker_keys.py',
+    '    stored = get_broker_keys(broker)\n    if stored is None or not stored.api_key:\n        return None\n',
+    '    stored = get_broker_keys(broker)\n    if stored is None or not stored.api_key:\n        if broker in ("cngm", "cnhistory", "cnquotes", "binance", "okx", "bybit"):\n            return BrokerKeys(\n                broker=broker,\n                source="public",\n                api_key="",\n                api_secret="",\n                api_key_market="",\n                api_secret_market="",\n                redirect_url=default_redirect_url(broker),\n            )\n        return None\n',
+  );
+  replaceOnce(
+    'frontend/src/pages/BrokerSelect.tsx',
+    '                  ) : broker.configured ? (\n',
+    "                  ) : broker.configured || ['cngm', 'cnhistory', 'cnquotes', 'binance', 'okx', 'bybit'].includes(broker.id) ? (\n",
+  );
+  replaceOnce(
+    'restx_api/data_schemas.py',
+    '    source = fields.Str(required=False, load_default="api", validate=validate.OneOf(["api", "db"]))\n',
+    '    source = fields.Str(required=False, load_default="api", validate=validate.OneOf(["api", "db"]))\n    data_type = fields.Str(required=False, validate=validate.OneOf(["bars", "aggTrades"]))\n',
+  );
+  replaceOnce(
+    'restx_api/history.py',
+    '            source = history_data.get("source", "api")  # Optional, defaults to \'api\'\n',
+    '            source = history_data.get("source", "api")  # Optional, defaults to \'api\'\n            data_type = history_data.get("data_type")\n',
+  );
+  replaceOnce(
+    'restx_api/history.py',
+    '                source=source,\n            )\n',
+    '                source=source,\n                data_type=data_type,\n            )\n',
+  );
+  replaceOnce(
     'services/history_service.py',
-    'def get_history_with_auth(',
-    importAnchor,
-    () =>
-      '    from services.lvpa_data_route import resolve_data_route\n' +
-      '    if interval == "aggTrades":\n' +
-      '        broker, auth_token = "cnhistory", (auth_token or "cnhistory")\n' +
-      '    else:\n' +
-      '        broker, auth_token = resolve_data_route(broker, symbol, exchange, auth_token)\n',
-    'broker, symbol, exchange, auth_token',
-  );
-  insertInFunction('services/quotes_service.py', 'def get_quotes_with_auth(', importAnchor, routeInsert, 'broker, symbol, exchange, auth_token');
-  insertInFunction('services/quotes_service.py', 'def get_multiquotes_with_auth(', importAnchor, routeInsert, 'broker, valid_symbols[0].get("symbol", ""), valid_symbols[0].get("exchange", ""), auth_token');
-  insertInFunction('services/depth_service.py', 'def get_depth_with_auth(', importAnchor, routeInsert, 'broker, symbol, exchange, auth_token');
-  replaceOnce(
-    'blueprints/broker_credentials.py',
-    '    return jsonify({"status": "success", "data": capabilities})',
-    [
-      '    from utils.plugin_loader import _broker_capabilities',
-      '    extra_exchanges = []',
-      '    for cap in _broker_capabilities.values():',
-      '        for ex in cap.get("supported_exchanges", []):',
-      '            if ex not in extra_exchanges:',
-      '                extra_exchanges.append(ex)',
-      '    merged = list(dict.fromkeys(list(capabilities.get("supported_exchanges", [])) + extra_exchanges))',
-      '    return jsonify({"status": "success", "data": {**capabilities, "supported_exchanges": merged}})',
-    ].join('\n'),
+    '    source: str = "api",\n    background: bool = False,\n)',
+    '    source: str = "api",\n    background: bool = False,\n    data_type: str | None = None,\n)',
   );
   replaceOnce(
-    'frontend/src/hooks/useSupportedExchanges.ts',
-    "const FNO_CODES = new Set(['NFO', 'BFO', 'MCX', 'CDS', 'BCD', 'NCO', 'NCDEX', 'CRYPTO'])",
-    "const FNO_CODES = new Set(['NFO', 'BFO', 'MCX', 'CDS', 'BCD', 'NCO', 'NCDEX', 'CRYPTO', 'SHFE', 'DCE', 'CZCE', 'CFFEX', 'INE', 'GFEX'])",
-  );
-  replaceOnce(
-    'frontend/src/hooks/useSupportedExchanges.ts',
-    "const FALLBACK_EXCHANGES = ['NSE', 'BSE', 'NFO', 'BFO', 'CDS', 'MCX', 'CRYPTO']",
-    "const FALLBACK_EXCHANGES = ['NSE', 'BSE', 'NFO', 'BFO', 'CDS', 'MCX', 'CRYPTO', 'SH', 'SZ', 'SHFE', 'DCE', 'CZCE', 'CFFEX']",
+    'services/history_service.py',
+    '    if not isinstance(source, str) or source not in {"api", "db"}:\n        return (\n            False,\n            {"status": "error", "message": "Source must be either \'api\' or \'db\'."},\n            400,\n        )\n',
+    '    if data_type == "aggTrades":\n' +
+    '        if not api_key or get_auth_token_broker(api_key)[0] is None:\n' +
+    '            return False, {"status": "error", "message": "Invalid openalgo apikey"}, 403\n' +
+    '        from datetime import date, datetime, timezone\n' +
+    '        from broker.cnhistory.hist1m.read import get_agg_trades\n' +
+    '        s_dt = start_date if isinstance(start_date, date) else datetime.strptime(str(start_date)[:10], "%Y-%m-%d").date()\n' +
+    '        e_dt = end_date if isinstance(end_date, date) else datetime.strptime(str(end_date)[:10], "%Y-%m-%d").date()\n' +
+    '        s_ms = int(datetime(s_dt.year, s_dt.month, s_dt.day, tzinfo=timezone.utc).timestamp() * 1000)\n' +
+    '        e_ms = int(datetime(e_dt.year, e_dt.month, e_dt.day, tzinfo=timezone.utc).timestamp() * 1000) + 86_399_999\n' +
+    '        from broker._shared.contract_store import native_perp_symbol\n' +
+    '        try:\n' +
+    '            df_tr = get_agg_trades(native_perp_symbol(symbol), s_ms, e_ms)\n' +
+    '            return True, {"status": "success", "data_type": "aggTrades", "data_source": "cnhistory_agg_trades", "data": df_tr.to_dict(orient="records")}, 200\n' +
+    '        except Exception as exc:\n' +
+    '            return False, {"status": "error", "message": str(exc)}, 500\n' +
+    '    if not isinstance(source, str) or source not in {"api", "db"}:\n        return (\n            False,\n            {"status": "error", "message": "Source must be either \'api\' or \'db\'."},\n            400,\n        )\n',
   );
 }
 
+function writeSeedStamp(roots, outFile) {
+  const hasher = createHash('sha256');
+  for (const { label, dir } of roots) {
+    hasher.update(label + '\n');
+    const walk = (current) => {
+      const entries = readdirSync(current, { withFileTypes: true })
+        .filter((e) => e.name !== '__pycache__' && e.name !== 'seed-stamp.json' && !e.name.endsWith('.pyc'))
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+      for (const entry of entries) {
+        const at = join(current, entry.name);
+        if (entry.isDirectory()) walk(at);
+        else if (entry.isFile()) {
+          hasher.update(label + '/' + at.slice(dir.length + 1).split('\\').join('/') + '\0');
+          hasher.update(readFileSync(at));
+        }
+      }
+    };
+    walk(dir);
+  }
+  writeFileSync(outFile, JSON.stringify({ stamp: hasher.digest('hex') }) + '\n', 'utf8');
+}
+
 export function inlineOpenAlgoMiniAppBundle() {
-  const dist = join(productRoot(), 'resources', 'miniapps', 'openalgo', 'app', 'frontend', 'miniapp-dist');
+  const payloadRoot = join(productRoot(), 'resources', 'miniapps', 'openalgo');
+  const dist = join(payloadRoot, 'app', 'frontend', 'miniapp-dist');
   const assetsDir = join(productRoot(), 'src', 'crates', 'contracts', 'product-domains', 'src', 'miniapp', 'builtin', 'assets', 'openalgo');
   const css = readFileSync(join(dist, 'app.css'), 'utf8');
-  const js = readFileSync(join(dist, 'entry.js'), 'utf8').replace(/<\/script/gi, '<\\/script');
   const stylePath = join(assetsDir, 'style.css');
   writeFileSync(stylePath, readFileSync(stylePath, 'utf8') + '\n' + css + '\n', 'utf8');
   const uiPath = join(assetsDir, 'ui.js');
-  const docsJs = `globalThis.__OPENALGO_DOCS__ = ${JSON.stringify(collectMiniAppDocs()).replace(/</g, '\\u003c')};\n`;
-  const bundle = readFileSync(uiPath, 'utf8') + '\n;(() => {\n' + docsJs + js + '\n})();\n';
-  const checkDir = mkdtempSync(join(tmpdir(), 'lvpa-check-'));
-  try {
-    const checkFile = join(checkDir, 'bundle.mjs');
-    writeFileSync(checkFile, bundle, 'utf8');
-    execFileSync(process.execPath, ['--check', checkFile], { stdio: 'pipe' });
-  } finally {
-    rmSync(checkDir, { recursive: true, force: true });
-  }
+  const bundle = readFileSync(join(dist, 'ui.js'), 'utf8');
   writeFileSync(uiPath, bundle, 'utf8');
+  rmSync(dist, { recursive: true, force: true });
+  writeSeedStamp([
+    { label: 'bundle-assets', dir: assetsDir },
+    { label: 'app', dir: join(payloadRoot, 'app') },
+  ], join(assetsDir, 'seed-stamp.json'));
 }

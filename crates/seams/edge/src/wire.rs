@@ -96,11 +96,9 @@ pub fn envelope(body: &str, request: RequestBuilder) -> RequestBuilder {
             api_key: credential(&headers),
             custom_headers: carried(&headers),
         };
-        if let Some((signed_url, encrypted)) =
-            lvpa_qoder_adapter::qoder_body_override_input(&input, &url, body)
+        if let Some((signed_url, pairs, encrypted)) =
+            lvpa_qoder_adapter::qoder_signed_request(&input, &url, body)
         {
-            let pairs =
-                lvpa_qoder_adapter::qoder_header_pairs(&input, &url, body, Some(encrypted.as_str()));
             let mut held = held;
             for (name, _) in &pairs {
                 held.headers_mut().remove(name.as_str());

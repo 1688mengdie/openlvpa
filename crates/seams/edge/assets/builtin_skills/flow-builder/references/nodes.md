@@ -1,129 +1,145 @@
-# Flow 节点完整参考（63 个节点类型）
+<!-- 来源：OpenAlgo .claude/skills/flow-builder/reference/nodes.md；Copyright OpenAlgo contributors；License: AGPL-3.0-only（上游 https://github.com/marketcalls/openalgo） -->
 
-整理自 OpenAlgo `services/flow_workflow_validator.py` 与 `services/flow_executor_service.py` 的上游节点表。
+# Flow node reference
 
-- **Required（始终必填）**：严格校验在导入与激活时无条件要求的 `data` 字段。
-- **Also read（执行器也读取）**：除必填项外，执行器实际查看的其它 `data` 键。这就是该节点响应的全部键集合——**写这里和 Required 之外的键会被静默忽略**。
-- 所有字段都放在节点的 `data` 对象内（`{"id": ..., "type": ..., "position": {"x":..., "y":...}, "data": {...}}`）。
+Generated from `services/flow_workflow_validator.py` and
+`services/flow_executor_service.py` by `generate_reference.py`. Do not hand-edit:
+regenerate it instead, so the table cannot drift from the contract.
 
-## 一、全部 63 个节点一览
+**63 node types.** `Required` is what strict validation
+always demands at import and activation; some nodes need more in some cases,
+listed under **Conditionally required**. `Also read` is every other `data` key
+the executor looks at, so it is the complete set of what a node responds to.
 
-| type（节点类型） | kind（类别） | 必填 data 键 | 执行器也读取的 data 键 |
-|:--|:--|:--|:--|
-| `andGate` | gate | 无 | `inputCount` |
+## Every node
+
+| Type | Kind | Required | Also read |
+|---|---|---|---|
+| `andGate` | gate | none | `inputCount` |
 | `barOffset` | action | `symbol`, `exchange` | `interval`, `offsetBars`, `outputVariable`, `source` |
 | `basketOrder` | order | `orders` | `basketName`, `outputVariable`, `price`, `priceType`, `product`, `triggerPrice` |
-| `calendar` | action | 无 | `date`, `outputVariable` |
-| `cancelAllOrders` | action | 无 | `outputVariable` |
-| `cancelOrder` | order | `orderId` | 无 |
-| `closePositions` | order | 无 | `exchange`, `outputVariable`, `product`, `strategyTag`, `symbol` |
-| `delay` | action | 无 | `delayMs`, `delayUnit`, `delayValue` |
-| `discordAlert` | action | `message` | 无 |
-| `expiry` | action | `symbol`, `exchange` | `instrumenttype`（注意全小写）, `outputVariable` |
-| `fundCheck` | condition | 无（见条件必填） | `minAvailable`, `operator`, `threshold` |
-| `funds` | action | 无 | `outputVariable` |
+| `calendar` | action | none | `date`, `outputVariable` |
+| `cancelAllOrders` | action | none | `outputVariable` |
+| `cancelOrder` | order | `orderId` | - |
+| `closePositions` | order | none | `exchange`, `outputVariable`, `product`, `strategyTag`, `symbol` |
+| `delay` | action | none | `delayMs`, `delayUnit`, `delayValue` |
+| `discordAlert` | action | `message` | - |
+| `expiry` | action | `symbol`, `exchange` | `instrumenttype`, `outputVariable` |
+| `fundCheck` | condition | none | `minAvailable`, `operator`, `threshold` |
+| `funds` | action | none | `outputVariable` |
 | `getDepth` | action | `symbol`, `exchange` | `outputVariable` |
 | `getOrderStatus` | action | `orderId` | `outputVariable` |
 | `getQuote` | action | `symbol`, `exchange` | `outputVariable` |
-| `group` | action | 无 | 无 |
+| `group` | action | none | - |
 | `history` | action | `symbol`, `exchange`, `interval` | `days`, `endDate`, `outputVariable`, `startDate` |
-| `holdings` | action | 无 | `outputVariable` |
-| `holidays` | action | 无 | `outputVariable`, `year` |
+| `holdings` | action | none | `outputVariable` |
+| `holidays` | action | none | `outputVariable`, `year` |
 | `httpRequest` | action | `url` | `body`, `headers`, `method`, `outputVariable`, `timeout` |
 | `indicator` | action | `indicatorName` | `exchange`, `interval`, `lookbackBars`, `offsetBars`, `outputVariable`, `params`, `source`, `sourceField`, `sourceSeries`, `symbol`, `tailBars` |
-| `intervals` | action | 无 | `outputVariable` |
-| `log` | action | 无 | `level`, `message` |
-| `margin` | action | 无 | `action`, `exchange`, `outputVariable`, `price`, `priceType`, `pricetype`, `product`, `quantity`, `symbol`, `triggerPrice`, `trigger_price` |
+| `intervals` | action | none | `outputVariable` |
+| `log` | action | none | `level`, `message` |
+| `margin` | action | none | `action`, `exchange`, `outputVariable`, `price`, `priceType`, `pricetype`, `product`, `quantity`, `symbol`, `triggerPrice`, `trigger_price` |
 | `mathExpression` | action | `expression` | `outputVariable` |
 | `modifyOrder` | order | `orderId` | `action`, `exchange`, `newPrice`, `newQuantity`, `newTriggerPrice`, `outputVariable`, `price`, `priceType`, `pricetype`, `product`, `quantity`, `symbol`, `triggerPrice` |
 | `multiQuotes` | action | `symbols` | `exchange`, `outputVariable` |
-| `notGate` | gate | 无 | `inputCount` |
+| `notGate` | gate | none | `inputCount` |
 | `openPosition` | action | `symbol`, `exchange` | `outputVariable`, `product` |
 | `optionChain` | action | `underlying` | `exchange`, `expiryDate`, `outputVariable`, `strikeCount` |
 | `optionSymbol` | action | `underlying`, `optionType` | `exchange`, `expiryDate`, `offset`, `outputVariable` |
 | `optionsMultiOrder` | order | `underlying`, `quantity` | `action`, `exchange`, `expiryDate`, `expiryType`, `legs`, `orderLegs`, `outputVariable`, `price`, `priceType`, `product`, `strangleWidth`, `strategy`, `strategyTag`, `strategyType`, `triggerPrice` |
 | `optionsOrder` | order | `underlying`, `action`, `quantity` | `exchange`, `expiryDate`, `expiryType`, `offset`, `optionType`, `outputVariable`, `price`, `priceType`, `product`, `splitSize`, `strategyTag`, `triggerPrice` |
-| `orGate` | gate | 无 | `inputCount` |
-| `orderBook` | action | 无 | `outputVariable` |
-| `orderUpdateTrigger` | trigger | 无（见条件必填） | 无 |
+| `orGate` | gate | none | `inputCount` |
+| `orderBook` | action | none | `outputVariable` |
+| `orderUpdateTrigger` | trigger | none | - |
 | `placeOrder` | order | `symbol`, `exchange`, `action`, `quantity` | `outputVariable`, `price`, `priceType`, `product`, `strategyTag`, `triggerPrice` |
-| `positionBook` | action | 无 | `outputVariable` |
+| `positionBook` | action | none | `outputVariable` |
 | `positionCheck` | condition | `symbol`, `exchange`, `condition` | `product`, `threshold` |
-| `priceAlert` | trigger | `symbol`, `exchange`, `condition` | `outputVariable`, `price`, `priceLower`, `priceUpper`（条件必填还有 `percentage`） |
+| `priceAlert` | trigger | `symbol`, `exchange`, `condition` | `outputVariable`, `price`, `priceLower`, `priceUpper` |
 | `priceCondition` | condition | `symbol`, `exchange`, `operator` | `field`, `threshold`, `value` |
 | `priorPeriodOhlc` | action | `symbol`, `exchange` | `outputVariable`, `period`, `source` |
-| `slackAlert` | action | `message` | 无 |
+| `slackAlert` | action | `message` | - |
 | `smartOrder` | order | `symbol`, `exchange`, `action`, `quantity` | `outputVariable`, `positionSize`, `price`, `priceType`, `product`, `strategyTag`, `triggerPrice` |
 | `splitOrder` | order | `symbol`, `exchange`, `action`, `quantity`, `splitSize` | `outputVariable`, `price`, `priceType`, `product`, `strategyTag`, `triggerPrice` |
-| `start` | trigger | 无（强烈建议显式写 `marketHoursOnly` 等调度键） | 调度键见下方说明 |
-| `strategyPnl` | action | 无 | `outputVariable`, `strategy` |
+| `start` | trigger | none | - |
+| `strategyPnl` | action | none | `outputVariable`, `strategy` |
 | `subscribeDepth` | action | `symbol`, `exchange` | `outputVariable` |
 | `subscribeLtp` | action | `symbol`, `exchange` | `outputVariable` |
 | `subscribeQuote` | action | `symbol`, `exchange` | `outputVariable` |
 | `symbol` | action | `symbol`, `exchange` | `outputVariable` |
 | `syntheticFuture` | action | `underlying` | `exchange`, `expiryDate`, `outputVariable` |
-| `telegramAlert` | action | `message` | 无 |
-| `timeCondition` | condition | 无 | `conditionType`, `operator`, `targetTime` |
-| `timeWindow` | condition | 无 | `endTime`, `invertCondition`, `startTime` |
-| `timings` | action | 无 | `date`, `outputVariable` |
-| `tradeBook` | action | 无 | `outputVariable` |
-| `unsubscribe` | action | 无 | `exchange`, `streamType`, `symbol` |
+| `telegramAlert` | action | `message` | - |
+| `timeCondition` | condition | none | `conditionType`, `operator`, `targetTime` |
+| `timeWindow` | condition | none | `endTime`, `invertCondition`, `startTime` |
+| `timings` | action | none | `date`, `outputVariable` |
+| `tradeBook` | action | none | `outputVariable` |
+| `unsubscribe` | action | none | `exchange`, `streamType`, `symbol` |
 | `varCondition` | condition | `leftValue`, `operator` | `rightValue` |
 | `variable` | action | `variableName` | `jsonPath`, `name`, `operation`, `sourceVariable`, `value` |
-| `waitUntil` | action | `targetTime` | 无 |
-| `webhookTrigger` | trigger | 无（`label` 可选标签） | 无 |
+| `waitUntil` | action | `targetTime` | - |
+| `webhookTrigger` | trigger | none | - |
 | `whatsappAlert` | action | `message` | `to` |
 
-补充说明：`start` 触发器除执行器读取的 `interval` 等调度参数外，上游调度层还读取 `marketHoursOnly`、`marketHoursStart`、`marketHoursEnd`、`marketHoursExchange`；为确保非交易时段不误跑，显式写全这几个键。`webhookTrigger` 的 webhook 路径 token 与 secret 在 `/flow` 界面导入后由后端/界面分配与展示，不在节点 `data` 里硬编 secret。
+## Enumerated values
 
-## 二、常用枚举取值（匹配不区分大小写）
+Matching is case-insensitive: a payload sending `buy` is accepted for `BUY`.
 
-`"buy"` 与 `"BUY"` 等价；订单节点的 `symbol` 自动转大写。
+| Field | Accepted |
+|---|---|
+| `action` | `BUY`, `SELL` |
+| `exchange` | `BCD`, `BFO`, `BSE`, `BSE_INDEX`, `CDS`, `CRYPTO`, `GLOBAL_INDEX`, `MCX`, `MCX_INDEX`, `NCDEX`, `NCO`, `NFO`, `NSE`, `NSE_INDEX` |
+| `product` | `CNC`, `MIS`, `NRML` |
+| `priceType` | `LIMIT`, `MARKET`, `SL`, `SL-M` |
+| `optionType` | `CE`, `PE` |
+| `expiryType` | `current_month`, `current_week`, `next_month`, `next_week`, or a `DDMMMYY` date |
+| leg `strikeMode` | `OFFSET`, `STRIKE` |
+| `offset` | `ATM`, `ITM1`-`ITM50`, `OTM1`-`OTM50` |
 
-| 字段 | 合法取值 |
-|:--|:--|
-| `action` | `BUY`、`SELL` |
-| `exchange`（上游 Flow 校验表） | `BCD`, `BFO`, `BSE`, `BSE_INDEX`, `CDS`, `CRYPTO`, `GLOBAL_INDEX`, `MCX`, `MCX_INDEX`, `NCDEX`, `NCO`, `NFO`, `NSE`, `NSE_INDEX`（国内期货交易所代码能否过 Flow 校验请先在 `/flow` 实测核对，见 SKILL.md 提醒） |
-| `product` | `CNC`（现货/交付）、`MIS`（日内）、`NRML`（普通/期货隔夜） |
-| `priceType`（部分节点同时认 `pricetype`） | `LIMIT`、`MARKET`、`SL`、`SL-M` |
-| `optionType` | `CE`（看涨 Call）、`PE`（看跌 Put） |
-| `expiryType` | `current_week`、`next_week`、`current_month`、`next_month`，或 `DDMMMYY` 格式日期（如 `28OCT25`） |
-| 腿内 `strikeMode` | `OFFSET`（按平值偏移档位数）、`STRIKE`（指定行权价） |
-| `offset` | `ATM`、`ITM1`～`ITM50`、`OTM1`～`OTM50` |
+## Leg keys
 
-## 三、`optionsMultiOrder` 的腿（`legs`）字段
+Each entry of an `optionsMultiOrder` `legs` list is read for
+`action`, `expiry`, `expiryType`, `offset`, `optionType`, `price`, `priceType`, `pricetype`, `product`, `quantity`, `splitSize`, `splitsize`, `strike`, `strikeMode`, `triggerPrice`, `trigger_price`. A leg's `expiry` and `expiryType`
+override the node's.
 
-`legs` 数组中每一项会被读取的键：
-`action`、`expiry`、`expiryType`、`offset`、`optionType`、`price`、`priceType`、`pricetype`、`product`、`quantity`、`splitSize`、`splitsize`、`strike`、`strikeMode`、`triggerPrice`、`trigger_price`。
+## Conditionally required
 
-- 腿内的 `expiry` 和 `expiryType` 会**覆盖节点级的到期日设置**。
-- 使用 `strikeMode: "OFFSET"` 时偏移档位写 `offset`（如 `"OTM2"`），不要写成 `strikeOffset`（后者被静默忽略）。
+- `fundCheck`: one of `minAvailable`, `threshold`.
+- `priceAlert`: `price` when `condition` is `greater_than`, `less_than`, `crossing`, `crossing_up`, `crossing_down`.
+- `priceAlert`: `priceLower`, `priceUpper` when `condition` is `entering_channel`, `inside_channel`, `exiting_channel`, `outside_channel`.
+- `priceAlert`: `percentage` when `condition` is `moving_up_percent`, `moving_down_percent`.
 
-## 四、条件必填规则（代码里的规则，不只是表格）
+These rules live in code rather than in a table, so `validate.py` is the check:
 
-- `fundCheck`：至少提供 `minAvailable` 或 `threshold` 之一。
-- `priceAlert`：
-  - `condition` 为 `greater_than`、`less_than`、`crossing`、`crossing_up`、`crossing_down` 时必须提供 `price`。
-  - `condition` 为 `entering_channel`、`inside_channel`、`exiting_channel`、`outside_channel` 时必须同时提供 `priceLower` 和 `priceUpper`。
-  - `condition` 为 `moving_up_percent`、`moving_down_percent` 时必须提供 `percentage`。
-- `indicator`：除非设置了 `sourceSeries`，否则必须提供 `symbol` 和 `exchange`。
-- `optionSymbol`、`optionChain`：除非 `underlying` 本身已指明到期日或是 `{{引用}}`，否则必须提供 `expiryDate`。
-- `syntheticFuture`：必须提供 `expiryDate`。
-- `variable`：`operation` 为 `get` 或 `stringify` 时须给 `sourceVariable`；为 `add`、`subtract`、`multiply`、`divide` 或 `parse_json` 时须给 `value`。
-- `orderUpdateTrigger`：必须给 `orderId`（**字面量，不能是 `{{引用}}`**）或 `symbol`。
-- `optionsMultiOrder`：当 `strategy` 为 `custom` 时必须有非空 `legs`。**显式写出 `strategy`**（导入器缺省按 `straddle` 读，执行器缺省按 `custom` 读）。
+- `indicator`: `symbol` and `exchange`, unless `sourceSeries` is set.
+- `optionSymbol`, `optionChain`: `expiryDate`, unless `underlying` names an
+  expiry or is a `{{reference}}`.
+- `syntheticFuture`: `expiryDate`.
+- `variable`: `sourceVariable` for `get` and `stringify`; `value` for `add`,
+  `subtract`, `multiply`, `divide` and `parse_json`.
+- `orderUpdateTrigger`: `orderId` (a literal, not a reference) or `symbol`.
+- `optionsMultiOrder`: a non-empty `legs` when `strategy` is `custom`. Set
+  `strategy` explicitly: the importer reads a missing one as `straddle`, the
+  executor as `custom`.
 
-## 五、五种 Kind（类别）的行为契约
+## Kinds
 
-- **trigger（触发器）**：`orderUpdateTrigger`、`priceAlert`、`start`、`webhookTrigger`。一个工作流**有且仅有一个** trigger，它是唯一执行入口。其中 `priceAlert` 也像条件一样分出 TRUE/FALSE 分支。
-- **condition（条件）**：`fundCheck`、`positionCheck`、`priceCondition`、`timeCondition`、`timeWindow`、`varCondition`。分出 TRUE 与 FALSE 两条分支；离开它的边把 `sourceHandle` 设为 `"true"` 或 `"false"`（`"yes"`/`"no"` 也行）。**不写 `sourceHandle` 的出边无论结果真假都会执行**。注意读取失败（接口异常）是节点报错，不走 FALSE 分支。每个条件在一次运行中只评估一次。
-- **gate（门控）**：`andGate`、`orGate`、`notGate`。等待所有已连接输入并凑满 `inputCount` 后才触发一次，然后像条件一样分 TRUE/FALSE 分支。连入 `andGate`/`orGate` 的边可用 `targetHandle: "input-0"`、`"input-1"` 等指定输入槽位（编号小于 `inputCount`）。
-- **order（订单）**：会触达券商/模拟撮合引擎的节点（`placeOrder`、`smartOrder`、`splitOrder`、`basketOrder`、`optionsOrder`、`optionsMultiOrder`、`modifyOrder`、`cancelOrder`、`cancelAllOrders`、`closePositions`）。
-  - 在**订单定义字段**（`action`, `exchange`, `expiryDate`, `legs`, `newPrice`, `newQuantity`, `newTriggerPrice`, `optionType`, `orderId`, `orders`, `positionSize`, `price`, `priceType`, `pricetype`, `product`, `quantity`, `splitSize`, `strike`, `symbol`, `triggerPrice`, `underlying`）上出现解析不了的 `{{引用}}` 时，该节点直接失败，绝不退化为默认值。
-  - `strategyTag` 与 `outputVariable` 等标签字段不做这个未解析检查。
-  - 安全平仓提示：`smartOrder` 同样是 smart order 语义——空仓时发 `action: "SELL"` 且 `quantity` 非零会开出空头。平仓优先用 `closePositions` 节点或 `close` 类安全路径，不要拿非零 `quantity` 的反向 `smartOrder` 当平仓。
-- **action（动作）**：其余所有数据获取、变量/数学计算、日志、外部告警、延时等待与订阅退订节点。
+- **trigger** (`orderUpdateTrigger`, `priceAlert`, `start`, `webhookTrigger`) - a workflow needs
+  exactly one, and it is the single execution root. Of these,
+  `priceAlert`
+  also branches like a condition.
+- **condition** - fans out into TRUE and FALSE branches. An edge leaving one
+  sets `sourceHandle` to `true` or `false` (`yes` and `no` also work); an edge
+  without one runs whatever the result.
+- **gate** - waits for every wired input, and for `inputCount` inputs, before
+  firing once, then branches like a condition. Edges into `andGate` and
+  `orGate` may name a slot as `targetHandle` `input-0`, `input-1` and so on.
+- **order** - reaches a broker. An unresolved `{{reference}}` in an
+  order-defining field (`action`, `exchange`, `expiryDate`, `legs`, `newPrice`, `newQuantity`, `newTriggerPrice`, `optionType`, `orderId`, `orders`, `positionSize`, `price`, `priceType`, `pricetype`, `product`, `quantity`, `splitSize`, `strike`, `symbol`, `triggerPrice`, `underlying`)
+  fails the node instead of becoming a default. Label fields such as
+  `strategyTag` and `outputVariable` are not checked.
+- **action** - everything else: data, utility, streaming.
 
-## 六、没有独立执行器方法的节点
+## Nodes with no executor branch
 
-`group`：由图遍历与内联逻辑处理，不对应单独的 `execute_<type>` 方法，只作分组容器用途。
+`group`
+
+These are handled inline or by the graph walk rather than by a node method.

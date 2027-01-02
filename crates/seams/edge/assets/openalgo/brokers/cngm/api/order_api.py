@@ -27,6 +27,8 @@ def _place(data, auth):
     token, account_id = parse_auth_token(auth)
     if not token:
         return _err("No GM token in auth session; please log in to CN GM", 503)
+    if not account_id:
+        return _err("GM order placement requires an account_id: save your GM account_id in the API Secret field", 400)
     try:
         gm_symbol = to_gm_symbol(data.get("symbol", ""), data.get("exchange", ""))
         positions = None
@@ -89,42 +91,87 @@ def cancel_all_orders_api(order_data, auth_token):
     cancelled, failed = [], []
     targets = (order_data or {}).get("orders") or []
     if not targets:
-        try:
-            _, account_id = parse_auth_token(auth_token)
-            orders = _session_call("get_unfinished_orders", auth_token, {"account_id": account_id} if account_id else {})
-            targets = [{"orderid": str(o.get("cl_ord_id") or o.get("order_id"))} for o in (orders or [])]
-        except Exception as exc:
-            return [], [{"orderid": None, "message": str(exc)}]
+        _, account_id = parse_auth_token(auth_token)
+        orders = _session_call("get_unfinished_orders", auth_token, {"account_id": account_id} if account_id else {})
+        targets = [{"orderid": str(o.get("cl_ord_id") or o.get("order_id"))} for o in (orders or [])]
     for item in targets:
         body, code = cancel_order(item.get("orderid"), auth_token)
         if code == 200:
-            cancelled.append(item)
+            cancelled.append(str(item.get("orderid")))
         else:
             failed.append({"orderid": item.get("orderid"), "message": body.get("message")})
     return cancelled, failed
+
+
+def _close_price(tick, action):
+    quotes = (tick or {}).get("quotes") or []
+    q0 = quotes[0] if quotes else {}
+    cands = (q0.get("bid_p"), (tick or {}).get("price")) if action == "SELL" else (q0.get("ask_p"), (tick or {}).get("price"))
+    for c in cands:
+        try:
+            f = float(c)
+            if f > 0 and f == f:
+                return f
+        except (TypeError, ValueError):
+            pass
+    return None
 
 
 def close_all_positions(api_key, auth_token):
     try:
         _, account_id = parse_auth_token(auth_token)
         positions = _session_call("get_position", auth_token, {"account_id": account_id} if account_id else {}) or []
-        count = 0
+        closed, failures, timeout_only = 0, [], True
         for p in positions:
-            vol = int(p.get("available", p.get("volume", 0)) or 0)
-            if vol <= 0:
-                continue
-            code, gm_symbol = p.get("symbol", ""), p.get("symbol", "")
-            from_gm = from_gm_symbol(gm_symbol)
-            data = {
-                "symbol": from_gm[0], "exchange": from_gm[1],
-                "action": "SELL" if int(p.get("side", 1) or 1) == 1 else "BUY",
-                "quantity": vol, "pricetype": "MARKET", "offset": "CLOSE",
-            }
-            _, body, _ = _place(data, auth_token)
-            if body.get("status") != "success":
-                return _err_pair(f"Close failed for {code}: {body.get('message')}", 502)
-            count += 1
-        return {"status": "success", "message": f"Submitted close requests for {count} positions"}, 200
+            gm_symbol = str(p.get("symbol", ""))
+            try:
+                if not gm_symbol:
+                    continue
+                code, ex = from_gm_symbol(gm_symbol)
+                side = int(p.get("side", 1) or 1)
+                action = "SELL" if side == 1 else "BUY"
+                total = int(p.get("volume", 0) or 0)
+                avail = int(p.get("available", total) or 0)
+                if avail <= 0:
+                    continue
+                today_avail = int(p.get("available_today", p.get("volume_today", 0)) or 0)
+                legs = []
+                if ex in ("SHFE", "INE") and today_avail > 0:
+                    legs.append(("CLOSETODAY", min(avail, today_avail)))
+                yd_avail = avail - sum(v for _, v in legs)
+                if yd_avail > 0:
+                    legs.append(("CLOSE", yd_avail))
+                legs = [(off, v) for off, v in legs if v > 0]
+                if ex not in FUT_EXCHANGES:
+                    legs = [("", avail)]
+                try:
+                    tick = _session_call("current", auth_token, {"symbols": gm_symbol})
+                    tick = tick[0] if isinstance(tick, list) and tick else {}
+                except Exception:
+                    tick = {}
+                ltp = _close_price(tick, action)
+                for offset, vol in legs:
+                    data = {
+                        "symbol": code, "exchange": ex, "action": action,
+                        "quantity": vol, "pricetype": "LIMIT" if ltp else "MARKET",
+                    }
+                    if ltp is not None:
+                        data["price"] = ltp
+                    if ex in FUT_EXCHANGES and offset:
+                        data["offset"] = offset
+                    resp, body, _ = place_order_api(data, auth_token)
+                    if body.get("status") == "success":
+                        closed += 1
+                    else:
+                        failures.append(f"{code}({offset or 'CLOSE'}:{vol}): {body.get('message')}")
+                        timeout_only = timeout_only and getattr(resp, "status", None) == 504
+            except Exception:
+                failures.append(f"{gm_symbol}: internal close error")
+                timeout_only = False
+        if failures:
+            msg = f"Closed {closed} legs; failed {len(failures)} legs: " + "; ".join(failures)
+            return _err_pair(msg, 504 if timeout_only else 502)
+        return {"status": "success", "message": f"Submitted close requests for {closed} position legs"}, 200
     except Exception as exc:
         return _err_pair(str(exc), 502)
 
@@ -196,13 +243,18 @@ def get_positions(auth):
             sym, ex = from_gm_symbol(p.get("symbol", ""))
             side = "BUY" if int(p.get("side", 1) or 1) == 1 else "SELL"
             signed = vol if side == "BUY" else -vol
-            avg = clean_float(p.get("vwap")) or clean_float(p.get("vwap_open"))
+            avg = clean_float(p.get("vwap"))
+            if avg is None:
+                avg = clean_float(p.get("vwap_open"))
             pnl = clean_float(p.get("fpnl"))
+            mv = clean_float(p.get("market_value"))
+            lot = clean_float(p.get("multiplier"))
             rows.append({
                 "symbol": sym, "exchange": ex, "quantity": signed, "netqty": signed,
                 "qty": vol, "action": side, "product": "NRML", "producttype": "NRML",
-                "average_price": avg, "pnl": pnl, "net_value": clean_float(p.get("market_value")) or avg * vol,
-                "margin": clean_float(p.get("cost")), "lot_size": int(p.get("multiplier") or 1),
+                "average_price": avg, "pnl": pnl,
+                "net_value": mv if mv is not None else (avg * vol if avg is not None else None),
+                "margin": clean_float(p.get("cost")), "lot_size": int(lot) if lot else None,
             })
         return {"status": "success", "data": rows}
     except Exception as exc:

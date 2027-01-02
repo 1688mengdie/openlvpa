@@ -1,9 +1,10 @@
 # 新手核心概念速通：Key、会话、模式与接口契约
 
 > - 来源：`docs/userguide/03-key-concepts/README.md`
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/main/docs/userguide/03-key-concepts/README.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/userguide/03-key-concepts/README.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
+> - 整理入库日期：2026-12-31
+> - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
 > - 许可：`AGPL-3.0-only`
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。
 
@@ -15,7 +16,7 @@
 | OpenAlgo API Key | 登录后进 `/apikey` 生成，64 位十六进制串 | 调用 REST `/api/v1/*` 和 MCP 时放在请求体 `apikey` 字段鉴权 |
 | 券商凭据 / Token | 券商插件页或 `.env`（如掘金 GM Token、天勤账号密码） | 让 OpenAlgo 后端登录券商拿到券商会话 token |
 
-- OpenAlgo 的 API Key 在服务端只保存加盐哈希（配合 `.env` 的 `API_KEY_PEPPER`），界面不会随时把完整 Key 再给你看一遍；丢失或泄露就去 `/apikey` 重新生成，并同步更新所有客户端和 MCP 配置。
+- OpenAlgo 数据库 `ApiKeys` 表同时保存 API Key 的 Argon2 哈希（`api_key_hash`，配合 `.env` 的 `API_KEY_PEPPER` 校验）与 Fernet 可逆加密副本（`api_key_encrypted`）；已登录会话以带 `Accept: application/json` 请求头的 `GET /apikey`（或前端 `/apikey` 页面）可取回完整明文 Key；不要用 `POST /apikey` 取 Key，POST 会重新生成并轮换 API Key。Key 轮换或重生成后，OpenBitFun 预置 OpenAlgo MCP 在设置界面重连即自动读取新 Key（无需改配置）；外部手动配置 Key 的客户端与 Webhook 需同步更新。
 - API Key 当前没有「按勾选框细分单个接口权限」的机制；持有有效 Key 即可调用该实例暴露的 REST 接口，但实际能否执行还受接口参数校验、Analyzer 模式、API Key 的 `auto`/`semi_auto` 策略、Action Center 审批和限频约束。
 
 ## 2. 三类模式与状态

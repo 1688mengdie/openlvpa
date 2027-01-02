@@ -1,9 +1,10 @@
 # OpenScript 完整指南：Study、Strategy、回测与服务器部署边界
 
 > - 来源：`docs/openscript.md`（并参考在线 OpenScript 新功能说明 `https://docs.openalgo.in/new-features/openscript.md` 补充跨周期规则）
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/main/docs/openscript.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/openscript.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
+> - 整理入库日期：2026-12-31
+> - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
 > - 许可：`AGPL-3.0-only`（OpenScript 语言与引擎本身由上游按 Apache-2.0 独立开发；本篇文档翻译按文档来源许可整理并如实双标注）
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。
 

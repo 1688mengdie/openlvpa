@@ -83,8 +83,10 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
     conn.execute("PRAGMA busy_timeout=30000")
     sym = str(symbol).strip().upper()
     ex = str(exchange).strip().upper() if exchange else None
-    is_crypto_db = p.name.startswith("crypto") or ex in ("CRYPTO", "BINANCE")
-    if ex == "FUTURES" or is_crypto_db:
+    is_crypto_db = p.name.startswith("crypto")
+    if is_crypto_db:
+        ex = store.CRYPTO_EXCHANGE
+    elif ex == "FUTURES":
         ex = None
     lim = max(1, int(limit)) if limit is not None else None
     period_ms = BUCKET_MS.get(interval, 60_000)
@@ -110,13 +112,6 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
             return conn.execute(_select_sql(" AND ".join(clauses), sql_lim), params).fetchall()
 
         rows = run(ex)
-        if is_crypto_db and rows:
-            dedup = {}
-            for r in rows:
-                prev = dedup.get(r[0])
-                if prev is None or (prev[7] is None and r[7] is not None):
-                    dedup[r[0]] = r
-            rows = [dedup[k] for k in sorted(dedup, reverse=lim is not None)]
         if lim is not None:
             rows.reverse()
     except sqlite3.Error:
@@ -124,7 +119,7 @@ def query_bars(db_file, symbol, exchange, start_ms=None, end_ms=None, interval="
     finally:
         conn.close()
     ex_used = rows[0][8] if rows else (exchange or "")
-    is_crypto = p.name.startswith("crypto") or str(ex_used).upper() == "BINANCE" or str(exchange or "").upper() in ("CRYPTO", "BINANCE")
+    is_crypto = is_crypto_db or str(exchange or "").upper() in ("CRYPTO", "BINANCE")
     bars = aggregate([r[:8] for r in rows], interval, 0 if is_crypto else SH_OFFSET_MS)
     if not include_unclosed and interval != "1m":
         bars = [b for b in bars if int(b[0]) + period_ms <= eff_end_ms]
@@ -237,3 +232,9 @@ def query_agg_trades(symbol, start_ms=None, end_ms=None, root=None, limit=None):
     )
     out["oi"] = pd.Series([None] * len(out), index=out.index, dtype=object)
     return out
+
+
+def get_agg_trades(symbol, start_ms, end_ms, root=None):
+    from .sync_1m import archive_agg_trades_range
+    archive_agg_trades_range(symbol, start_ms, end_ms, root=root)
+    return query_agg_trades(symbol, start_ms=start_ms, end_ms=end_ms, root=root)

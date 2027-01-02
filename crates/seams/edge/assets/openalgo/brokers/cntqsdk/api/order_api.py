@@ -1,9 +1,9 @@
-import math
 import time
 from types import SimpleNamespace
 
 from broker.cntqsdk.api.contract_map import position_summary, resolve_order_spec
 from broker.cntqsdk.api.tq_session import get_session
+from tqsdk.exceptions import TqTimeoutError
 
 
 def _err(message, status=400):
@@ -12,6 +12,14 @@ def _err(message, status=400):
 
 def _err_pair(message, status=400):
     return {"status": "error", "message": str(message)}, status
+
+
+def _num(value):
+    try:
+        f = float(value)
+        return None if f != f or f in (float("inf"), float("-inf")) else f
+    except (TypeError, ValueError):
+        return None
 
 
 def _get_order(api, order_id):
@@ -38,6 +46,8 @@ def _place(data, auth_token):
                 return _err(f"Order {order.order_id} acknowledgement timeout; check order book before retrying", 504)
             oid = str(order.order_id)
             return SimpleNamespace(status=200), {"status": "success", "orderid": oid}, oid
+    except TqTimeoutError as exc:
+        return _err(str(exc) or "TqSdk order timeout", 504)
     except Exception as exc:
         return _err(exc, 400)
 
@@ -132,16 +142,26 @@ def cancel_all_orders_api(order_data, auth_token):
     return cancelled, failed
 
 
+def _leg_protect_price(api, tq_symbol, direction):
+    q = api.get_quote(tq_symbol)
+    cands = (getattr(q, "bid_price1", None), getattr(q, "last_price", None)) if direction == "SELL" else (getattr(q, "ask_price1", None), getattr(q, "last_price", None))
+    for c in cands:
+        v = _num(c)
+        if v is not None and v > 0:
+            return v
+    return None
+
+
 def close_all_positions(api_key, auth_token):
     session = get_session(auth_token=auth_token)
     if session is None:
         return _err_pair("No active TqSdk session; please log in to CN TqSdk", 503)
     try:
-        def _close():
+        def _legs():
             api = session.api
             positions = api.get_position()
             items = positions.values() if hasattr(positions, "values") else []
-            placed = []
+            out = []
             for pos in list(items):
                 symbol = f"{pos.exchange_id}.{pos.instrument_id}"
                 long_qty = int(pos.pos_long or 0)
@@ -158,25 +178,74 @@ def close_all_positions(api_key, auth_token):
                 if short_qty - short_td > 0:
                     legs.append(("BUY", "CLOSE", short_qty - short_td))
                 for direction, offset, vol in legs:
-                    placed.append(api.insert_order(symbol, direction, offset, vol))
-            deadline = time.time() + 8
-            while time.time() < deadline and any(not (o.is_error or o.status == "FINISHED") for o in placed):
-                api.wait_update(deadline=min(deadline, time.time() + 0.3))
-            failures = [
-                f"{o.instrument_id}: {o.last_msg or ('status=' + str(o.status) + f', volume_left={o.volume_left}')}"
-                for o in placed if o.is_error or o.status != "FINISHED" or int(o.volume_left or 0) > 0
-            ]
-            if failures:
-                return 0, failures
-            return len(placed), []
+                    price = _leg_protect_price(api, symbol, direction)
+                    out.append({
+                        "symbol": pos.instrument_id, "exchange": pos.exchange_id,
+                        "action": direction, "offset": offset, "quantity": vol,
+                        "pricetype": "LIMIT" if price is not None else "MARKET",
+                        "price": price if price is not None else 0,
+                    })
+            return out
 
-        n, failures = session.call(_close)
+        legs = session.call(_legs)
+        if not legs:
+            return {"status": "success", "message": "No open positions to close"}, 200
+        placed, failures = [], []
+        for leg in legs:
+            label = f"{leg['exchange']}.{leg['symbol']}({leg['offset']}:{leg['quantity']})"
+            try:
+                res, body, oid = place_order_api(leg, auth_token)
+            except Exception as exc:
+                failures.append((label, str(exc), 502))
+                continue
+            if res.status == 200 and oid:
+                placed.append((label, str(oid)))
+            else:
+                failures.append((label, body.get("message") or "order failed", 504 if res.status == 504 else 502))
+
+        def _confirm():
+            api = session.api
+            deadline = time.time() + 8
+            pending = {oid: label for label, oid in placed}
+            done = {}
+            while pending:
+                for oid in list(pending):
+                    order = _get_order(api, oid)
+                    if order is not None and (order.is_error or order.status == "FINISHED"):
+                        done[oid] = order
+                        del pending[oid]
+                if not pending or time.time() >= deadline:
+                    break
+                api.wait_update(deadline=min(deadline, time.time() + 0.3))
+            for oid in pending:
+                done[oid] = _get_order(api, oid)
+            return done
+
+        confirmed = session.call(_confirm) if placed else {}
+        succeeded = 0
+        for label, oid in placed:
+            o = confirmed.get(oid)
+            if o is None:
+                failures.append((label, "confirmation timeout", 504))
+            elif o.is_error:
+                failures.append((label, o.last_msg or "order rejected", 502))
+            elif o.status == "FINISHED" and int(o.volume_left or 0) == 0:
+                succeeded += 1
+            elif o.status == "FINISHED":
+                failures.append((label, f"finished with volume_left={o.volume_left}", 502))
+            else:
+                failures.append((label, "confirmation timeout", 504))
+
         if failures:
-            timed_out = any("volume_left=" in m and "last_msg" not in m for m in failures)
-            return _err_pair("Close all positions not confirmed: " + "; ".join(failures), 504 if timed_out else 502)
-        return {"status": "success", "message": f"Confirmed close of {n} position orders"}, 200
+            only_timeout = all(code == 504 for _, _, code in failures)
+            msg = f"Closed {succeeded} of {len(legs)} legs; failures: " + "; ".join(f"{l}: {m}" for l, m, _ in failures)
+            return _err_pair(msg, 504 if only_timeout else 502)
+        return {"status": "success", "message": f"Confirmed close of {succeeded} position orders"}, 200
+    except TqTimeoutError as exc:
+        return _err_pair(str(exc) or "TqSdk timeout", 504)
     except Exception as exc:
         return _err_pair(exc, 502)
+
 
 def _status_str(order):
     if order.is_error:
@@ -205,8 +274,8 @@ def get_order_book(auth):
                 "quantity": int(o.volume_orign), "qty": int(o.volume_orign),
                 "filledqty": int(o.volume_orign - o.volume_left),
                 "pendingqty": int(o.volume_left), "tradedqty": int(o.volume_orign - o.volume_left),
-                "price": 0.0 if o.price_type == "ANY" else float(o.limit_price or 0),
-                "average_price": 0.0 if math.isnan(float(o.trade_price or float("nan"))) else float(o.trade_price),
+                "price": None if o.price_type == "ANY" else _num(o.limit_price),
+                "average_price": _num(o.trade_price),
                 "pricetype": "MARKET" if o.price_type == "ANY" else "LIMIT",
                 "product": "MIS", "producttype": "MIS", "status": _status_str(o),
                 "ordertype": "MARKET" if o.price_type == "ANY" else "LIMIT",
@@ -228,22 +297,30 @@ def get_positions(auth):
             api.wait_update(deadline=time.time() + 0.3)
             positions = api.get_position()
             vals = positions.values() if hasattr(positions, "values") else []
+            multipliers = {}
             rows = []
             for p in vals:
+                key = (p.exchange_id, p.instrument_id)
+                if key not in multipliers:
+                    q = api.get_quote(f"{p.exchange_id}.{p.instrument_id}")
+                    vm = _num(getattr(q, "volume_multiple", None))
+                    multipliers[key] = int(vm) if vm and vm > 0 else None
+                lot_size = multipliers[key]
                 for side, qty, avg, pnl in (
                     ("BUY", int(p.pos_long or 0), p.position_price_long, p.position_profit_long),
                     ("SELL", int(p.pos_short or 0), p.position_price_short, p.position_profit_short),
                 ):
                     if qty <= 0:
                         continue
-                    avg_f = 0.0 if math.isnan(float(avg or float("nan"))) else float(avg)
-                    pnl_f = 0.0 if math.isnan(float(pnl or float("nan"))) else float(pnl)
+                    avg_f = _num(avg)
+                    pnl_f = _num(pnl)
                     rows.append({
                         "symbol": p.instrument_id, "exchange": p.exchange_id,
                         "quantity": qty if side == "BUY" else -qty, "netqty": qty if side == "BUY" else -qty,
                         "qty": qty, "action": side, "product": "NRML", "producttype": "NRML",
-                        "average_price": avg_f, "pnl": pnl_f, "net_value": avg_f * qty,
-                        "margin": float(p.margin or 0), "lot_size": 1,
+                        "average_price": avg_f, "pnl": pnl_f,
+                        "net_value": avg_f * qty if avg_f is not None else None,
+                        "margin": _num(p.margin), "lot_size": lot_size,
                     })
             return rows
 
@@ -262,14 +339,18 @@ def get_trade_book(auth):
             api.wait_update(deadline=time.time() + 0.3)
             trades = api.get_trade()
             vals = trades.values() if hasattr(trades, "values") else []
-            return [{
-                "orderid": str(t.order_id), "trade_id": str(t.trade_id),
-                "symbol": t.instrument_id, "exchange": t.exchange_id,
-                "action": t.direction, "quantity": int(t.volume), "qty": int(t.volume),
-                "average_price": float(t.price or 0), "price": float(t.price or 0),
-                "product": "MIS", "producttype": "MIS",
-                "timestamp": int((t.trade_date_time or 0) // 10**9),
-            } for t in vals]
+            out = []
+            for t in vals:
+                px = _num(t.price)
+                out.append({
+                    "orderid": str(t.order_id), "trade_id": str(t.trade_id),
+                    "symbol": t.instrument_id, "exchange": t.exchange_id,
+                    "action": t.direction, "quantity": int(t.volume), "qty": int(t.volume),
+                    "average_price": px, "price": px,
+                    "product": "MIS", "producttype": "MIS",
+                    "timestamp": int((t.trade_date_time or 0) // 10**9),
+                })
+            return out
 
         return {"status": "success", "data": session.call(_fetch)}
     except Exception as exc:

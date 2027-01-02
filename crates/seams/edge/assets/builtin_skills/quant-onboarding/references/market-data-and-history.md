@@ -1,9 +1,10 @@
 # 行情与历史数据：`/api/v1/history`、K 线周期与 OI/delta 口径
 
 > - 来源：`docs/api/market-data/history.md`，并合入 OpenLVPA 原生行情路由与 OI/加密数据契约说明
-> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/main/docs/api/market-data/history.md`
+> - 来源 URL：`https://github.com/marketcalls/openalgo/blob/59a10bb488eda1c590c1013a6da795e5a1c4a957/docs/api/market-data/history.md`
 > - 上游仓库：`https://github.com/marketcalls/openalgo`
-> - 抓取/整理日期：2026-12-31
+> - 整理入库日期：2026-12-31
+> - 上游版本：59a10bb488eda1c590c1013a6da795e5a1c4a957（源文件日期 2026-12-31）
 > - 许可：`AGPL-3.0-only`
 > - 声明：本文为 OpenLVPA 中文翻译整理稿，非 OpenAlgo 官方原版。整合包国内与加密数据源能力补充以 OpenLVPA 真实代码口径为准。
 
@@ -89,14 +90,26 @@
 
 ## 3. OpenLVPA 行情链路与原生路由（纠偏重点）
 
-- OpenLVPA 的所有国内与加密行情请求都走原生 `/api/v1/*`（主要是 `/api/v1/history`、`/api/v1/quotes` 等）。`services/lvpa_data_route.py` 在原生 `history_service` 等服务内做数据源路由选择。
+- OpenLVPA 的所有国内与加密行情请求都走原生 `/api/v1/*`（主要是 `/api/v1/history`、`/api/v1/quotes` 等），由原生 `history_service` 等服务按当前登录券商直接分发到 `broker.<名称>.api.*` 插件，不做跨券商强制路由。
 - **没有私有 HTTP 服务，也没有已拆除的 `/api/v1/orderflow` 旁路**。凡是网上或旧文档提到「连本地某个固定代理端口拉 delta / 主动买卖指标」的说法一律作废，不要照抄。
 - **1m 本地缓存与同步**：MiniApp 启动脚本会拉起 `cnhistory` 的后台 1m 同步 daemon 线程，把增量 1m K 线持续落入本地 SQLite，减少重复向公共源拉取。
 - **OI（持仓量）同源连续原则**：历史与实时 OI 必须来自**同一交易所同一接口体系**的连续序列（例如币安历史用 `/futures/data/openInterestHist`、实时用 `/fapi/v1/openInterest`，同一所内衔接）。**严禁把不同交易所的 OI 拼起来算变化量**，那会产生虚假的巨大跳变。
 - **`delta`（主动买卖量）口径**：
   - 国内有真实逐笔 side 的源按原生字段给；天勤 `cntqsdk` 原生不提供全市场 side，OpenLVPA 采用实时盘口价差法估算（成交价≥卖一记主动买、≤买一记主动卖），真实累积在本地 `cn_delta_est.db` 并标注为估算来源。
   - **在线会话之前未累积的时段没有历史 `delta`**，返回 `null`/缺口是正常事实，**不会用后补猜测值或 0 填充**。
-- **加密 `aggTrades` 逐笔归档**：`POST /api/v1/history` 传 `"interval": "aggTrades"`（仅 `CRYPTO`）时读取本地已归档的逐笔表，用于精细成交分析；归档受磁盘空间安全闸保护，磁盘不足时暂停新归档，不回填假数据。
+- **加密 `aggTrades` 逐笔归档与读取**：`interval` 取合法 K 线周期（如 `"5m"`，仍受 `SUPPORTED_INTERVALS` `OneOf` 校验，`aggTrades` 不是合法 `interval`）；逐笔数据通过 `POST /api/v1/history` 请求体携带有效 `apikey`、`symbol`、`exchange`（`CRYPTO`）、合法 `interval`、`start_date`/`end_date`（`YYYY-MM-DD`，按 UTC 日界解析）与 `"data_type": "aggTrades"` 获取。后端先校验 `apikey`（无效返回 HTTP 403），再按需归档并读取本地 `agg_trades` 表（`interval` 不用于逐笔分桶），成功返回 HTTP 200 `{"status": "success", "data_type": "aggTrades", "data_source": "cnhistory_agg_trades", "data": [...逐笔记录...]}`；归档受磁盘空间安全闸保护，磁盘不足时暂停新归档，不回填假数据。请求示例：
+
+  ```json
+  {
+    "apikey": "<你的64位API_KEY>",
+    "symbol": "BTCUSDT",
+    "exchange": "CRYPTO",
+    "interval": "5m",
+    "start_date": "2026-12-01",
+    "end_date": "2026-12-02",
+    "data_type": "aggTrades"
+  }
+  ```
 
 ## 4. 自定义指标与 Agent 怎么取数
 
