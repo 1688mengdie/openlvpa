@@ -1007,6 +1007,7 @@ const Host = () => {
       <ErrorBoundary>
         <LocaleContext.Provider value={locale}>
           <App />
+          <DocsLauncher />
         </LocaleContext.Provider>
         {banner ? <div style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 100001, textAlign: 'center', fontSize: 12, padding: '2px 8px', background: 'rgba(30,34,42,0.92)', color: '#d1d5db', pointerEvents: 'none' }}>{banner}</div> : null}
         {notice ? (
@@ -1016,7 +1017,6 @@ const Host = () => {
             <button type="button" onClick={() => w.__openalgoAuthNoticeClear()} style={{ background: 'transparent', color: '#9ca3af', border: 'none', cursor: 'pointer', fontSize: 12 }}>×</button>
           </div>
         ) : null}
-        <DocsLauncher />
       </ErrorBoundary>
     </StrictMode>
   );
