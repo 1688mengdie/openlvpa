@@ -574,7 +574,7 @@
         {
           "file": "web/ui-loader.js",
           "head": "      const legacyEntry = parsed.path === \"index.html\" && parsed.path === record.manifest.entry;",
-          "replacement": "      if (parsed.path === MINIAPP_FRAME_PAGE) {\n        return new Response(MINIAPP_FRAME_HTML, {\n          status: 200,\n          headers: {\n            ...servedHeaders(MINIAPP_FRAME_PAGE),\n            \"Content-Type\": \"text/html; charset=utf-8\",\n            \"Content-Security-Policy\": MINIAPP_FRAME_CSP,\n            \"Cache-Control\": \"no-store\",\n            \"X-Frame-Options\": \"SAMEORIGIN\",\n          },\n        });\n      }\n      const legacyEntry = parsed.path === \"index.html\" && parsed.path === record.manifest.entry;"
+          "replacement": "      if (parsed.path === MINIAPP_FRAME_PAGE) {\n        return new Response(MINIAPP_FRAME_HTML, {\n          status: 200,\n          headers: {\n            ...servedHeaders(MINIAPP_FRAME_PAGE),\n            \"Content-Type\": \"text/html; charset=utf-8\",\n            \"Content-Security-Policy\": MINIAPP_FRAME_CSP,\n            \"Cache-Control\": \"no-store\",\n          },\n        });\n      }\n      const legacyEntry = parsed.path === \"index.html\" && parsed.path === record.manifest.entry;"
         },
         {
           "file": "web/ui-loader.js",

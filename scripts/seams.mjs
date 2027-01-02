@@ -148,9 +148,14 @@ function materializeMiniAppFramePage() {
   const cspMatch = httpRs.match(/const MINIAPP_FRAME_CSP:\s*&str\s*=\s*([\s\S]*?)"\s*;/);
   const htmlMatch = httpRs.match(/const MINIAPP_FRAME_HTML:\s*&str\s*=\s*r#"([\s\S]*?)"#\s*;/);
   if (!cspMatch || !htmlMatch) throw new Error(`cannot extract MINIAPP_FRAME_CSP/HTML from ${httpRsPath}`);
-  const csp = readSeamConstant(cspMatch[1]);
+  const rawCsp = readSeamConstant(`${cspMatch[1]}"`);
+  const csp = rawCsp
+    .split(';')
+    .map((part) => part.trim())
+    .filter((part) => part && !part.startsWith('frame-ancestors'))
+    .join('; ');
   const html = htmlMatch[1];
-  if (!csp.includes('unsafe-inline') || !html.startsWith('<!doctype html>')) {
+  if (!csp.includes('unsafe-inline') || csp.includes('frame-ancestors') || csp.includes(';;') || csp.endsWith(';') || !html.startsWith('<!doctype html>')) {
     throw new Error('unexpected MINIAPP_FRAME_CSP/HTML shape in http.rs');
   }
   const loaderPath = join(seamRoot(), 'src/nsh-ui/web/ui-loader.js');

@@ -539,25 +539,16 @@ document.addEventListener('click', (e) => {
 }, true);
 
 const MINIAPP_LOGIN_KEY = 'Sign in to OpenAlgo in MiniApp once to sync the broker session.';
-let externalLoginPending = false;
 let authNotice: { kind: 'external' | 'login'; text: string } | null = null;
 let lastResumeAt = 0;
-let resumeCooldownUntil = 0;
 let resumeInFlight: Promise<void> | null = null;
 
 const notifyAuthState = () => {
   w.dispatchEvent?.(new CustomEvent('openalgo-auth-notice'));
 };
 
-const openNativeBrokerEntry = async () => {
-  const info = await call('backendInfo', {});
-  if (!info?.baseUrl) throw new Error('OpenAlgo backend unavailable');
-  w.__openalgoNavigate?.('/broker');
-};
-
 const resumeBrokerAfterReturn = (): Promise<void> => {
   if (resumeInFlight) return resumeInFlight;
-  if (Date.now() < resumeCooldownUntil) return Promise.resolve();
   if (Date.now() - lastResumeAt < 30000) return Promise.resolve();
   lastResumeAt = Date.now();
   resumeInFlight = (async () => {
@@ -567,31 +558,11 @@ const resumeBrokerAfterReturn = (): Promise<void> => {
       if (sd?.status === 'success' && sd.logged_in && sd.broker) {
         await syncBrokerSession();
         if (authNotice) { authNotice = null; notifyAuthState(); }
-        externalLoginPending = false;
         return;
       }
       if (!sd?.authenticated) {
         authNotice = { kind: 'login', text: MINIAPP_LOGIN_KEY };
         notifyAuthState();
-        return;
-      }
-      if (!externalLoginPending) return;
-      const r = await fetch('/auth/broker/resume', { method: 'POST', credentials: 'include', headers: { Accept: 'application/json' } });
-      if (r.status === 429) {
-        resumeCooldownUntil = Date.now() + 10 * 60 * 1000;
-        return;
-      }
-      if (r.status === 401) {
-        authNotice = { kind: 'login', text: MINIAPP_LOGIN_KEY };
-        notifyAuthState();
-        return;
-      }
-      if (r.ok) {
-        const ok = await syncBrokerSession();
-        if (ok) {
-          externalLoginPending = false;
-          if (authNotice) { authNotice = null; notifyAuthState(); }
-        }
       }
     } catch {} finally {
       resumeInFlight = null;
@@ -944,6 +915,7 @@ const Host = () => {
   useEffect(() => {
     let cancelled = false;
     let lastEnsureAt = Date.now();
+    let startingSince = Date.now();
     Promise.resolve(call('ensureBackend', {}))
       .then((r: any) => { if (!cancelled && r?.ok) setBackendState('ready'); })
       .catch(() => {});
@@ -952,11 +924,19 @@ const Host = () => {
       call('backendStatus', {})
         .then((s: any) => {
           if (cancelled) return;
-          if (s?.running) setBackendState('ready');
-          else if (s?.starting) setBackendState('starting');
-          else {
+          const now = Date.now();
+          if (s?.running) {
+            startingSince = now;
+            setBackendState('ready');
+          } else if (s?.starting) {
+            setBackendState('starting');
+            if (now - startingSince >= 150000 && now - lastEnsureAt >= 30000) {
+              lastEnsureAt = now;
+              Promise.resolve(call('ensureBackend', {})).catch(() => {});
+            }
+          } else {
+            startingSince = now;
             setBackendState('offline');
-            const now = Date.now();
             if (now - lastEnsureAt >= 30000) {
               lastEnsureAt = now;
               Promise.resolve(call('ensureBackend', {})).catch(() => {});

@@ -40,6 +40,8 @@ k32.WaitForSingleObject.restype = wintypes.DWORD
 k32.ReleaseMutex.argtypes = [ctypes.c_void_p]
 k32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
 k32.GetExitCodeProcess.restype = wintypes.BOOL
+k32.TerminateProcess.argtypes = [ctypes.c_void_p, wintypes.UINT]
+k32.TerminateProcess.restype = wintypes.BOOL
 k32.QueryFullProcessImageNameW.argtypes = [
     ctypes.c_void_p,
     wintypes.DWORD,
@@ -171,12 +173,17 @@ def run_mcp(mcpserver_arg):
         sys.stderr.flush()
         return 1
     port = None
-    cand = read_runtime().get("port")
-    if isinstance(cand, int) and not isinstance(cand, bool) and 0 < cand <= 65535:
-        port = cand
-    if port is None or not probe(port, timeout=3.0):
+    candidates = []
+    for cand in (read_runtime().get("port"), env_port()):
+        if isinstance(cand, int) and not isinstance(cand, bool) and 0 < cand <= 65535 and cand not in candidates:
+            candidates.append(cand)
+    for cand in candidates:
+        if probe(cand, timeout=3.0):
+            port = cand
+            break
+    if port is None:
         sys.stderr.write(
-            "OpenAlgo 后端未在运行时记录端口上线，请先打开 OpenAlgo MiniApp 待后端启动后再重连 MCP。OpenAlgo backend is offline on the runtime port; open the MiniApp and retry MCP connection.\n"
+            "OpenAlgo 后端未上线（runtime 端口与 .env FLASK_PORT 均未探活成功），请先打开 OpenAlgo MiniApp 待后端启动后再重连 MCP。OpenAlgo backend is offline; open the MiniApp and retry MCP connection.\n"
         )
         sys.stderr.flush()
         return 1
@@ -190,9 +197,10 @@ def run_mcp(mcpserver_arg):
     api_key = (os.environ.get("OPENALGO_API_KEY") or "").strip()
     if not api_key:
         sys.stderr.write(
-            "未配置 OPENALGO_API_KEY：请先完成 /setup 建号并在 /apikey 获取 API Key，填入 MCP 配置 env.OPENALGO_API_KEY 后重连。OPENALGO_API_KEY is empty; create an API key on /apikey and set env.OPENALGO_API_KEY in the MCP server configuration.\n"
+            "未配置 OPENALGO_API_KEY：请先在 OpenAlgo 完成 /setup 创建管理员账户并在 /apikey 生成 API Key，再在 MCP 设置 JSON 的 mcpServers.openalgo.env.OPENALGO_API_KEY 中填入该 Key 后点击重连。OPENALGO_API_KEY is empty; create a key on /apikey, set mcpServers.openalgo.env.OPENALGO_API_KEY and reconnect.\n"
         )
         sys.stderr.flush()
+        return 1
     sys.argv = [str(mcpserver_path), api_key, f"http://127.0.0.1:{port}"]
     runpy.run_path(str(mcpserver_path), run_name="__main__")
     return 0
@@ -284,15 +292,31 @@ def pid_image_matches(pid):
         k32.CloseHandle(hproc)
 
 
-def write_runtime(payload):
+def write_runtime(payload, token=None):
     tmp = runtime_file.with_name(f"openalgo-runtime.{os.getpid()}.json.tmp")
     try:
-        merged = read_runtime()
+        cur = read_runtime()
+        if token is not None and cur.get("token") != token:
+            return False
+        merged = dict(cur) if token is not None else {}
         merged.update(payload)
         tmp.write_text(json.dumps(merged), encoding="utf-8")
         os.replace(tmp, runtime_file)
+        return True
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def terminate_pid(pid):
+    if not pid_image_matches(pid):
+        return
+    hproc = k32.OpenProcess(0x0001, False, pid)
+    if not hproc:
+        return
+    try:
+        k32.TerminateProcess(hproc, 1)
+    finally:
+        k32.CloseHandle(hproc)
 
 
 def run_child(port):
@@ -335,6 +359,8 @@ def supervise(port, job_full_name, inst_token):
 
     log_fh = None
     child = None
+    keep_failed = False
+    write_runtime({"supervisor_pid": os.getpid()}, token=inst_token)
     try:
         sys.path.insert(0, str(app_dir))
         ensure_keys()
@@ -356,6 +382,8 @@ def supervise(port, job_full_name, inst_token):
             child.terminate()
             return 1
 
+        prev = read_runtime()
+        started_at = prev.get("started_at") if prev.get("token") == inst_token and isinstance(prev.get("started_at"), (int, float)) else time.time()
         base_fields = {
             "instance_id": f"{os.getpid()}-{child.pid}-{int(time.time())}",
             "child_pid": child.pid,
@@ -363,8 +391,9 @@ def supervise(port, job_full_name, inst_token):
             "port": port,
             "job_name": job_full_name,
             "token": inst_token,
+            "started_at": started_at,
         }
-        write_runtime({**base_fields, "status": "starting"})
+        write_runtime({**base_fields, "status": "starting"}, token=inst_token)
 
         deadline = time.monotonic() + 120
         ready = False
@@ -373,19 +402,28 @@ def supervise(port, job_full_name, inst_token):
                 sys.stderr.write(f"OPENALGO_BACKEND_EXITED {child.returncode}\n")
                 return 1
             if healthy(port):
-                write_runtime({**base_fields, "status": "ready"})
+                write_runtime({**base_fields, "status": "ready"}, token=inst_token)
                 ready = True
                 break
             time.sleep(0.5)
         if not ready:
-            sys.stderr.write("OPENALGO_BACKEND_HEALTH_SLOW_WAITING_CHILD\n")
+            sys.stderr.write("OPENALGO_BACKEND_HEALTH_TIMEOUT\n")
+            sys.stderr.flush()
+            if child.poll() is None:
+                child.kill()
+                try:
+                    child.wait(timeout=10)
+                except Exception:
+                    pass
+            keep_failed = write_runtime({**base_fields, "status": "failed"}, token=inst_token)
+            return 1
         k32.WaitForSingleObject(int(child._handle), 0xFFFFFFFF)
         return 0
     except Exception as exc:
         sys.stderr.write(f"OPENALGO_SUPERVISE_ERROR {exc}\n")
         return 1
     finally:
-        if read_runtime().get("token") == inst_token:
+        if not keep_failed and read_runtime().get("token") == inst_token:
             runtime_file.unlink(missing_ok=True)
         if log_fh is not None:
             try:
@@ -422,8 +460,11 @@ def launch():
         cur_port = cur.get("port")
         cur_port_valid = isinstance(cur_port, int) and not isinstance(cur_port, bool) and 0 < cur_port <= 65535
         if cur.get("status") == "starting" and cur_port_valid:
-            if pid_image_matches(cur.get("supervisor_pid")) or pid_image_matches(cur.get("child_pid")):
-                deadline = time.monotonic() + 120
+            started_at = cur.get("started_at")
+            age = time.time() - started_at if isinstance(started_at, (int, float)) and not isinstance(started_at, bool) else float("inf")
+            alive = pid_image_matches(cur.get("supervisor_pid")) or pid_image_matches(cur.get("child_pid"))
+            if alive and age < 150:
+                deadline = time.monotonic() + max(1.0, 155.0 - age)
                 while time.monotonic() < deadline:
                     if probe(cur_port, timeout=3.0):
                         align_host_env(cur_port)
@@ -432,27 +473,43 @@ def launch():
                     if not pid_image_matches(cur.get("supervisor_pid")) and not pid_image_matches(cur.get("child_pid")):
                         break
                     time.sleep(1.0)
-                else:
-                    align_host_env(cur_port)
-                    print(json.dumps({"port": cur_port, "starting": True}), flush=True)
-                    return 0
+
+        cur = read_runtime()
+        for key in ("child_pid", "supervisor_pid"):
+            terminate_pid(cur.get(key))
+        if cur.get("token") and read_runtime().get("token") == cur.get("token"):
+            runtime_file.unlink(missing_ok=True)
 
         port = None
         for cand in candidates:
-            if port_free(cand) or probe(cand, timeout=3.0):
-                port = cand
+            for _ in range(20):
+                if port_free(cand) or probe(cand, timeout=1.0):
+                    port = cand
+                    break
+                time.sleep(0.5)
+            if port is not None:
                 break
         if port is None:
             port = free_port()
         align_host_env(port)
+        if not port_free(port) and confirm_openalgo(port, tries=2, timeout=3.0):
+            print(json.dumps({"port": port, "reused": True}), flush=True)
+            return 0
 
         full_job_name = f"{base_job_name}.{secrets.token_hex(8)}"
         inst_token = secrets.token_hex(16)
+        write_runtime({
+            "port": port,
+            "job_name": full_job_name,
+            "status": "starting",
+            "token": inst_token,
+            "started_at": time.time(),
+        })
         logs_dir = runtime_dir / "logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         sup_log = open(logs_dir / "supervisor.log", "ab")
         try:
-            proc = subprocess.Popen(
+            subprocess.Popen(
                 [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--supervise", str(port), full_job_name, inst_token],
                 cwd=str(runtime_dir),
                 stdin=subprocess.DEVNULL,
@@ -461,16 +518,12 @@ def launch():
                 close_fds=True,
                 creationflags=_CREATE_NO_WINDOW,
             )
+        except Exception:
+            if read_runtime().get("token") == inst_token:
+                runtime_file.unlink(missing_ok=True)
+            raise
         finally:
             sup_log.close()
-        write_runtime({
-            "port": port,
-            "job_name": full_job_name,
-            "status": "starting",
-            "token": inst_token,
-            "supervisor_pid": proc.pid,
-            "started_at": time.time(),
-        })
         print(json.dumps({"port": port}), flush=True)
         return 0
     finally:
