@@ -22,6 +22,10 @@ k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
 k32.OpenProcess.restype = ctypes.c_void_p
 k32.TerminateProcess.argtypes = [ctypes.c_void_p, wintypes.UINT]
 k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+k32.WaitForSingleObject.restype = wintypes.DWORD
+k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+k32.CreateMutexW.restype = ctypes.c_void_p
+k32.ReleaseMutex.argtypes = [ctypes.c_void_p]
 k32.QueryFullProcessImageNameW.argtypes = [
     ctypes.c_void_p,
     wintypes.DWORD,
@@ -41,16 +45,24 @@ def image_matches(hproc):
 
 
 def stop():
+    before = None
+    try:
+        before = runtime_file.read_text(encoding="utf-8")
+    except Exception:
+        before = None
+    info = {}
+    if before is not None:
+        try:
+            parsed = json.loads(before)
+            if isinstance(parsed, dict):
+                info = parsed
+        except Exception:
+            pass
+
     hjob = k32.OpenJobObjectW(0x0008, False, job_name)
     if hjob:
         k32.TerminateJobObject(hjob, 1)
         k32.CloseHandle(hjob)
-
-    info = {}
-    try:
-        info = json.loads(runtime_file.read_text(encoding="utf-8"))
-    except Exception:
-        pass
 
     handles = []
     try:
@@ -79,12 +91,30 @@ def stop():
         for hs in handles:
             k32.CloseHandle(hs)
         try:
-            runtime_file.unlink(missing_ok=True)
+            unchanged = False
+            if not runtime_file.exists():
+                unchanged = True
+            elif before is not None:
+                unchanged = runtime_file.read_text(encoding="utf-8") == before
+            if unchanged:
+                runtime_file.unlink(missing_ok=True)
         except OSError:
             pass
 
 
 
 if __name__ == "__main__":
-    stop()
+    if "--under-mutex" in sys.argv[1:]:
+        stop()
+    else:
+        hmutex = k32.CreateMutexW(None, False, job_name + ".StartupMutex")
+        if hmutex:
+            try:
+                if k32.WaitForSingleObject(hmutex, 10000) in (0, 0x80):
+                    try:
+                        stop()
+                    finally:
+                        k32.ReleaseMutex(hmutex)
+            finally:
+                k32.CloseHandle(hmutex)
     sys.exit(0)

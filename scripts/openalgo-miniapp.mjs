@@ -144,7 +144,9 @@ function makeKeyNormalizer(ROWS) {
   return { norm, cleanShape, allowedByContext, eligible, templateKey };
 }
 
-export function displayI18nReplacements(code, ROWS, parser, isTSX = true) {
+export function displayI18nReplacements(code, ROWS, parser, isTSX = true, filePath = '') {
+  const normalizedPath = String(filePath).replace(/\\/g, '/');
+  const objectDescExcluded = normalizedPath.includes('/src/lib/agent/') || normalizedPath.includes('/src/components/agent/viz/');
   const ast = parser.parse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'], errorRecovery: false });
   const { norm, cleanShape, allowedByContext, eligible, templateKey } = makeKeyNormalizer(ROWS);
   const identNames = new Set();
@@ -350,10 +352,57 @@ export function displayI18nReplacements(code, ROWS, parser, isTSX = true) {
           stats.jsxExpr++;
         }
       }
+    } else if (isTSX && node.type === 'JSXElement' && !isInsideClassBody(nextStack)) {
+      const comp = ownerComponent(nextStack);
+      if (comp) {
+        const tag = node.openingElement.name?.type === 'JSXIdentifier' ? node.openingElement.name.name : '';
+        const ctx = { kind: 'jsx', tag };
+        const kids = [];
+        for (const child of node.children) {
+          if (child.type === 'JSXText' && !child.value.trim()) {
+            if (/\r?\n/.test(child.value)) { kids.length = 0; break; }
+            kids.push(child);
+            continue;
+          }
+          kids.push(child);
+        }
+        const textOk = (v) => /[A-Za-z]/.test(v) && !/^\s*[a-z][a-z0-9]*$/.test(norm(v));
+        let ok = kids.length >= 5 && kids.length % 2 === 1 && kids[0].type === 'JSXText' && textOk(kids[0].value);
+        if (ok) {
+          for (let i = 0; i < kids.length; i++) {
+            const item = kids[i];
+            if (i % 2 === 0) {
+              if (item.type !== 'JSXText' || !item.value.trim()) { ok = false; break; }
+            } else {
+              const expr = item.type === 'JSXExpressionContainer' ? item.expression : null;
+              if (!expr || !['Identifier', 'MemberExpression'].includes(expr.type)) { ok = false; break; }
+            }
+          }
+        }
+        if (ok) {
+          let key = '';
+          const args = [];
+          kids.forEach((item, i) => {
+            if (i % 2 === 0) key += item.value;
+            else { key += `{${args.length}}`; args.push(slice(item.expression)); }
+          });
+          key = norm(key);
+          if (cleanShape(key) && allowedByContext(key, ctx)) {
+            const text = `{${tAlias}(${JSON.stringify(key)}, [${args.join(', ')}])}`;
+            if (pushEdit(node.openingElement.end, node.closingElement.start, text)) {
+              recordResult({ keys: [key], templates: 1 }, comp);
+              stats.jsxExpr++;
+              return;
+            }
+          }
+        }
+      }
     } else if (node.type === 'ObjectProperty' && parent?.type === 'ObjectExpression' && !node.computed) {
       const prop = node.key?.type === 'Identifier' ? node.key.name : (node.key?.type === 'StringLiteral' ? node.key.value : null);
-      if (I18N_OBJECT_LABEL_KEYS.has(prop)) {
-        const propOf = (name) => parent.properties.find((p) => p.type === 'ObjectProperty' && !p.computed && (p.key?.name || p.key?.value) === name);
+      const propOf = (name) => parent.properties.find((p) => p.type === 'ObjectProperty' && !p.computed && (p.key?.name || p.key?.value) === name);
+      const descOk = prop === 'description' && !objectDescExcluded && Boolean(propOf('label'))
+        && !['params', 'properties', 'schema', 'name'].some((k) => propOf(k));
+      if (I18N_OBJECT_LABEL_KEYS.has(prop) || descOk) {
         const valueProp = propOf('value');
         const getProp = propOf('get');
         const idValue = propOf('id')?.value;
@@ -478,6 +527,7 @@ export function miniappI18nPlugin(frontendDir, i18nDataPath, onFileTransform) {
         "export const LocaleContext = createContext(globalThis.app?.locale || '');",
         "export const t = (key, values) => {",
         "  const table = ROWS[key];",
+        "  if (!table) return String(key);",
         "  let out = globalThis.app?.t ? globalThis.app.t(table, key) : (table?.['en-US'] ?? key);",
         '  if (values) out = out.replace(/\\{(\\d+)\\}/g, (m, d) => { const i = Number(d); return i < values.length ? String(values[i]) : m; });',
         "  return out;",
@@ -488,7 +538,7 @@ export function miniappI18nPlugin(frontendDir, i18nDataPath, onFileTransform) {
     transform(code, id) {
       const clean = id.split('?')[0].replace(/\\/g, '/');
       if (!clean.startsWith(srcPrefix) || !/\.tsx?$/.test(clean) || /\.(test|spec|bench)\.tsx?$/.test(clean)) return null;
-      const result = displayI18nReplacements(code, ROWS, parser, clean.endsWith('.tsx'));
+      const result = displayI18nReplacements(code, ROWS, parser, clean.endsWith('.tsx'), clean);
       if (!result.changed) return null;
       onFileTransform?.(clean, result);
       return result.code;
@@ -496,7 +546,56 @@ export function miniappI18nPlugin(frontendDir, i18nDataPath, onFileTransform) {
   };
 }
 
-const locationRewrites = {
+export const locationRewrites = {
+  '/src/hooks/usePageTitle.ts': [
+    ["import { useEffect } from 'react'", "import { useEffect, useState } from 'react'"],
+    ['  const { pathname } = useLocation()', "  const { pathname } = useLocation()\r\n  const [locale, setLocale] = useState((globalThis as any).app?.locale || '')\r\n  useEffect(() => {\r\n    const app = (globalThis as any).app\r\n    const handlers = app?._lifecycleHandlers?.localeChange\r\n    const cb = (next?: string) => setLocale(next || app?.locale || '')\r\n    app?.onLocaleChange?.(cb)\r\n    return () => { if (Array.isArray(handlers)) { const i = handlers.indexOf(cb); if (i >= 0) handlers.splice(i, 1) } }\r\n  }, [])"],
+    [
+      "    document.title = title === 'OpenAlgo' ? 'OpenAlgo' : `${title} | OpenAlgo`\r\n  }, [pathname])",
+      "    document.title = title === 'OpenAlgo' ? 'OpenAlgo' : `${(globalThis as any).__openalgoT ? (globalThis as any).__openalgoT(title) : title} | OpenAlgo`\r\n  }, [pathname, locale])",
+    ],
+  ],
+  '/src/components/layout/navPlace.ts': [
+    ["import { navGroups, navSection } from '@/config/navigation'", "import { navGroups, navSection } from '@/config/navigation'\r\nconst trTitle = (s: string) => ((globalThis as any).__openalgoT ? (globalThis as any).__openalgoT(s) : s)"],
+    ['  if (listed) return { title, phoneTitle, parents: listed }', '  if (listed) return { title: trTitle(title), phoneTitle: phoneTitle ? trTitle(phoneTitle) : phoneTitle, parents: listed.map(trTitle) }'],
+    ['  return { title, phoneTitle, parents: parent ? [parent] : [] }', '  return { title: trTitle(title), phoneTitle: phoneTitle ? trTitle(phoneTitle) : phoneTitle, parents: parent ? [trTitle(parent)] : [] }'],
+  ],
+  '/src/components/layout/PageHeading.tsx': [
+    ["import { Fragment } from 'react'", "import { Fragment, useEffect, useState } from 'react'"],
+    [
+      'export function PageHeading({ className }: { className?: string }) {\r\n  const { pathname } = useLocation()',
+      "export function PageHeading({ className }: { className?: string }) {\r\n  const { pathname } = useLocation()\r\n  const [locale, setLocale] = useState((globalThis as any).app?.locale || '')\r\n  useEffect(() => {\r\n    const app = (globalThis as any).app\r\n    const handlers = app?._lifecycleHandlers?.localeChange\r\n    const cb = (next?: string) => setLocale(next || app?.locale || '')\r\n    app?.onLocaleChange?.(cb)\r\n    return () => { if (Array.isArray(handlers)) { const i = handlers.indexOf(cb); if (i >= 0) handlers.splice(i, 1) } }\r\n  }, [])",
+    ],
+  ],
+  '/src/components/agent/bot-panel/BotSidePanel.tsx': [
+    ['title={PAGE_TITLES[page]}', 'title={(globalThis as any).__openalgoT(PAGE_TITLES[page])}'],
+    ["const backLabel = stack.length > 1 ? PAGE_TITLES[stack[stack.length - 2]] : 'Details'", "const backLabel = (globalThis as any).__openalgoT(stack.length > 1 ? PAGE_TITLES[stack[stack.length - 2]] : 'Details')"],
+    ['          {entry.label}', '          {(globalThis as any).__openalgoT(entry.label)}'],
+  ],
+  '/src/types/option-chain.ts': [
+    ['    label: col.label,', '    get label() { return col.label; },'],
+  ],
+  '/src/components/option-chain/ColumnConfigDropdown.tsx': [
+    ['key={col.label}', "key={col.keys.join(',')}"],
+  ],
+  '/src/components/trading/OptionChainPanel.tsx': [
+    ["m.symbol === m.label ? '' : m.symbol", "m.id === 'ltp' || m.id === 'oi' ? '' : m.symbol"],
+  ],
+  '/src/components/trading/WatchlistPanel.tsx': [
+    ["    label: 'Last',", "    label: 'Last Price',"],
+    ["column.label === 'Chg%'", "column.id === 'changePercent'"],
+    ["column.label === 'Chg'", "column.id === 'change'"],
+    ["column.label === 'Vol'", "column.id === 'volume'"],
+  ],
+  '/src/components/ErrorBoundary.tsx': [
+    ['>Loading new version…</h1>', ">{globalThis.__openalgoT('Loading new version…')}</h1>"],
+    ['>A fresh build is available.</p>', ">{globalThis.__openalgoT('A fresh build is available.')}</p>"],
+    ['>Something went wrong</h1>', ">{globalThis.__openalgoT('Something went wrong')}</h1>"],
+    ["The error has been logged. You can reload the page or visit{' '}", "{globalThis.__openalgoT('The error has been logged. You can reload the page or visit')}{' '}"],
+    ['              Diagnostics\r\n', "              {globalThis.__openalgoT('Diagnostics')}\r\n"],
+    ['to view recent errors.', "{globalThis.__openalgoT('to view recent errors.')}"],
+    ['\r\n            Reload\r\n', "\r\n            {globalThis.__openalgoT('Reload')}\r\n"],
+  ],
   '/src/api/admin.ts': [
     ['window.location.href = `/admin/api/system/report?format=${fmt}`', 'globalThis.__openalgoNavigate(`/admin/api/system/report?format=${fmt}`)'],
   ],

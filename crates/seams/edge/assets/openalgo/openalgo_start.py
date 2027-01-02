@@ -148,7 +148,12 @@ def align_host_env(port):
     if new_host is None:
         new_host = f"http://127.0.0.1:{port}"
         out.insert(0, f"HOST_SERVER = '{new_host}'")
-    env_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    tmp_path = env_path.with_name(f".env.{os.getpid()}.tmp")
+    try:
+        tmp_path.write_text("\n".join(out) + "\n", encoding="utf-8")
+        os.replace(tmp_path, env_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
     os.environ["HOST_SERVER"] = new_host
     if redirect_removed:
         os.environ.pop("REDIRECT_URL", None)
@@ -192,7 +197,7 @@ def run_mcp(mcpserver_arg):
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             ensure_keys()
-            align_host_env(port)
+            os.environ["HOST_SERVER"] = f"http://127.0.0.1:{port}"
             from database.auth_db import ApiKeys, db_session, decrypt_token
             row = ApiKeys.query.order_by(ApiKeys.id).first()
             enc = row.api_key_encrypted if row is not None else None
@@ -246,7 +251,10 @@ def prepare_runtime():
 def healthy(port):
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/health/status", timeout=1) as resp:
-            return resp.status == 200
+            if resp.status != 200:
+                return False
+            body = json.loads(resp.read().decode("utf-8", "replace"))
+            return isinstance(body, dict) and body.get("serviceId") == "openalgo"
     except Exception:
         return False
 
@@ -294,7 +302,7 @@ def _clean_child_env(env):
     return cleaned
 
 
-def supervise(port, host_pid):
+def supervise(port, host_pid, worker_pid=0):
     print("完整源码 (AGPL-3.0): https://github.com/1688mengdie/openlvpa", flush=True)
     hjob = k32.CreateJobObjectW(None, job_name)
     if not hjob:
@@ -305,9 +313,11 @@ def supervise(port, host_pid):
     ok = k32.SetInformationJobObject(
         hjob, JobObjectExtendedLimitInformation, ctypes.byref(info), ctypes.sizeof(info)
     )
+    if not ok:
+        k32.CloseHandle(hjob)
+        return 1
     hhost = k32.OpenProcess(0x100000, False, host_pid) if host_pid else None
-    if ok and hhost:
-        k32.AssignProcessToJobObject(hjob, k32.GetCurrentProcess())
+    hworker = k32.OpenProcess(0x100000, False, worker_pid) if worker_pid else None
 
     sys.path.insert(0, str(app_dir))
     ensure_keys()
@@ -327,11 +337,17 @@ def supervise(port, host_pid):
             close_fds=True,
             creationflags=_CREATE_NO_WINDOW,
         )
+        if not k32.AssignProcessToJobObject(hjob, int(child._handle)):
+            sys.stderr.write("OPENALGO_ASSIGN_JOB_FAILED\n")
+            child.terminate()
+            return 1
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
             if child.poll() is not None:
                 sys.stderr.write(f"OPENALGO_BACKEND_EXITED {child.returncode}\n")
                 return 1
+            if any(h and k32.WaitForSingleObject(h, 0) == 0 for h in (hhost, hworker)):
+                return 0
             if healthy(port):
                 write_runtime(
                     {
@@ -350,17 +366,24 @@ def supervise(port, host_pid):
             sys.stderr.write("OPENALGO_BACKEND_HEALTH_TIMEOUT\n")
             return 1
 
-        if hhost:
-            handles = (ctypes.c_void_p * 2)(ctypes.c_void_p(hhost), ctypes.c_void_p(int(child._handle)))
-            k32.WaitForMultipleObjects(2, handles, False, 0xFFFFFFFF)
-        else:
-            k32.WaitForSingleObject(int(child._handle), 0xFFFFFFFF)
+        raw_handles = [int(child._handle)] + [h for h in (hhost, hworker) if h]
+        handles = (ctypes.c_void_p * len(raw_handles))(*raw_handles)
+        k32.WaitForMultipleObjects(len(raw_handles), handles, False, 0xFFFFFFFF)
         return 0
     except Exception:
         traceback.print_exc()
         return 1
     finally:
         k32.TerminateJobObject(hjob, 1)
+        if child is not None:
+            try:
+                child.wait(timeout=5)
+            except Exception:
+                try:
+                    child.kill()
+                    child.wait(timeout=5)
+                except Exception:
+                    pass
         try:
             cur = json.loads(runtime_file.read_text(encoding="utf-8"))
             if cur.get("supervisor_pid") == os.getpid():
@@ -368,15 +391,15 @@ def supervise(port, host_pid):
         except Exception:
             pass
         log_fh.close()
-        if hhost:
-            k32.CloseHandle(hhost)
-        k32.CloseHandle(hjob)
+        for h in (hhost, hworker, hjob):
+            if h:
+                k32.CloseHandle(h)
 
 
 def run_stop(timeout_s):
     try:
         subprocess.run(
-            [str(py_exe), str(runtime_dir / "openalgo_stop.py")],
+            [str(py_exe), str(runtime_dir / "openalgo_stop.py"), "--under-mutex"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -430,7 +453,7 @@ def launch():
                 and time.time() - runtime_file.stat().st_mtime < 90
             ):
                 align_host_env(cur_port)
-                deadline = time.monotonic() + 20
+                deadline = time.monotonic() + 2
                 while time.monotonic() < deadline and not healthy(cur_port):
                     time.sleep(0.5)
                 print(json.dumps({"port": cur_port, "starting": True}), flush=True)
@@ -443,11 +466,12 @@ def launch():
         port = free_port()
         align_host_env(port)
         host_pid = int(os.environ.get("OPENLVPA_HOST_PID") or 0)
+        worker_pid = int(os.environ.get("OPENLVPA_WORKER_PID") or 0)
         logs_dir = runtime_dir / "logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         with open(logs_dir / "supervisor.log", "ab") as sup_log:
             proc = subprocess.Popen(
-                [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--supervise", str(port), str(host_pid)],
+                [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--supervise", str(port), str(host_pid), str(worker_pid)],
                 cwd=str(runtime_dir),
                 stdin=subprocess.DEVNULL,
                 stdout=sup_log,
@@ -471,5 +495,5 @@ if __name__ == "__main__":
         run_child(int(sys.argv[2]))
         sys.exit(0)
     if len(sys.argv) >= 4 and sys.argv[1] == "--supervise":
-        sys.exit(supervise(int(sys.argv[2]), int(sys.argv[3])))
+        sys.exit(supervise(int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) >= 5 else 0))
     sys.exit(launch())

@@ -65,7 +65,7 @@
 2. **`args` 参数数量或层级写错（预置是 3 个元素）**：
    - 预置配置 `args` 为 **3 个元素**：`["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]`。
    - 原生 `app/mcp/mcpserver.py` 是 **100% 上游原文、零补丁**：它要求 `sys.argv[1]` 是平台 API Key、`sys.argv[2]` 是后端 host URL，自身在 `len(sys.argv) < 3` 时会直接抛 `ValueError`，且**不读取 `API_KEY` 环境变量**。若绕过包装器直接 `mcpserver.py` 无参或只带 1 个参数启动，就会触发这个原生参数报错。
-   - 正常预置启动的是包装器 `openalgo_start.py --mcp`：包装器函数 `run_mcp` 在子进程内读 `<MiniApp根>/openalgo-runtime.json` 的 `port`、从本地 `app/db/openalgo.db` 解密平台 API Key，再把 `sys.argv` 组装成 3 项后同进程执行原生 `mcpserver.py`。
+   - 正常预置启动的是包装器 `openalgo_start.py --mcp`：包装器函数 `run_mcp` 在子进程内读 `<MiniApp根>/openalgo-runtime.json` 的 `port` 并校验 `/health/status` 返回 `serviceId == "openalgo"`，设置当前进程 `os.environ["HOST_SERVER"]`（**只读消费 `.env`，绝不把 `HOST_SERVER` 写回 `app/.env`**），从本地数据库解密平台 API Key 后把 `sys.argv` 组装成 3 项（原生 `argv[1]` API Key、`argv[2]` 真实运行端口 base URL）同进程执行原生 `mcpserver.py`。
    - 不要往 `args` 里手填明文 API Key 或写死的 `http://127.0.0.1:<某固定端口>`，也不要只改 `mcpserver.py` 路径而漏掉 `--mcp`。
 3. **`command` 路径不对**：`command` 必须指向 MiniApp 自带的托管 Python `<MiniApp根>\python\python.exe`，不要用系统 `python.exe`（系统 Python 没装 `tqsdk`、数据库与 OpenAlgo 运行依赖，会报 `ModuleNotFoundError`）。
 4. **配置文件层级嵌套写错**：
@@ -334,13 +334,14 @@ Get-Item (Join-Path $MiniRoot 'source\ui.js') | Select-Object FullName, LastWrit
 **现行种子已有的防护（源码事实）**：
 
 - **全程无黑窗**：`openalgo_start.py` 定义 `_CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW`，启动后端和 supervisor 子进程均带该标志；宿主 `shell.exec` 的 `create_command` 本身也是原生无窗口创建。MCP stdio 子进程保持原生 `Stdio::piped()`，由原生 `spawn_stderr_drain` 持续排空 stderr（字节丢弃，前 32 块写 `debug!` 日志），防止 stderr 管道缓冲写满造成死锁；子进程窗口由宿主原生 `CREATE_NO_WINDOW` 保证不弹出。
-- **Job Object 进程树绑定**：后端进程放在命名 Job Object（`Local\OpenLVPA.OpenAlgo.<hash>`，设 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）内。supervisor 监听宿主注入的 `OPENLVPA_HOST_PID`（NSH 主进程 PID），宿主进程退出后 Job 内整棵后端进程树随之终止。
-- **停止脚本精准不误杀**：当宿主触发 `miniapp_worker_stop` 停止 MiniApp worker 时，会对 `openalgo` 调 `openalgo_stop.py`：先 `TerminateJobObject` 停本 Job 树，再对 `openalgo-runtime.json` 里的 `supervisor_pid` / `child_pid` 用 `QueryFullProcessImageNameW` 核实可执行文件路径**严格等于 `<MiniApp根>\python\python.exe`** 才结束进程。
+- **Job Object 进程树绑定与 supervisor 多句柄等待**：后端子进程由 supervisor（`openalgo_start.py --supervise`）放进命名 Job Object（设 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`），**supervisor 自身不放进 Job**。supervisor 同时用 `WaitForMultipleObjects` 等待后端子进程句柄、`OPENLVPA_WORKER_PID` 对应的 JS worker 进程句柄（`SYNCHRONIZE` 权限打开）与 `OPENLVPA_HOST_PID` 对应的宿主进程句柄；任一退出（worker 被杀、宿主退出或后端子进程退出）都会唤醒 supervisor 进入 `finally`：先 `TerminateJobObject` 终止 Job 内整棵后端子进程树，再 `child.wait(timeout=5)`（失败兜底 kill），随后仅在 `openalgo-runtime.json` 的 `supervisor_pid` 等于自身 PID 时删除该文件，最后关闭句柄与日志文件。若 supervisor 自身被强杀，Job 最后一个句柄关闭时内核仍按 `KILL_ON_JOB_CLOSE` 回收后端子进程。
+- **worker RPC 非长阻塞与前端退避自愈**：worker 的 `ensureBackend` 不循环等待后端健康，发现未上线时按 8 秒冷却 `spawn`（`detached` + `windowsHide` + `stdio: ignore` + `unref`）拉起 `openalgo_start.py` 后立即返回 `{ ok: false, starting: true }`；`openalgo_start.py` 内 `StartupMutex` 与 `starting` 状态检查保证并发 spawn 不会重复拉起多个后端。`http`/`backendInfo` 在后端未就绪时立即返回 503（`OPENALGO_BACKEND_STARTING`）或抛错，不占满 worker 单次 RPC 预算。壳层 `Host` 每 3 秒经 worker `http` 探活 `/health/status`（超时 4000ms），200 即恢复 `ready`（不因首次 200 停止轮询），非 200 或异常进入非 ready 状态并每 5 秒节流调用一次 `ensureBackend`，因此后端崩溃或冷启动未完成时界面自动重拉恢复。
+- **停止链与 `openalgo_stop.py` 边界**：宿主 `miniapp_worker_stop`（如 `close_view` 最后一个视图 detach 触发 `stop_instance`，或手动 Stop）只调 `pool.stop` → `JsWorker::kill` 强杀 JS worker 进程，**不会调用 `openalgo_stop.py`**；后端由上述 supervisor 监听 worker 句柄退出后回收。`openalgo_stop.py` 作为独立停止入口执行时会先持有 `<job_name>.StartupMutex`（最多等 10 秒，超时直接退出不强杀），在 `TerminateJobObject` 前记下 `openalgo-runtime.json` 原文与 PID 信息，结束本 Job 与镜像路径严格等于 `<MiniApp根>\python\python.exe` 的 `supervisor_pid`/`child_pid` 后，仅当文件内容未变或已不存在才删除该文件；`launch()` 持锁内调用 `openalgo_stop.py --under-mutex` 时跳过重复加锁避免自锁超时。两种方式都不会误杀 MCP `mcpserver.py` 或其它独立 Python 进程。
 - **MCP 进程独立稳定**：OpenAlgo 启停脚本只处理自己 Job 与上述 PID，**从不无差别强杀 MCP 的 `mcpserver.py` 进程或其它 Python 进程**。MCP 的 stdio 生命周期由 NSH MCP 管理器管理。
 
 **正确退出方式**：
 
-- 关闭桌面主窗口或从应用菜单选择退出（而不是只关 OpenAlgo 的 MiniApp 标签页——部分窗口销毁路径只停 JS worker 而保留后端以便下次快速启动，属于既定设计）。宿主进程一旦退出，Job Object 会回收后端进程树。
+- 正常关闭 OpenAlgo MiniApp 最后一个标签（`close_view` → `stop_instance` → `miniapp_worker_stop`）或退出宿主均可终止后端：前者强杀 JS worker 后由 supervisor 感知 `OPENLVPA_WORKER_PID` 句柄信号回收 Job 内后端并清理 `openalgo-runtime.json`，后者同时触发 worker/宿主句柄信号与 Job 句柄关闭兜底。再次打开 MiniApp 时新 worker 会通过 `ensureBackend` 非阻塞重新拉起后端。
 
 **若怀疑异常残留，先按命令行精确辨认，严禁无差别强杀**：
 
@@ -409,7 +410,7 @@ $procs | Select-Object ProcessId, ParentProcessId, ExecutablePath, CommandLine |
 2. **加载的还是旧版残留的 HTML/JS 缓存**：浏览器缓存了旧版页面或旧 `compiled.html`。在手机浏览器强刷（清缓存）该远控 WebUI 页面，或在桌面关闭 MiniApp 后按 FAQ-5 确认新版已释放再试。
 3. **远控连接本身断了或设备上下文选错**：桌面电脑休眠断网、宿主关闭，或者远控端当前选中的设备上下文不是运行 OpenAlgo 的那台桌面电脑。检查桌面端在线状态（「设置 → 设备与聊天应用」看该设备是否在线），确认远端打开的是桌面设备上的「空间」。
 
-补充：外部券商 OAuth 登录按钮在远控端会打开系统浏览器访问后端 `/broker` 页，其回环地址边界与局域网 `HOST_SERVER` 配置前提见 [远控与多端访问](remote-access.md) 第 3.1 节。
+补充：外部券商 OAuth 登录按钮经 `system.openExternal` 打开后端 `/broker` 页，其回环地址边界（远控客户端本机 `127.0.0.1` 与宿主本机浏览器授权）与局域网 `HOST_SERVER` 配置前提见 [远控与多端访问](remote-access.md) 第 3.1 节。
 
 补充：**WebSocket 行情或提醒在远控端延迟高**时，先检查桌面到券商行情源的网络与远控链路质量，不必也不能在手机上手工去连 `127.0.0.1:8765`——WebSocket 也是 `worker.js` 在桌面代为连接再推送的。
 
