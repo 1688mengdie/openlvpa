@@ -43430,9 +43430,9 @@
     "zh-CN": "在支持的图表上使用相同周期"
   },
   "EMA Length": {
-    "zh-TW": "EMA 週期",
+    "zh-TW": "EMA 長度",
     "en-US": "EMA Length",
-    "zh-CN": "EMA 周期"
+    "zh-CN": "EMA 长度"
   },
   "Where the time went": {
     "zh-TW": "時間花在哪裡",
@@ -53656,8 +53656,8 @@
   },
   "Interval": {
     "en-US": "Interval",
-    "zh-CN": "周期",
-    "zh-TW": "週期"
+    "zh-CN": "时间间隔",
+    "zh-TW": "時間間隔"
   },
   "Intervals": {
     "en-US": "Intervals",
@@ -72123,5 +72123,10 @@
     "en-US": "The system browser does not share this MiniApp session. After it opens, sign in to OpenAlgo with your username and password in the system browser first if not logged in, then select the broker again to complete authorization; returning to this window will sync the broker session automatically.",
     "zh-CN": "系统浏览器不共享本 MiniApp 的登录态。打开后如未登录 OpenAlgo，请先在系统浏览器输入 OpenAlgo 账号密码登录，再重新选择该券商完成授权；回到本窗口将自动同步券商会话。",
     "zh-TW": "系統瀏覽器不共享本 MiniApp 的登入態。開啟後如未登入 OpenAlgo，請先在系統瀏覽器輸入 OpenAlgo 帳號密碼登入，再重新選擇該券商完成授權；回到本視窗將自動同步券商工作階段。"
+  },
+  "Showing {0} to {1} of {2} results": {
+    "en-US": "Showing {0} to {1} of {2} results",
+    "zh-CN": "显示 {0} 至 {1} 条，共 {2} 条结果",
+    "zh-TW": "顯示 {0} 至 {1} 條，共 {2} 條結果"
   }
 }

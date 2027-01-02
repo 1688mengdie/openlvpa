@@ -33,7 +33,7 @@ window.app.call('http', params)   ← 宿主原生 RPC 桥（bridge_builder.rs�
 
 - **请求拦截在 `entry.tsx`**：合成后内联进 `ui.js` 的前端 React bundle 覆写了 `window.fetch`（及 `BridgeXHR`、`BridgeEventSource`、`BridgeWebSocket`）。凡以 `/` 开头的相对路径、`about:` 或回环 host（`localhost`、`127.0.0.1` 等）的请求，全部改走 `window.app.call('http', params)`。非回环的外部网络请求才走原生 `fetch`。
 - **认证参数显式传递**：前端 `apiClient` 与业务请求按上游原生方式从 `useAuthStore.apiKey` 显式带 `apikey`；`AuthSync`/`syncBrokerSession` 从 `/auth/session-status` 同步会话 `api_key` 到 store。`worker.js` 只负责维护会话 Cookie jar、`/auth/csrf-token` 与 `X-CSRFToken` 头（CSRF 失败自动重试 1 次）以及最多 3 跳的同源 30x 跟随（`redirect: 'manual'`，跨源 302 不跟随而是把 `location` 返回前端），不修改请求体里的 `apikey`。
-- **代连在宿主 `worker.js`**：`worker.js` 的 `flaskPort()` 依次检查 `openalgo-runtime.json` 的 `port`、`.env` 的 `FLASK_PORT` 与候选端口，并 GET `/health/status` 校验返回 JSON 的 `serviceId === 'openalgo'`，确保连的是本机这个 OpenAlgo 实例而不是其它程序占用的端口。找到后由桌面机上的 Node worker 在回环内访问它，把结果通过 RPC 原路返回给前端。
+- **代连在宿主 `worker.js`**：`worker.js` 的 `flaskPort()` 只读取 `<MiniApp根>/openalgo-runtime.json`，要求 `status === 'ready'`、`port` 为 `1..65535` 合法端口、`supervisor_pid` 与 `child_pid` 两个进程均存活且互不相同、系统 TCP 监听表中监听该端口的 PID 等于 `child_pid`，并请求 `http://127.0.0.1:<port>/health/status` 确认 HTTP 状态码为 `200` 或 `503` 且返回 JSON 的 `serviceId === 'openalgo'`（上游业务健康 `fail` 时也返回带 `serviceId` 的 503，仍属本实例存活）。全部通过后缓存 2000ms 并在回环代连，不回退 `.env` 的 `FLASK_PORT` 或默认端口，确保连的是本释放目录这个后端实例而不是其它独立安装或占端口的程序。
 - **端口归桌面宿主解析**：远端页面从不读取或拼接桌面回环端口去自己连接，所以即便后端端口每次重启都变、或者端口顺延，桌面 `srcdoc` 与远端浏览器都照常工作。
 
 ## 2. 在 NSH 桌面与远控客户端中打开同一个 OpenAlgo MiniApp
@@ -92,8 +92,8 @@ OpenAlgo 原生界面里有官方论坛、GitHub 仓库等外部链接；OpenLVP
 
 因此在远控端做外部 OAuth 有两种可行方式：
 
-- **方式 A（推荐，免改网络配置）**：先在**桌面本机**打开 OpenAlgo MiniApp，按上面步骤在桌面系统浏览器完成外部 OAuth 登录授权（token 已入库）；再到手机/远端 MiniApp 窗口里点一次界面或切回前台触发恢复（若提示「登录以同步」则在 MiniApp `/login` 登录一次），由 `/auth/broker/resume` 或 `/login` 原生链把已入库的券商 token 同步到会话。
-- **方式 B（需要在手机端直接走通 OAuth 跳转）**：让后端与回调地址都对手机网络可达——把 OpenAlgo 后端监听地址（`.env` 的 `FLASK_HOST_IP`，注意防火墙放行）和 `app/.env` 的 `HOST_SERVER` 配置为手机可达的局域网 IP 或域名（例如 `http://192.168.x.x:<port>`），`align_host_env(port)` 在修正端口时会保留非 loopback 的自定义 hostname（若显式设置 `REDIRECT_URL`，须为非 loopback 且端口与真实 `port` 匹配才会保留，否则由 `default_redirect_url(broker)` 按 `HOST_SERVER` 推导）。同时确保券商后台登记的回调 URL 与该可达地址一致，并从**能访问该局域网地址的那一侧系统浏览器**完成 OpenAlgo 登录与券商授权。切勿把未加反向代理鉴权与 HTTPS 的后端端口直接暴露到公网。
+- **方式 A（推荐，免改网络配置，在宿主本机浏览器完成 OAuth 回调）**：外部券商 OAuth 回调（`blueprints/brlogin.py`）要求回调落在券商后台登记且后端可达的地址，并校验发起浏览器 session 中的 `"user"` 与 pending nonce。原生桥没有 `isRemote` 字段，`system.openExternal` 在远控下只会在控制端本机打开 `http://127.0.0.1:<port>/broker`，因此**不要**在远控手机/远端电脑浏览器里强点该链接走 OAuth（那会指向控制端自身 loopback）。正确操作：在**运行后端的宿主 Windows 电脑**上打开 OpenAlgo MiniApp 点券商登录（或直接在宿主本机默认浏览器访问 `http://127.0.0.1:<port>/broker`），由 `system.openExternal` 调起的宿主本机系统浏览器完成 OpenAlgo 登录、券商授权与 `127.0.0.1` OAuth 回调，券商 token 加密入库；随后回到手机/远端 MiniApp 界面点一次窗口或切回前台触发 `resumeBrokerAfterReturn`（若提示「登录以同步」则在 MiniApp `/login` 登录一次），由 `/auth/broker/resume` 或 `/login` 原生链自动把已入库的券商 token 同步到当前远控会话。代码保留 `openNativeBrokerEntry` 经 `openExternal` 打开 `baseUrl + '/broker'` 与回窗自动同步的既有安全闭环，不伪造跨机跳转、不搬运 session cookie。
+- **方式 B（需要在手机端直接走通 OAuth 跳转）**：让后端与回调地址都对手机网络可达——把 OpenAlgo 后端监听地址（`.env` 的 `FLASK_HOST_IP`，注意防火墙放行）和 `app/.env` 的 `HOST_SERVER` 配置为手机可达的局域网 IP 或域名（例如 `http://192.168.x.x:<port>`；修改 `app/.env` 后重启 OpenAlgo 后端生效，`align_host_env(port)` 在后端启动时会原子写回修正端口并保留非 loopback 的自定义 hostname（若显式设置 `REDIRECT_URL`，须为非 loopback 且端口与真实 `port` 匹配才会保留，否则由 `default_redirect_url(broker)` 按 `HOST_SERVER` 推导）。同时确保券商后台登记的回调 URL 与该可达地址一致，并从**能访问该局域网地址的那一侧系统浏览器**完成 OpenAlgo 登录与券商授权。切勿把未加反向代理鉴权与 HTTPS 的后端端口直接暴露到公网。
 
 若当前环境仅具备 loopback 可达条件，建议直接使用不依赖外部浏览器跳转的站内直连券商方式（如 `cngm` 本机终端 token、`cntqsdk` 已保存账号密码、5 个免 key 公共源），同样完整可用。更多券商登录细节见 [券商与数据源说明](../getting-started/brokers-and-data.md)。
 

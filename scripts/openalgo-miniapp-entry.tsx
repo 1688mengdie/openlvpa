@@ -7,7 +7,17 @@ import { LocaleContext } from 'virtual:openalgo-i18n';
 const w = globalThis as any;
 const BASE = 'http://127.0.0.1/';
 const call = (m: string, p: any = {}) => w.app.call(m, p || {});
-const t = (key: string): string => w.app?.t ? w.app.t((ROWS as Record<string, Record<string, string>>)[key], key) : key;
+const t = (key: string, values?: Array<string | number>): string => {
+  const row = (ROWS as Record<string, Record<string, string>>)[key];
+  if (!row) return String(key);
+  const text = w.app?.t ? w.app.t(row, key) : (row?.['en-US'] ?? key);
+  if (!values) return text;
+  return text.replace(/\{(\d+)\}/g, (m: string, d: string) => {
+    const i = Number(d);
+    return i < values.length ? String(values[i]) : m;
+  });
+};
+w.__openalgoT = t;
 let nextStreamId = 0;
 const allocStreamId = () => 's' + Date.now().toString(36) + '-' + (++nextStreamId);
 const _origFetch = w.fetch.bind(w);
@@ -970,10 +980,28 @@ const Host = () => {
   const [notice, setNotice] = useState<{ kind: 'external' | 'login'; text: string } | null>(null);
   useEffect(() => {
     let cancelled = false;
-    const check = () => call('http', { method: 'GET', path: '/health/status', timeoutMs: 5000 })
-      .then((r: any) => { if (!cancelled && r && r.status === 200) { setBackendState('ready'); clearInterval(timer); } })
-      .catch(() => { if (!cancelled) setBackendState('offline'); });
-    void Promise.resolve(call('ensureBackend', {})).catch(() => { if (!cancelled) setBackendState('offline'); });
+    let everReady = false;
+    let lastEnsureAt = 0;
+    const ensure = () => {
+      const now = Date.now();
+      if (now - lastEnsureAt < 5000) return;
+      lastEnsureAt = now;
+      Promise.resolve(call('ensureBackend', {})).catch(() => {});
+    };
+    const check = () => call('http', { method: 'GET', path: '/health/status', timeoutMs: 4000 })
+      .then((r: any) => {
+        if (cancelled) return;
+        let parsed: any = null;
+        try { parsed = r && typeof r.body === 'string' ? JSON.parse(r.body) : r?.body; } catch { parsed = null; }
+        if ((r?.status === 200 || r?.status === 503) && parsed && parsed.serviceId === 'openalgo') { everReady = true; setBackendState('ready'); }
+        else { setBackendState(everReady ? 'offline' : 'starting'); ensure(); }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setBackendState(everReady ? 'offline' : 'starting');
+        ensure();
+      });
+    ensure();
     void check();
     const timer = setInterval(() => { if (!cancelled) void check(); }, 3000);
     return () => { cancelled = true; clearInterval(timer); };
@@ -999,6 +1027,7 @@ const Host = () => {
       <ErrorBoundary>
         <LocaleContext.Provider value={locale}>
           <App />
+          <DocsLauncher />
         </LocaleContext.Provider>
         {banner ? <div style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 100001, textAlign: 'center', fontSize: 12, padding: '2px 8px', background: 'rgba(30,34,42,0.92)', color: '#d1d5db', pointerEvents: 'none' }}>{banner}</div> : null}
         {notice ? (
@@ -1008,7 +1037,6 @@ const Host = () => {
             <button type="button" onClick={() => w.__openalgoAuthNoticeClear()} style={{ background: 'transparent', color: '#9ca3af', border: 'none', cursor: 'pointer', fontSize: 12 }}>×</button>
           </div>
         ) : null}
-        <DocsLauncher />
       </ErrorBoundary>
     </StrictMode>
   );
