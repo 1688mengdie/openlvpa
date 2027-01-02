@@ -106,13 +106,26 @@ def align_host_env(port):
         if body.startswith("HOST_SERVER") and "=" in body and body.split("=", 1)[0].strip() == "HOST_SERVER":
             if not host_written:
                 raw = _env_value(line)
-                parts = urlsplit(raw if "://" in raw else f"http://{raw}")
-                scheme = parts.scheme or "http"
-                hostname = parts.hostname or "127.0.0.1"
-                if ":" in hostname and not hostname.startswith("["):
-                    hostname = f"[{hostname}]"
-                path = parts.path.rstrip("/")
-                new_host = f"{scheme}://{hostname}:{port}{path}"
+                try:
+                    parts = urlsplit(raw if "://" in raw else f"http://{raw}")
+                    scheme = parts.scheme
+                    hostname = (parts.hostname or "").strip()
+                except ValueError:
+                    scheme = ""
+                    hostname = ""
+                if (
+                    raw.strip().lower() in ("null", "none")
+                    or scheme not in ("http", "https")
+                    or not hostname
+                    or hostname.lower() in ("null", "none")
+                    or any(ch.isspace() for ch in hostname)
+                ):
+                    new_host = f"http://127.0.0.1:{port}"
+                else:
+                    if ":" in hostname and not hostname.startswith("["):
+                        hostname = f"[{hostname}]"
+                    path = parts.path.rstrip("/")
+                    new_host = f"{scheme}://{hostname}:{port}{path}"
                 out.append(f"HOST_SERVER = '{new_host}'")
                 host_written = True
             continue
@@ -399,6 +412,7 @@ def launch():
             return 1
         existing = running_backend()
         if existing is not None:
+            align_host_env(existing)
             print(json.dumps({"port": existing}), flush=True)
             return 0
         try:
@@ -415,6 +429,7 @@ def launch():
                 and 0 < cur_port <= 65535
                 and time.time() - runtime_file.stat().st_mtime < 90
             ):
+                align_host_env(cur_port)
                 deadline = time.monotonic() + 20
                 while time.monotonic() < deadline and not healthy(cur_port):
                     time.sleep(0.5)

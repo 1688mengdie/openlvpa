@@ -116,7 +116,7 @@ function backendReadyError() {
 
 async function rawFetch(port, method, rawPath, headers, body, params, onRes) {
   const controller = new AbortController();
-  const timeoutMs = Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : (params.stream ? 0 : 120000);
+  const timeoutMs = Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : (params.stream ? 0 : 25000);
   const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     const res = await fetch(`http://127.0.0.1:${port}${rawPath}`, { method, headers, body, signal: controller.signal, redirect: 'manual' });
@@ -210,7 +210,7 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
       throw e;
     }
   }
-  const budgetMs = Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : 120000;
+  const budgetMs = Number(params.timeoutMs) > 0 ? Number(params.timeoutMs) : 25000;
   const deadline = deadlineAt || (Date.now() + budgetMs);
   const canRetryPort = ['GET', 'HEAD'].includes(String(method).toUpperCase());
   const isLogout = /^\/auth\/logout(?:[?#]|$)/.test(curPath0);

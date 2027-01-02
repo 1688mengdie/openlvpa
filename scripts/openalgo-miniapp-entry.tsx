@@ -143,7 +143,7 @@ w.fetch = async (input: any, init: any = {}) => {
   try {
     r = await new Promise<any>((resolve, reject) => {
       const cleanup = () => { if (timer) clearTimeout(timer); signal?.removeEventListener('abort', onAbort); };
-      const timer = params.stream ? null : setTimeout(() => { cleanup(); reject(new Error('OpenAlgo bridge http request timed out')); }, (params.timeoutMs || 120000) + 5000);
+      const timer = params.stream ? null : setTimeout(() => { cleanup(); reject(new Error('OpenAlgo bridge http request timed out')); }, (params.timeoutMs || 25000) + 5000);
       const onAbort = () => { cleanup(); reject(new DOMException('Aborted', 'AbortError')); };
       signal?.addEventListener('abort', onAbort, { once: true });
       Promise.resolve(call('http', preId ? { ...params, streamId: preId } : params)).then(
