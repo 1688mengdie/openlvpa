@@ -213,8 +213,8 @@ OpenAlgo 原生 MCP 服务脚本原料路径为 `mcp/mcpserver.py`，在 MiniApp
 
 - **启动先后**：OpenBitFun 启动时先执行内置 MiniApp 释放逻辑（`src/crates/assembly/core` `src/miniapp/builtin/mod.rs` 接缝挂接 `ensure_runtime_synced`：只在释放根有种子运行时负载时同步文件，**不调用 `openalgo_stop.py` 强杀后端**、不覆盖已存在的用户 `app/.env`、不删除 `app/` 下受守卫保护的用户数据），随后执行原生 MCP 服务器初始化链。
 - **后端不由释放或 MCP 启动**：MiniApp 释放只落文件，不启动 OpenAlgo 后端。后端由 MiniApp 前端执行 `python/python.exe openalgo_start.py` 拉起（`launch()` 选空闲端口并写入 starting/ready 状态，`run_child` 直接 `sio.run` 监听该端口并执行 `align_host_env(port)`），由 NSH 2.0.0 前端按原生 MiniApp 机制启停，后端就绪后更新 `openalgo-runtime.json` 的 `port`。
-- **首次自连报错含义**：尚未打开 MiniApp 启动后端（`openalgo-runtime.json` 缺合法 `port` 或健康探活失败）、或尚未完成 `/setup` 建号取 Key 并把 Key 填入 `env.OPENALGO_API_KEY`（该值为空）时，`openalgo_start.py` 的 `run_mcp` 在 `runpy` 进入 `mcpserver.py` 之前写 stderr 提示并以退出码 1 结束进程，原生 `initialize` 握手失败进入 `Failed`，不会伪造可用连接。列表行显示 `Failed` 标签，点开详情弹窗即可在 `statusMessage` 中看到 `/setup` 建号、`/apikey` 取 Key 或先启动后端的完整指引。
-- **恢复步骤**：打开 OpenAlgo MiniApp 等后端自启就绪 → 在界面 `/setup` 建管理员账户（自动建 Key）并登录、`/apikey` 查看复制 API Key → 把 Key 填入 MCP JSON 的 `mcpServers.openalgo.env.OPENALGO_API_KEY` → 到 NSH **设置 → MCP** 对 `openalgo` 点一次「启动/重连」。后端重启若导致端口顺延，重连 `openalgo` 即重新读取 `openalgo-runtime.json` 的 `port` 对齐。
+- **首次自连报错含义**：尚未打开 MiniApp 启动后端（`run_mcp` 依次探测 `openalgo-runtime.json` 的合法 `port` 与 `env_port()` 读取的 `app/.env` `FLASK_PORT` 候选，两者均未通过 `/health/status` 探活）、或尚未完成 `/setup` 建号取 Key 并把 Key 填入 `env.OPENALGO_API_KEY`（该值为空）时，`openalgo_start.py` 的 `run_mcp` 在 `runpy` 进入 `mcpserver.py` 之前写 stderr 提示并以退出码 1 结束进程，原生 `initialize` 握手失败进入 `Failed`，不会伪造可用连接。列表行显示 `Failed` 标签，点开详情弹窗即可在 `statusMessage` 中看到 `/setup` 建号、`/apikey` 取 Key 或先启动后端的完整指引。
+- **恢复步骤**：打开 OpenAlgo MiniApp 等后端自启就绪 → 在界面 `/setup` 建管理员账户（自动建 Key）并登录、`/apikey` 查看复制 API Key → 把 Key 填入 MCP JSON 的 `mcpServers.openalgo.env.OPENALGO_API_KEY` → 到 NSH **设置 → MCP** 对 `openalgo` 点一次「启动/重连」。后端重启若导致端口顺延，重连 `openalgo` 即按 `openalgo-runtime.json` 的 `port` → `app/.env` `FLASK_PORT`（`env_port()`）顺序重新探活对齐实际端口。
 
 ## 5. 内置 Agent 与中文新手资料库
 

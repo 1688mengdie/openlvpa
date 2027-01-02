@@ -509,7 +509,7 @@ def launch():
         logs_dir.mkdir(parents=True, exist_ok=True)
         sup_log = open(logs_dir / "supervisor.log", "ab")
         try:
-            subprocess.Popen(
+            proc = subprocess.Popen(
                 [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--supervise", str(port), full_job_name, inst_token],
                 cwd=str(runtime_dir),
                 stdin=subprocess.DEVNULL,
@@ -518,6 +518,8 @@ def launch():
                 close_fds=True,
                 creationflags=_CREATE_NO_WINDOW,
             )
+            if read_runtime().get("supervisor_pid") != proc.pid:
+                write_runtime({"supervisor_pid": proc.pid}, token=inst_token)
         except Exception:
             if read_runtime().get("token") == inst_token:
                 runtime_file.unlink(missing_ok=True)
