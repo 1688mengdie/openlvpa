@@ -2,6 +2,34 @@
 <html>
 <head>
   <meta charset="utf-8" />
+  <script>
+(function(){
+  var stores = window.__openalgoMemoryMaps || (window.__openalgoMemoryMaps = {});
+  ["localStorage", "sessionStorage"].forEach(function(name){
+    var usable = false;
+    try {
+      var probe = "__lvpa_probe__";
+      window[name].getItem(probe);
+      window[name].setItem(probe, "1");
+      window[name].removeItem(probe);
+      usable = true;
+    } catch (e) {}
+    if (usable) return;
+    var map = stores[name] || (stores[name] = new Map());
+    var mem = {
+      get length() { return map.size; },
+      key: function(i) { i = Number(i); return i >= 0 && i < map.size ? Array.from(map.keys())[i] : null; },
+      getItem: function(k) { k = String(k); return map.has(k) ? map.get(k) : null; },
+      setItem: function(k, v) { map.set(String(k), String(v)); },
+      removeItem: function(k) { map.delete(String(k)); },
+      clear: function() { map.clear(); }
+    };
+    mem.__openalgoMemoryFallback = true;
+    try { Object.defineProperty(window, name, { configurable: true, value: mem }); }
+    catch (e) { try { window[name] = mem; } catch (e2) {} }
+  });
+})();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>OpenAlgo</title>
 </head>

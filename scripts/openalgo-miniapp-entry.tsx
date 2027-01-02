@@ -914,54 +914,101 @@ const nativeStorageUsable = (name: 'localStorage' | 'sessionStorage'): boolean =
   }
 };
 
-const installOpenAlgoStorageShim = async (): Promise<void> => {
-  const bridge: BridgeStorage | undefined = (w.app as any)?.storage;
-  const canBridge = !!bridge && typeof bridge.get === 'function' && typeof bridge.set === 'function';
-  if (!nativeStorageUsable('localStorage')) {
-    const map = new Map<string, string>();
-    if (canBridge) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        const stored = await Promise.race([
-          bridge.get(STORAGE_SHIM_KEY),
-          new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), PRELOAD_TIMEOUT_MS); }),
-        ]);
-        if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
-          for (const [k, v] of Object.entries(stored)) map.set(k, String(v));
-        }
-      } catch {
-      } finally {
-        if (timer !== undefined) clearTimeout(timer);
-      }
-    }
-    let pending: ReturnType<typeof setTimeout> | undefined;
-    const scheduleFlush = () => {
-      if (!canBridge) return;
-      if (pending !== undefined) clearTimeout(pending);
-      pending = setTimeout(() => {
-        pending = undefined;
-        try {
-          void bridge.set(STORAGE_SHIM_KEY, Object.fromEntries(map)).catch(() => {});
-        } catch {
-        }
-      }, FLUSH_DELAY_MS);
-    };
-    Object.defineProperty(window, 'localStorage', { configurable: true, value: createMemoryStorage(map, scheduleFlush) });
-  }
-  if (!nativeStorageUsable('sessionStorage')) {
-    Object.defineProperty(window, 'sessionStorage', { configurable: true, value: createMemoryStorage(new Map()) });
+const defineWindowStorage = (name: 'localStorage' | 'sessionStorage', value: Storage) => {
+  try {
+    Object.defineProperty(window, name, { configurable: true, value });
+  } catch {
+    try { (window as any)[name] = value; } catch {}
   }
 };
 
-await installOpenAlgoStorageShim();
-const [{ ErrorBoundary }, { installGlobalErrorReporter }, { syncBrokerSession }, { default: App }] = await Promise.all([
-  import('@/components/ErrorBoundary'),
-  import('@/utils/errorReporter'),
-  import('@/components/auth/AuthSync'),
-  import('./src/App.tsx'),
-]);
-installGlobalErrorReporter();
+const memoryMaps = (): Record<string, Map<string, string>> => {
+  if (!w.__openalgoMemoryMaps) w.__openalgoMemoryMaps = {};
+  return w.__openalgoMemoryMaps;
+};
+
+const installOpenAlgoStorageShim = async (): Promise<void> => {
+  try {
+    const bridge: BridgeStorage | undefined = (w.app as any)?.storage;
+    const canBridge = !!bridge && typeof bridge.get === 'function' && typeof bridge.set === 'function';
+    if (!nativeStorageUsable('localStorage')) {
+      const maps = memoryMaps();
+      const map = maps.localStorage || (maps.localStorage = new Map<string, string>());
+      let pending: ReturnType<typeof setTimeout> | undefined;
+      const scheduleFlush = () => {
+        if (!canBridge) return;
+        if (pending !== undefined) clearTimeout(pending);
+        pending = setTimeout(() => {
+          pending = undefined;
+          try {
+            void Promise.resolve(bridge.set(STORAGE_SHIM_KEY, Object.fromEntries(map))).catch(() => {});
+          } catch {
+          }
+        }, FLUSH_DELAY_MS);
+      };
+      defineWindowStorage('localStorage', createMemoryStorage(map, scheduleFlush));
+      if (canBridge) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          const stored = await Promise.race([
+            Promise.resolve(bridge.get(STORAGE_SHIM_KEY)),
+            new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), PRELOAD_TIMEOUT_MS); }),
+          ]);
+          if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+            for (const [k, v] of Object.entries(stored)) {
+              if (!map.has(k)) map.set(k, String(v));
+            }
+          }
+        } catch {
+        } finally {
+          if (timer !== undefined) clearTimeout(timer);
+        }
+      }
+    }
+    if (!nativeStorageUsable('sessionStorage')) {
+      const maps = memoryMaps();
+      const map = maps.sessionStorage || (maps.sessionStorage = new Map<string, string>());
+      defineWindowStorage('sessionStorage', createMemoryStorage(map));
+    }
+  } catch (err) {
+    console.error('[openlvpa] storage shim failed', err);
+  }
+};
+
+try {
+  await installOpenAlgoStorageShim();
+} catch (err) {
+  console.error('[openlvpa] storage shim bootstrap failed', err);
+}
+
+let bootModules: any = null;
+let bootError = '';
+let syncBrokerSession: () => Promise<boolean> = async () => false;
+
+try {
+  bootModules = await Promise.all([
+    import('@/components/ErrorBoundary'),
+    import('@/utils/errorReporter'),
+    import('./src/App.tsx'),
+    import('@/components/auth/AuthSync'),
+  ]);
+  bootModules[1].installGlobalErrorReporter();
+  syncBrokerSession = bootModules[3].syncBrokerSession;
+} catch (err) {
+  console.error('[openlvpa] miniapp startup failed', err);
+  bootError = String((err as any)?.message || err);
+}
+
+const ErrorBoundary: any = bootModules ? bootModules[0].ErrorBoundary : null;
+const App: any = bootModules ? bootModules[2].default : null;
 const root = createRoot(document.getElementById('root')!);
+
+const BootFailure = () => (
+  <div style={{ padding: 24, font: '14px/1.5 sans-serif', color: '#e6e8eb', background: '#14171c', minHeight: '100vh', boxSizing: 'border-box' }}>
+    <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{bootError}</pre>
+    <button type="button" onClick={() => window.location.reload()} style={{ marginTop: 12, padding: '6px 16px', cursor: 'pointer' }}>{t('Retry')}</button>
+  </div>
+);
 
 const Host = () => {
   const [locale, setLocale] = useState(w.app?.locale || '');
@@ -1041,4 +1088,4 @@ const Host = () => {
     </StrictMode>
   );
 };
-root.render(<Host />);
+root.render(bootModules ? <Host /> : <BootFailure />);

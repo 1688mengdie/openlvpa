@@ -561,6 +561,59 @@
           "file": "src/spaceFrame.ts",
           "head": "  private stop(): void {\n    this.generation++;",
           "replacement": "  private stop(): void {\n    liveSpaceSessions.delete(this);\n    this.generation++;"
+        },
+        {
+          "file": "web/ui-loader.js",
+          "after": "  const FIGURE_PAGE = \".obf-figure.html\";",
+          "insert": [
+            "  const MINIAPP_FRAME_PAGE = \".obf-miniapp-frame.html\";",
+            "  const MINIAPP_FRAME_CSP = \"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data: https:; style-src 'unsafe-inline' blob: data: https:; img-src 'self' blob: data: https:; font-src 'self' data: https:; connect-src 'self' blob: data: https:; media-src blob: data: https:; worker-src blob:; frame-src blob: data:; object-src 'none'; base-uri 'self' blob: data:; form-action 'none'; frame-ancestors 'self'\";",
+            "  const MINIAPP_FRAME_HTML = \"<!doctype html>\\n<html lang=\\\"en\\\">\\n<head>\\n<meta charset=\\\"utf-8\\\">\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width,initial-scale=1\\\">\\n<style>html,body,iframe{margin:0;padding:0;width:100%;height:100%;border:0;overflow:hidden;display:block;background:transparent}</style>\\n</head>\\n<body>\\n<iframe id=\\\"app\\\"></iframe>\\n<script>\\n(function(){\\n  var ch = decodeURIComponent((location.hash || \\\"\\\").replace(/^#/, \\\"\\\"));\\n  var app = document.getElementById(\\\"app\\\");\\n  var innerPort = null;\\n  var pendingToInner = [];\\n  var lastRenderSeq = 0;\\n  function flushInner() {\\n    if (!innerPort) return;\\n    while (pendingToInner.length) innerPort.postMessage(pendingToInner.shift());\\n  }\\n  function injectBeforeHead(html, prefix) {\\n    var m = /^\\\\s*<!doctype[^>]*>/i.exec(html);\\n    var doc = m ? m[0] : \\\"\\\";\\n    return doc + prefix + html.slice(doc.length);\\n  }\\n  function safeScript(code) {\\n    return \\\"<script>\\\" + String(code).replace(/<\\\\/script/gi, \\\"<\\\\\\\\/script\\\") + \\\"<\\\\/script>\\\";\\n  }\\n  window.addEventListener(\\\"message\\\", function(ev) {\\n    var d = ev.data;\\n    if (typeof d === \\\"string\\\") { try { d = JSON.parse(d); } catch (e) { return; } }\\n    if (!d || typeof d !== \\\"object\\\") return;\\n    if (d.__obfSpaceHost === ch) {\\n      if (d.type === \\\"render\\\" && typeof d.html === \\\"string\\\") {\\n        lastRenderSeq += 1;\\n        var seq = lastRenderSeq;\\n        if (innerPort) { try { innerPort.close(); } catch (e) {} innerPort = null; }\\n        var preShim = \\\"(function(){\\\"\\n          + \\\"var ch=\\\" + JSON.stringify(ch) + \\\",seq=\\\" + seq + \\\",host=window.parent;\\\"\\n          + \\\"var mc=new MessageChannel(),q=[];\\\"\\n          + \\\"mc.port1.onmessage=function(e){if(window.__obfSpaceDeliver)window.__obfSpaceDeliver(e.data);else q.push(e.data);};\\\"\\n          + \\\"window.nsh={postMessage:function(x){try{host.postMessage({__obfSpaceInner:ch,seq:seq,data:String(x)},'*');}catch(e){}}};\\\"\\n          + \\\"window.__obfSpaceInnerReady=function(){\\\"\\n          + \\\"while(q.length&&window.__obfSpaceDeliver)window.__obfSpaceDeliver(q.shift());\\\"\\n          + \\\"try{host.postMessage({__obfSpaceInnerReady:ch,seq:seq},'*',[mc.port2]);}catch(e){}\\\"\\n          + \\\"};\\\"\\n          + \\\"})();\\\";\\n        var postShim = \\\"window.__obfSpaceInnerReady&&window.__obfSpaceInnerReady();\\\";\\n        var prefix = safeScript(preShim) + safeScript(d.shim || \\\"\\\") + safeScript(postShim);\\n        app.onload = function() {\\n          if (seq !== lastRenderSeq) return;\\n          try { window.parent.postMessage({ __obfSpaceHost: ch, type: \\\"loaded\\\" }, \\\"*\\\"); } catch (e) {}\\n        };\\n        app.srcdoc = injectBeforeHead(d.html, prefix);\\n      } else if (d.type === \\\"deliver\\\") {\\n        if (innerPort) innerPort.postMessage(d.message);\\n        else if (pendingToInner.length < 128) pendingToInner.push(d.message);\\n      }\\n      return;\\n    }\\n    if (d.__obfSpaceInnerReady === ch && d.seq === lastRenderSeq && ev.ports && ev.ports[0]) {\\n      innerPort = ev.ports[0];\\n      flushInner();\\n      return;\\n    }\\n    if (d.__obfSpaceInner === ch && d.seq === lastRenderSeq) {\\n      try { window.parent.postMessage({ __obfSpaceHost: ch, type: \\\"message\\\", data: String(d.data) }, \\\"*\\\"); } catch (e) {}\\n    }\\n  });\\n  try { window.parent.postMessage({ __obfSpaceHost: ch, type: \\\"ready\\\" }, \\\"*\\\"); } catch (e) {}\\n})();\\n</script>\\n</body>\\n</html>\";"
+          ]
+        },
+        {
+          "file": "web/ui-loader.js",
+          "head": "      const compat = parsed.path === CONTROLLER_PAGE && navigation;",
+          "replacement": "      if (parsed.path === MINIAPP_FRAME_PAGE) {\n        return new Response(MINIAPP_FRAME_HTML, {\n          status: 200,\n          headers: {\n            ...servedHeaders(MINIAPP_FRAME_PAGE),\n            \"Content-Type\": \"text/html; charset=utf-8\",\n            \"Content-Security-Policy\": MINIAPP_FRAME_CSP,\n            \"Cache-Control\": \"no-store\",\n          },\n        });\n      }\n      const compat = parsed.path === CONTROLLER_PAGE && navigation;"
+        },
+        {
+          "file": "web/ui-loader.js",
+          "head": "      if (event.request.mode === \"navigate\" && parsed.path !== REALM_PAGE && parsed.path !== FIGURE_PAGE) {",
+          "replacement": "      if (event.request.mode === \"navigate\" && parsed.path !== REALM_PAGE && parsed.path !== FIGURE_PAGE && parsed.path !== MINIAPP_FRAME_PAGE) {"
+        },
+        {
+          "file": "web/ui-loader.js",
+          "after": "    REALM_PAGE,",
+          "insert": [
+            "    MINIAPP_FRAME_PAGE,"
+          ]
+        },
+        {
+          "file": "src/ui/miniAppFrame.tsx",
+          "head": "function webHostContext(): { win: BrowserHostWindow; origin: string } | null {\n  if (platform.os !== \"web\") return null;\n  const win = (globalThis as { window?: BrowserHostWindow }).window;\n  if (!win) return null;\n  try {\n    const host = win.parent && win.parent !== win ? win.parent : win;\n    const origin = (host.location?.origin ?? \"\").replace(/\\/+$/, \"\");\n    if (\n      typeof host.addEventListener === \"function\"\n      && /^https?:\\/\\/[^/\\s]+$/i.test(origin)\n      && !(host.location?.pathname ?? \"\").startsWith(\"/app/\")\n    ) {\n      return { win: host, origin };\n    }\n  } catch {\n    return null;\n  }\n  return null;\n}",
+          "replacement": "const MINIAPP_FRAME_DOT_PAGE = \".obf-miniapp-frame.html\";\n\nfunction webHostContext(): { win: BrowserHostWindow; origin: string; pathname: string } | null {\n  if (platform.os !== \"web\") return null;\n  const win = (globalThis as { window?: BrowserHostWindow }).window;\n  if (!win) return null;\n  try {\n    const host = win.parent && win.parent !== win ? win.parent : win;\n    const origin = (host.location?.origin ?? \"\").replace(/\\/+$/, \"\");\n    if (typeof host.addEventListener === \"function\" && /^https?:\\/\\/[^/\\s]+$/i.test(origin)) {\n      return { win: host, origin, pathname: host.location?.pathname ?? \"\" };\n    }\n  } catch {\n    return null;\n  }\n  return null;\n}\n\nfunction webMiniAppFrameUrl(origin: string, pathname: string, channelId: string): string {\n  const bundle = /^(.*\\/)b\\/([0-9a-f]{64})(?:\\/|$)/.exec(pathname);\n  const hash = encodeURIComponent(channelId);\n  if (bundle) return `${origin}${bundle[1]}b/${bundle[2]}/${MINIAPP_FRAME_DOT_PAGE}#${hash}`;\n  return `${origin}/obp/miniapp-frame.html#${hash}`;\n}"
+        },
+        {
+          "file": "src/ui/miniAppFrame.tsx",
+          "head": "  hostWin: BrowserHostWindow;\n  hostOrigin: string;\n}) {",
+          "replacement": "  hostWin: BrowserHostWindow;\n  hostOrigin: string;\n  hostPathname: string;\n}) {"
+        },
+        {
+          "file": "src/ui/miniAppFrame.tsx",
+          "after": "  const channelId = `obf-space-${++nextWebFrameChannelId}-${Math.random().toString(36).slice(2, 8)}`;",
+          "insert": [
+            "  const frameSrc = webMiniAppFrameUrl(props.hostOrigin, props.hostPathname, channelId);"
+          ]
+        },
+        {
+          "file": "src/ui/miniAppFrame.tsx",
+          "head": "      src={`${props.hostOrigin}/obp/miniapp-frame.html#${encodeURIComponent(channelId)}`}",
+          "replacement": "      src={frameSrc}"
+        },
+        {
+          "file": "src/ui/miniAppFrame.tsx",
+          "head": "              hostWin={ctx().win}\n              hostOrigin={ctx().origin}",
+          "replacement": "              hostWin={ctx().win}\n              hostOrigin={ctx().origin}\n              hostPathname={ctx().pathname}"
         }
       ]
     },

@@ -59,7 +59,14 @@ export function installOpenAlgoDependencies(project, environment) {
   const overridesPath = join(root, 'uv-overrides.txt');
   writeFileSync(overridesPath, 'protobuf==6.33.5\ncachetools==7.1.7\nsetuptools==84.1.0\n', 'utf8');
   try {
-    run('uv', ['pip', 'install', '--python', pyExe, '--break-system-packages', '--overrides', overridesPath, '.', 'tqsdk==3.10.6', 'gm==3.0.185'], source, environment);
+    run('uv', ['pip', 'install', '--python', pyExe, '--break-system-packages', '--overrides', overridesPath, '.', 'tqsdk==3.10.6', 'gm==3.0.185'], source, {
+      ...environment,
+      UV_DEFAULT_INDEX: environment.UV_DEFAULT_INDEX || 'https://mirrors.aliyun.com/pypi/simple/',
+      UV_INDEX: environment.UV_INDEX || 'https://pypi.org/simple/',
+      UV_INDEX_STRATEGY: 'unsafe-best-match',
+      UV_HTTP_TIMEOUT: '60',
+      UV_HTTP_RETRIES: '5',
+    });
   } finally {
     rmSync(overridesPath, { force: true });
   }
@@ -367,7 +374,7 @@ export function inlineOpenAlgoMiniAppBundle() {
   writeFileSync(stylePath, readFileSync(stylePath, 'utf8') + '\n' + css + '\n', 'utf8');
   const uiPath = join(assetsDir, 'ui.js');
   const bundle = readFileSync(join(dist, 'ui.js'), 'utf8');
-  writeFileSync(uiPath, bundle, 'utf8');
+  writeFileSync(uiPath, bundle.replace(/<\/script/gi, '<\\/script'), 'utf8');
   rmSync(dist, { recursive: true, force: true });
   writeSeedStamp([
     { label: 'bundle-assets', dir: assetsDir },
