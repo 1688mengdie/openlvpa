@@ -33,7 +33,7 @@ window.app.call('http', params)   ← 宿主原生 RPC 桥（bridge_builder.rs�
 
 - **请求拦截在 `entry.tsx`**：合成后内联进 `ui.js` 的前端 React bundle 覆写了 `window.fetch`（及 `BridgeXHR`、`BridgeEventSource`、`BridgeWebSocket`）。凡以 `/` 开头的相对路径、`about:` 或回环 host（`localhost`、`127.0.0.1` 等）的请求，全部改走 `window.app.call('http', params)`。非回环的外部网络请求才走原生 `fetch`。
 - **认证参数显式传递**：前端 `apiClient` 与业务请求按上游原生方式从 `useAuthStore.apiKey` 显式带 `apikey`；`AuthSync`/`syncBrokerSession` 从 `/auth/session-status` 同步会话 `api_key` 到 store。`worker.js` 只负责维护会话 Cookie jar、`/auth/csrf-token` 与 `X-CSRFToken` 头（CSRF 失败自动重试 1 次）以及最多 3 跳的同源 30x 跟随（`redirect: 'manual'`，跨源 302 不跟随而是把 `location` 返回前端），不修改请求体里的 `apikey`。
-- **代连在宿主 `worker.js`**：`worker.js` 的 `flaskPort()` 依次检查 `openalgo-runtime.json` 的 `port`、`.env` 的 `FLASK_PORT` 与候选端口，并 GET `/health/status` 校验返回 JSON 的 `serviceId === 'openalgo'`，确保连的是本机这个 OpenAlgo 实例而不是其它程序占用的端口。找到后由桌面机上的 Node worker 在回环内访问它，把结果通过 RPC 原路返回给前端。
+- **代连在宿主 `worker.js`**：`worker.js` 的 `flaskPort()` 只读取 `<MiniApp根>/openalgo-runtime.json`，要求 `status === 'ready'`、`port` 为 `1..65535` 合法端口、`supervisor_pid` 与 `child_pid` 两个进程均存活且互不相同、系统 TCP 监听表中监听该端口的 PID 等于 `child_pid`，并请求 `http://127.0.0.1:<port>/health/status` 确认 HTTP 状态码为 `200` 或 `503` 且返回 JSON 的 `serviceId === 'openalgo'`（上游业务健康 `fail` 时也返回带 `serviceId` 的 503，仍属本实例存活）。全部通过后缓存 2000ms 并在回环代连，不回退 `.env` 的 `FLASK_PORT` 或默认端口，确保连的是本释放目录这个后端实例而不是其它独立安装或占端口的程序。
 - **端口归桌面宿主解析**：远端页面从不读取或拼接桌面回环端口去自己连接，所以即便后端端口每次重启都变、或者端口顺延，桌面 `srcdoc` 与远端浏览器都照常工作。
 
 ## 2. 在 NSH 桌面与远控客户端中打开同一个 OpenAlgo MiniApp

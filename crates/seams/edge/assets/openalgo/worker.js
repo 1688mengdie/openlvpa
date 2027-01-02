@@ -1,10 +1,11 @@
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const RUNTIME_FILE = path.join(ROOT_DIR, 'openalgo-runtime.json');
 const DOCS_DIR = path.join(ROOT_DIR, 'app', 'docs');
+const NETSTAT_EXE = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'netstat.exe');
 const cookies = new Map();
 const controllers = new Map();
 const docCache = new Map();
@@ -14,6 +15,8 @@ let csrfCache = { cookie: '', token: '' };
 let sessionCookieGen = 0;
 let runtimeCache = { value: null, expiresAt: 0 };
 let flaskCache = { port: 0, expiresAt: 0 };
+let tcpCache = { map: new Map(), expiresAt: 0 };
+let tcpInflight = null;
 
 function runtimeInfo(fresh = false) {
   if (!fresh && runtimeCache.value && Date.now() < runtimeCache.expiresAt) return runtimeCache.value;
@@ -49,7 +52,7 @@ function pidAlive(pid) {
 async function isOpenAlgo(port) {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/health/status`, { signal: AbortSignal.timeout(800) });
-    if (res.status !== 200) return false;
+    if (res.status !== 200 && res.status !== 503) return false;
     const body = await res.json();
     return !!body && body.serviceId === 'openalgo';
   } catch {
@@ -57,13 +60,62 @@ async function isOpenAlgo(port) {
   }
 }
 
+function parseTcpListeners(text) {
+  const map = new Map();
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const cols = line.trim().split(/\s+/);
+    if (cols.length < 5 || cols[0] !== 'TCP' || cols[3] !== 'LISTENING') continue;
+    const m = /:(\d+)$/.exec(cols[1]);
+    const pid = Number(cols[4]);
+    if (!m || !Number.isInteger(pid) || pid <= 0) continue;
+    const port = Number(m[1]);
+    if (!map.has(port)) map.set(port, new Set());
+    map.get(port).add(pid);
+  }
+  return map;
+}
+
+function listeningPidsForPort(port) {
+  if (Date.now() < tcpCache.expiresAt) return Promise.resolve(tcpCache.map.get(port) || new Set());
+  if (!tcpInflight) {
+    tcpInflight = new Promise((resolve) => {
+      let child = null;
+      let settled = false;
+      const done = (map) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        tcpInflight = null;
+        if (map) tcpCache = { map, expiresAt: Date.now() + 2000 };
+        resolve(map || new Map());
+      };
+      const timer = setTimeout(() => {
+        try { if (child) child.kill(); } catch {}
+        done(null);
+      }, 1500);
+      timer.unref?.();
+      try {
+        child = execFile(NETSTAT_EXE, ['-ano', '-p', 'TCP'], { windowsHide: true, timeout: 1500, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+          done(err ? null : parseTcpListeners(stdout));
+        });
+      } catch {
+        done(null);
+      }
+    });
+  }
+  return tcpInflight.then((map) => map.get(port) || new Set());
+}
+
 async function flaskPort(forceRefresh = false) {
   if (!forceRefresh && flaskCache.expiresAt && Date.now() < flaskCache.expiresAt) return flaskCache.port;
   const info = runtimeInfo(forceRefresh);
   const port = validPort(info.port);
+  const supervisorPid = Number(info.supervisor_pid);
+  const childPid = Number(info.child_pid);
   let ok = false;
-  if (info.status === 'ready' && port && (pidAlive(Number(info.supervisor_pid)) || pidAlive(Number(info.child_pid)))) {
-    ok = await isOpenAlgo(port);
+  if (info.status === 'ready' && port && pidAlive(supervisorPid) && pidAlive(childPid) && supervisorPid !== childPid) {
+    const owners = await listeningPidsForPort(port);
+    if (owners.has(childPid)) ok = await isOpenAlgo(port);
   }
   flaskCache = { port: ok ? port : 0, expiresAt: Date.now() + 2000 };
   return ok ? port : 0;
@@ -435,43 +487,10 @@ async function ensureBackend() {
   return { ok: false, starting: true };
 }
 
-async function stopBackend() {
-  flaskCache = { port: 0, expiresAt: 0 };
-  try {
-    const pyExe = path.join(ROOT_DIR, 'python', 'python.exe');
-    const stopScript = path.join(ROOT_DIR, 'openalgo_stop.py');
-    return await new Promise((resolve) => {
-      let child;
-      try {
-        child = spawn(pyExe, [stopScript], { cwd: ROOT_DIR, windowsHide: true, stdio: 'ignore' });
-      } catch (e) {
-        resolve({ ok: false, error: String(e && e.message || e) });
-        return;
-      }
-      let settled = false;
-      const finish = (val) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(val);
-      };
-      const timer = setTimeout(() => {
-        try { child.kill(); } catch {}
-        finish({ ok: false, error: 'stop timeout' });
-      }, 25000);
-      child.on('error', (e) => finish({ ok: false, error: String(e && e.message || e) }));
-      child.on('close', (code) => finish({ ok: code === 0, exitCode: code }));
-    });
-  } finally {
-    lastSpawnAt = 0;
-  }
-}
-
 module.exports = {
   http,
   doc,
   ensureBackend,
-  stopBackend,
   backendInfo,
   wsOpen,
   wsSend,

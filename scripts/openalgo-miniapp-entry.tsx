@@ -991,7 +991,9 @@ const Host = () => {
     const check = () => call('http', { method: 'GET', path: '/health/status', timeoutMs: 4000 })
       .then((r: any) => {
         if (cancelled) return;
-        if (r && r.status === 200) { everReady = true; setBackendState('ready'); }
+        let parsed: any = null;
+        try { parsed = r && typeof r.body === 'string' ? JSON.parse(r.body) : r?.body; } catch { parsed = null; }
+        if ((r?.status === 200 || r?.status === 503) && parsed && parsed.serviceId === 'openalgo') { everReady = true; setBackendState('ready'); }
         else { setBackendState(everReady ? 'offline' : 'starting'); ensure(); }
       })
       .catch(() => {

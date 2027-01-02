@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 import traceback
+import urllib.error
 import urllib.request
 from ctypes import wintypes
 from pathlib import Path
@@ -83,6 +84,26 @@ k32.CreateMutexW.restype = ctypes.c_void_p
 k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, wintypes.DWORD]
 k32.WaitForSingleObject.restype = wintypes.DWORD
 k32.ReleaseMutex.argtypes = [ctypes.c_void_p]
+k32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+k32.GetExitCodeProcess.restype = wintypes.BOOL
+k32.QueryFullProcessImageNameW.argtypes = [
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    wintypes.LPWSTR,
+    ctypes.POINTER(wintypes.DWORD),
+]
+k32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+
+iphlpapi = ctypes.WinDLL("iphlpapi", use_last_error=True)
+iphlpapi.GetExtendedTcpTable.argtypes = [
+    ctypes.c_void_p,
+    ctypes.POINTER(wintypes.DWORD),
+    wintypes.BOOL,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    wintypes.DWORD,
+]
+iphlpapi.GetExtendedTcpTable.restype = wintypes.DWORD
 
 
 def _env_value(line):
@@ -175,15 +196,7 @@ def run_mcp(mcpserver_arg):
             port = cand
     except Exception:
         port = None
-    online = False
-    if port is not None:
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health/status", timeout=2) as resp:
-                if resp.status == 200:
-                    body = json.loads(resp.read().decode("utf-8", "replace"))
-                    online = isinstance(body, dict) and body.get("serviceId") == "openalgo"
-        except Exception:
-            online = False
+    online = port is not None and healthy(port)
     if not online or port is None:
         sys.stderr.write(
             "OpenAlgo 后端未在运行时记录端口上线，请先打开 OpenAlgo MiniApp 待后端启动后再重连 MCP。OpenAlgo backend is offline on the runtime port; open the MiniApp and retry MCP connection.\n"
@@ -249,28 +262,102 @@ def prepare_runtime():
     ensure_keys()
 
 
-def healthy(port):
+def probe(port, timeout=1.5):
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health/status", timeout=1) as resp:
-            if resp.status != 200:
-                return False
-            body = json.loads(resp.read().decode("utf-8", "replace"))
-            return isinstance(body, dict) and body.get("serviceId") == "openalgo"
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health/status", timeout=timeout) as resp:
+            status = resp.status
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        try:
+            raw = exc.read()
+        finally:
+            exc.close()
     except Exception:
         return False
+    if status not in (200, 503):
+        return False
+    try:
+        body = json.loads(raw.decode("utf-8", "replace"))
+    except Exception:
+        return False
+    return isinstance(body, dict) and body.get("serviceId") == "openalgo"
+
+
+def healthy(port):
+    return probe(port)
+
+
+def pid_image_matches(pid):
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    hproc = k32.OpenProcess(0x1000, False, pid)
+    if not hproc:
+        return False
+    try:
+        code = wintypes.DWORD(0)
+        if not k32.GetExitCodeProcess(hproc, ctypes.byref(code)) or code.value != 259:
+            return False
+        buf = ctypes.create_unicode_buffer(1024)
+        size = wintypes.DWORD(len(buf))
+        if not k32.QueryFullProcessImageNameW(hproc, 0, buf, ctypes.byref(size)):
+            return False
+        got = os.path.normcase(os.path.normpath(buf.value[: size.value]))
+        want = os.path.normcase(os.path.normpath(str(py_exe)))
+        return got == want
+    except Exception:
+        return False
+    finally:
+        k32.CloseHandle(hproc)
+
+
+def listening_pids(port):
+    if not isinstance(port, int) or isinstance(port, bool) or not (0 < port <= 65535):
+        return None
+    try:
+        size = wintypes.DWORD(0)
+        ret = iphlpapi.GetExtendedTcpTable(None, ctypes.byref(size), False, 2, 3, 0)
+        if ret not in (0, 122) or size.value < 4:
+            return None
+        buf = (ctypes.c_byte * size.value)()
+        ret = iphlpapi.GetExtendedTcpTable(buf, ctypes.byref(size), False, 2, 3, 0)
+        if ret != 0:
+            return None
+        count = wintypes.c_ulong.from_address(ctypes.addressof(buf)).value
+        base = ctypes.addressof(buf) + ctypes.sizeof(wintypes.DWORD)
+        row_size = 6 * ctypes.sizeof(wintypes.DWORD)
+        pids = set()
+        for i in range(count):
+            row = base + i * row_size
+            if wintypes.c_ulong.from_address(row).value != 2:
+                continue
+            raw_port = wintypes.c_ulong.from_address(row + 8).value
+            local_port = ((raw_port & 0xFF) << 8) | ((raw_port >> 8) & 0xFF)
+            if local_port == port:
+                pids.add(int(wintypes.c_ulong.from_address(row + 20).value))
+        return pids
+    except Exception:
+        return None
+
+
+def _valid_pid(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
 def write_runtime(payload):
+    tmp = runtime_file.with_name(f"openalgo-runtime.{os.getpid()}.json.tmp")
     try:
-        merged = json.loads(runtime_file.read_text(encoding="utf-8"))
-    except Exception:
-        merged = {}
-    if not isinstance(merged, dict):
-        merged = {}
-    merged.update(payload)
-    tmp = runtime_file.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(merged), encoding="utf-8")
-    os.replace(tmp, runtime_file)
+        try:
+            merged = json.loads(runtime_file.read_text(encoding="utf-8"))
+        except Exception:
+            merged = {}
+        if not isinstance(merged, dict):
+            merged = {}
+        merged.update(payload)
+        tmp.write_text(json.dumps(merged), encoding="utf-8")
+        os.replace(tmp, runtime_file)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def run_child(port):
@@ -303,7 +390,7 @@ def _clean_child_env(env):
     return cleaned
 
 
-def supervise(port, host_pid, job_full_name):
+def supervise(port, host_pid, job_full_name, inst_token):
     print("完整源码 (AGPL-3.0): https://github.com/1688mengdie/openlvpa", flush=True)
     if not job_full_name.startswith("Local\\OpenLVPA.OpenAlgo."):
         sys.stderr.write("OPENALGO_INVALID_JOB_NAME\n")
@@ -360,6 +447,7 @@ def supervise(port, host_pid, job_full_name):
                         "port": port,
                         "job_name": job_full_name,
                         "status": "ready",
+                        "token": inst_token,
                     }
                 )
                 ready = True
@@ -389,7 +477,7 @@ def supervise(port, host_pid, job_full_name):
                     pass
         try:
             cur = json.loads(runtime_file.read_text(encoding="utf-8"))
-            if cur.get("supervisor_pid") == os.getpid():
+            if cur.get("token") == inst_token and inst_token:
                 runtime_file.unlink(missing_ok=True)
         except Exception:
             pass
@@ -415,14 +503,29 @@ def run_stop(timeout_s=25):
         return False
 
 
+def runtime_owns_port(info):
+    if not isinstance(info, dict) or info.get("status") != "ready":
+        return False
+    port = info.get("port")
+    supervisor_pid = info.get("supervisor_pid")
+    child_pid = info.get("child_pid")
+    if not _valid_pid(supervisor_pid) or not _valid_pid(child_pid):
+        return False
+    if not pid_image_matches(supervisor_pid) or not pid_image_matches(child_pid):
+        return False
+    owners = listening_pids(port)
+    if not owners or child_pid not in owners:
+        return False
+    return healthy(port)
+
+
 def running_backend():
     try:
         data = json.loads(runtime_file.read_text(encoding="utf-8"))
     except Exception:
         return None
-    port = data.get("port")
-    if isinstance(port, int) and 0 < port <= 65535 and healthy(port):
-        return port
+    if runtime_owns_port(data):
+        return data["port"]
     return None
 
 
@@ -445,14 +548,12 @@ def launch():
         try:
             cur = json.loads(runtime_file.read_text(encoding="utf-8"))
             cur_port = cur.get("port")
-            cur_pid = int(cur.get("supervisor_pid") or 0)
-            hproc = k32.OpenProcess(0x1000, False, cur_pid) if cur_pid > 0 else None
-            if hproc:
-                k32.CloseHandle(hproc)
+            cur_pid = cur.get("supervisor_pid")
             if (
                 cur.get("status") == "starting"
-                and hproc
+                and pid_image_matches(cur_pid)
                 and isinstance(cur_port, int)
+                and not isinstance(cur_port, bool)
                 and 0 < cur_port <= 65535
                 and time.time() - runtime_file.stat().st_mtime < 90
             ):
@@ -473,11 +574,13 @@ def launch():
         align_host_env(port)
         host_pid = int(os.environ.get("OPENLVPA_HOST_PID") or 0)
         full_job_name = f"{base_job_name}.{secrets.token_hex(8)}"
+        inst_token = secrets.token_hex(16)
+        write_runtime({"port": port, "job_name": full_job_name, "status": "starting", "token": inst_token, "started_at": time.time()})
         logs_dir = runtime_dir / "logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         with open(logs_dir / "supervisor.log", "ab") as sup_log:
             proc = subprocess.Popen(
-                [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--supervise", str(port), str(host_pid), full_job_name],
+                [str(py_exe), "-X", "utf8", str(Path(__file__).resolve()), "--supervise", str(port), str(host_pid), full_job_name, inst_token],
                 cwd=str(runtime_dir),
                 stdin=subprocess.DEVNULL,
                 stdout=sup_log,
@@ -485,7 +588,12 @@ def launch():
                 close_fds=True,
                 creationflags=_CREATE_NO_WINDOW,
             )
-        write_runtime({"port": port, "supervisor_pid": proc.pid, "job_name": full_job_name, "status": "starting", "started_at": time.time()})
+        try:
+            cur = json.loads(runtime_file.read_text(encoding="utf-8"))
+        except Exception:
+            cur = {}
+        if isinstance(cur, dict) and cur.get("token") == inst_token and cur.get("status") == "starting":
+            write_runtime({"supervisor_pid": proc.pid, "port": port, "job_name": full_job_name, "status": "starting", "token": inst_token})
         print(json.dumps({"port": port}), flush=True)
         return 0
     finally:
@@ -501,7 +609,7 @@ if __name__ == "__main__":
         run_child(int(sys.argv[2]))
         sys.exit(0)
     if len(sys.argv) >= 2 and sys.argv[1] == "--supervise":
-        if len(sys.argv) < 5:
+        if len(sys.argv) < 6:
             sys.exit(1)
-        sys.exit(supervise(int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]))
+        sys.exit(supervise(int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], sys.argv[5]))
     sys.exit(launch())
