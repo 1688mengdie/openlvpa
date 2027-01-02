@@ -426,7 +426,6 @@ async function ensureBackend() {
         env: {
           ...process.env,
           OPENLVPA_HOST_PID: String(process.ppid),
-          OPENLVPA_WORKER_PID: String(process.pid),
         },
       });
       child.on('error', () => {});
@@ -436,10 +435,43 @@ async function ensureBackend() {
   return { ok: false, starting: true };
 }
 
+async function stopBackend() {
+  flaskCache = { port: 0, expiresAt: 0 };
+  try {
+    const pyExe = path.join(ROOT_DIR, 'python', 'python.exe');
+    const stopScript = path.join(ROOT_DIR, 'openalgo_stop.py');
+    return await new Promise((resolve) => {
+      let child;
+      try {
+        child = spawn(pyExe, [stopScript], { cwd: ROOT_DIR, windowsHide: true, stdio: 'ignore' });
+      } catch (e) {
+        resolve({ ok: false, error: String(e && e.message || e) });
+        return;
+      }
+      let settled = false;
+      const finish = (val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(val);
+      };
+      const timer = setTimeout(() => {
+        try { child.kill(); } catch {}
+        finish({ ok: false, error: 'stop timeout' });
+      }, 25000);
+      child.on('error', (e) => finish({ ok: false, error: String(e && e.message || e) }));
+      child.on('close', (code) => finish({ ok: code === 0, exitCode: code }));
+    });
+  } finally {
+    lastSpawnAt = 0;
+  }
+}
+
 module.exports = {
   http,
   doc,
   ensureBackend,
+  stopBackend,
   backendInfo,
   wsOpen,
   wsSend,
