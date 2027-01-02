@@ -200,19 +200,32 @@ function patchOpenAlgoNativeDataRoutes(app) {
     'const FALLBACK_EXCHANGES = [\'NSE\', \'BSE\', \'NFO\', \'BFO\', \'CDS\', \'MCX\', \'CRYPTO\', \'SH\', \'SZ\', \'BJ\', \'SHFE\', \'DCE\', \'CZCE\', \'CFFEX\', \'INE\', \'GFEX\']',
   );
   replaceOnce(
-    'utils/broker_keys.py',
-    '    return broker_type(broker) == "crypto"\n',
-    '    return broker_type(broker) == "crypto" or broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes")\n',
+    'services/flow_node_contracts.py',
+    'DERIVATIVE_EXCHANGES = frozenset({"NFO", "BFO", "CDS", "BCD", "MCX", "NCDEX", "NCO"})',
+    'DERIVATIVE_EXCHANGES = frozenset({"NFO", "BFO", "CDS", "BCD", "MCX", "NCDEX", "NCO", "SHFE", "DCE", "CZCE", "CFFEX", "INE", "GFEX"})',
   );
   replaceOnce(
-    'utils/session.py',
-    '    return broker_type(logged_in_broker()) == "crypto"\n',
-    '    return broker_type(logged_in_broker()) == "crypto" or logged_in_broker() in ("cngm", "cntqsdk", "cnhistory", "cnquotes")\n',
+    'frontend/src/lib/flow/constants.ts',
+    "  { value: 'CRYPTO', label: 'CRYPTO' },\n] as const",
+    "  { value: 'CRYPTO', label: 'CRYPTO' },\n"
+    + "  { value: 'SH', label: 'SH' },\n  { value: 'SZ', label: 'SZ' },\n  { value: 'BJ', label: 'BJ' },\n"
+    + "  { value: 'SHFE', label: 'SHFE' },\n  { value: 'DCE', label: 'DCE' },\n  { value: 'CZCE', label: 'CZCE' },\n"
+    + "  { value: 'CFFEX', label: 'CFFEX' },\n  { value: 'INE', label: 'INE' },\n  { value: 'GFEX', label: 'GFEX' },\n] as const",
   );
   replaceOnce(
-    'utils/session.py',
-    '    if crypto_login or is_session_expiry_disabled():\n',
-    '    if crypto_login or broker in ("cngm", "cntqsdk", "cnhistory", "cnquotes") or is_session_expiry_disabled():\n',
+    'frontend/src/lib/flow/constants.ts',
+    "export const DERIVATIVE_EXCHANGES = new Set<string>([\n  'NFO',\n  'BFO',\n  'CDS',\n  'BCD',\n  'MCX',\n  'NCDEX',\n  'NCO',\n])",
+    "export const DERIVATIVE_EXCHANGES = new Set<string>([\n  'NFO',\n  'BFO',\n  'CDS',\n  'BCD',\n  'MCX',\n  'NCDEX',\n  'NCO',\n  'SHFE',\n  'DCE',\n  'CZCE',\n  'CFFEX',\n  'INE',\n  'GFEX',\n])",
+  );
+  replaceOnce(
+    'database/historify_db.py',
+    'from utils import real_threading\n',
+    'from utils import real_threading\nfrom utils.constants import VALID_EXCHANGES\n',
+  );
+  replaceOnce(
+    'database/historify_db.py',
+    'SUPPORTED_EXCHANGES = [\n    "NSE", "BSE", "NFO", "BFO", "MCX", "CDS", "BCD", "NCO",\n    "NSE_INDEX", "BSE_INDEX", "MCX_INDEX", "GLOBAL_INDEX",\n    "CRYPTO",\n]\n',
+    'SUPPORTED_EXCHANGES = list(VALID_EXCHANGES)\n',
   );
   replaceOnce(
     'database/market_calendar_db.py',

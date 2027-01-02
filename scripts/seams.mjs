@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import {
   REPOSITORY_ROOT,
@@ -134,8 +134,44 @@ function seamChanges(rows) {
   return changes;
 }
 
+function readSeamConstant(source) {
+  const withoutContinuations = source.replace(/\\\r?\n\s*/g, ' ');
+  const parts = [...withoutContinuations.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+  const value = parts.join('');
+  if (!value) throw new Error('empty http.rs constant');
+  return value;
+}
+
+function materializeMiniAppFramePage() {
+  const httpRsPath = join(seamRoot(), 'src/crates/adapters/obp/src/server/http.rs');
+  const httpRs = readFileSync(httpRsPath, 'utf8').replace(/\r\n/g, '\n');
+  const cspMatch = httpRs.match(/const MINIAPP_FRAME_CSP:\s*&str\s*=\s*([\s\S]*?)"\s*;/);
+  const htmlMatch = httpRs.match(/const MINIAPP_FRAME_HTML:\s*&str\s*=\s*r#"([\s\S]*?)"#\s*;/);
+  if (!cspMatch || !htmlMatch) throw new Error(`cannot extract MINIAPP_FRAME_CSP/HTML from ${httpRsPath}`);
+  const csp = readSeamConstant(cspMatch[1]);
+  const html = htmlMatch[1];
+  if (!csp.includes('unsafe-inline') || !html.startsWith('<!doctype html>')) {
+    throw new Error('unexpected MINIAPP_FRAME_CSP/HTML shape in http.rs');
+  }
+  const loaderPath = join(seamRoot(), 'src/nsh-ui/web/ui-loader.js');
+  const loader = readFileSync(loaderPath, 'utf8');
+  for (const [re, replacement, marker] of [
+    [/^  const MINIAPP_FRAME_CSP = .*;$/m, `  const MINIAPP_FRAME_CSP = ${JSON.stringify(csp)};`, '/*LVPA_HTTP_RS_MINIAPP_FRAME_CSP*/'],
+    [/^  const MINIAPP_FRAME_HTML = .*;$/m, `  const MINIAPP_FRAME_HTML = ${JSON.stringify(html)};`, '/*LVPA_HTTP_RS_MINIAPP_FRAME_HTML*/'],
+  ]) {
+    if (loader.split(re).length - 1 !== 1 || !loader.includes(marker)) {
+      throw new Error(`ui-loader.js placeholder missing or not unique: ${marker}`);
+    }
+  }
+  const next = loader
+    .replace(/^  const MINIAPP_FRAME_CSP = .*;$/m, `  const MINIAPP_FRAME_CSP = ${JSON.stringify(csp)};`)
+    .replace(/^  const MINIAPP_FRAME_HTML = .*;$/m, `  const MINIAPP_FRAME_HTML = ${JSON.stringify(html)};`);
+  writeFileSync(loaderPath, next, 'utf8');
+}
+
 export function applySeams(environment = process.env) {
   const { tool, rewrite } = laidRewrite(environment);
   const changes = seamChanges(seamRows());
   standRun(rewrite, ['apply', seamRoot(), SEAM_CARD, changes], { cwd: tool, environment });
+  materializeMiniAppFramePage();
 }

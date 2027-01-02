@@ -3,6 +3,16 @@ import { createRoot } from 'react-dom/client';
 import './src/index.css';
 import ROWS from './.miniapp-locales-data';
 import { LocaleContext } from 'virtual:openalgo-i18n';
+import App from './src/App.tsx';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { installGlobalErrorReporter } from '@/utils/errorReporter';
+import { showScrollbarsInUse } from '@/lib/scrollbars';
+import { syncBrokerSession } from '@/components/auth/AuthSync';
+import { useAuthStore } from '@/stores/authStore';
+import { useBrokerStore } from '@/stores/brokerStore';
+
+installGlobalErrorReporter();
+showScrollbarsInUse();
 
 const w = globalThis as any;
 const BASE = 'http://127.0.0.1/';
@@ -24,7 +34,6 @@ const _origFetch = w.fetch.bind(w);
 const _OrigXHR = w.XMLHttpRequest;
 const _OrigEventSource = w.EventSource;
 const _OrigWebSocket = w.WebSocket;
-const _origOpen = w.open ? w.open.bind(w) : null;
 
 const u8ToB64 = (bytes: Uint8Array) => {
   let s = '';
@@ -464,22 +473,30 @@ class BridgeWebSocket {
 const isExternalUrl = (raw: string) => {
   try {
     const u = parseUrl(raw);
-    return (u.protocol === 'http:' || u.protocol === 'https:' || u.protocol === 'mailto:') && !useBridge(u, raw);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && !useBridge(u, raw);
   } catch { return false; }
 };
 
 const openExternalUrl = (raw: string) => {
   if (w.app?.system?.openExternal) {
-    void Promise.resolve(w.app.system.openExternal(raw)).catch(() => {
-      if (_origOpen) _origOpen(raw, '_blank', 'noopener,noreferrer');
-    });
-    return null;
+    void Promise.resolve(w.app.system.openExternal(raw)).catch(() => {});
   }
-  return _origOpen ? _origOpen(raw, '_blank', 'noopener,noreferrer') : null;
+  return null;
 };
 w.__openalgoOpenExternal = openExternalUrl;
 
-w.open = (url?: string, target?: string, features?: string) => {
+let lastUnauthorizedAt = 0;
+w.__openalgoUnauthorized = () => {
+  try { useAuthStore.getState().logout(); } catch {}
+  try { useBrokerStore.getState().clearCapabilities(); } catch {}
+  const now = Date.now();
+  if (now - lastUnauthorizedAt > 1000) {
+    lastUnauthorizedAt = now;
+    w.__openalgoNavigate?.('/login');
+  }
+};
+
+w.open = (url?: string) => {
   const raw = String(url || '');
   const u = parseUrl(raw);
   if ((u.protocol === 'http:' || u.protocol === 'https:') && useBridge(u, raw)) {
@@ -497,7 +514,8 @@ w.open = (url?: string, target?: string, features?: string) => {
     return null;
   }
   if (isExternalUrl(raw)) return openExternalUrl(u.href);
-  return _origOpen ? _origOpen(raw, target, features) : null;
+  if (raw && u.protocol !== 'mailto:') w.__openalgoNavigate?.(u.pathname + u.search);
+  return null;
 };
 
 document.addEventListener('click', (e) => {
@@ -505,7 +523,7 @@ document.addEventListener('click', (e) => {
   const a = (e.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
   if (!a) return;
   const raw = a.getAttribute('href') || '';
-  if (!raw || raw.startsWith('#')) return;
+  if (!raw || raw.startsWith('#') || raw.toLowerCase().startsWith('mailto:')) return;
   if (isExternalUrl(raw)) {
     e.preventDefault();
     e.stopPropagation();
@@ -520,7 +538,6 @@ document.addEventListener('click', (e) => {
   }
 }, true);
 
-const EXTERNAL_LOGIN_KEY = 'The system browser does not share this MiniApp session. After it opens, sign in to OpenAlgo with your username and password in the system browser first if not logged in, then select the broker again to complete authorization; returning to this window will sync the broker session automatically.';
 const MINIAPP_LOGIN_KEY = 'Sign in to OpenAlgo in MiniApp once to sync the broker session.';
 let externalLoginPending = false;
 let authNotice: { kind: 'external' | 'login'; text: string } | null = null;
@@ -534,13 +551,8 @@ const notifyAuthState = () => {
 
 const openNativeBrokerEntry = async () => {
   const info = await call('backendInfo', {});
-  const baseUrl = String(info?.baseUrl || '').replace(/\/+$/, '');
-  if (!baseUrl) throw new Error('OpenAlgo backend unavailable');
-  externalLoginPending = true;
-  lastResumeAt = 0;
-  openExternalUrl(baseUrl + '/broker');
-  authNotice = { kind: 'external', text: EXTERNAL_LOGIN_KEY };
-  notifyAuthState();
+  if (!info?.baseUrl) throw new Error('OpenAlgo backend unavailable');
+  w.__openalgoNavigate?.('/broker');
 };
 
 const resumeBrokerAfterReturn = (): Promise<void> => {
@@ -598,8 +610,8 @@ w.__openalgoOpenBrokerLogin = async (raw: string, nav: (p: string) => void) => {
       const loc = r.headers.get('location');
       if (loc) {
         const lu = new URL(loc, BASE);
-        if (!isLoopback(lu.hostname)) {
-          await openNativeBrokerEntry();
+        if (!isLoopback(lu.hostname) && (lu.protocol === 'http:' || lu.protocol === 'https:')) {
+          openExternalUrl(lu.href);
           return;
         }
       }
@@ -622,7 +634,7 @@ w.__openalgoOpenBrokerLogin = async (raw: string, nav: (p: string) => void) => {
       const m = text ? text.match(/window\.location(?:\.href\s*=\s*|\.replace\s*\(\s*)["']([^"']+)["']/) : null;
       if (m) {
         const tu = new URL(m[1], BASE);
-        if (!isLoopback(tu.hostname)) { await openNativeBrokerEntry(); return; }
+        if (!isLoopback(tu.hostname) && (tu.protocol === 'http:' || tu.protocol === 'https:')) { openExternalUrl(tu.href); return; }
         nav(tu.pathname + tu.search);
         return;
       }
@@ -634,7 +646,7 @@ w.__openalgoOpenBrokerLogin = async (raw: string, nav: (p: string) => void) => {
     }
     return;
   }
-  try { await openNativeBrokerEntry(); } catch { nav('/broker'); }
+  if (isExternalUrl(s)) openExternalUrl(u.href);
 };
 
 w.__openalgoAuthNoticeSubscribe = (cb: () => void) => {
@@ -869,13 +881,7 @@ const DocsLauncher = () => {
   );
 };
 
-const STORAGE_SHIM_KEY = 'openalgo.localStorage';
-const PRELOAD_TIMEOUT_MS = 3000;
-const FLUSH_DELAY_MS = 200;
-
-type BridgeStorage = { get: (key: string) => Promise<unknown>; set: (key: string, value: unknown) => Promise<unknown> };
-
-const createMemoryStorage = (map: Map<string, string>, onWrite?: () => void): Storage => ({
+const createMemoryStorage = (map: Map<string, string>): Storage => ({
   get length() { return map.size; },
   key(index: number) {
     const i = Number(index);
@@ -893,164 +899,72 @@ const createMemoryStorage = (map: Map<string, string>, onWrite?: () => void): St
   },
   setItem(key: string, value: string) {
     map.set(String(key), String(value));
-    onWrite?.();
   },
   removeItem(key: string) {
     map.delete(String(key));
-    onWrite?.();
   },
   clear() {
     map.clear();
-    onWrite?.();
   },
 });
 
-const nativeStorageUsable = (name: 'localStorage' | 'sessionStorage'): boolean => {
+const ensureWindowStorageUsable = (name: 'localStorage' | 'sessionStorage') => {
   try {
-    window[name].getItem('');
-    return true;
+    const s = window[name];
+    s.setItem('__lvpa_probe__', '1');
+    s.getItem('__lvpa_probe__');
+    s.removeItem('__lvpa_probe__');
+    return;
+  } catch {}
+  const mem = createMemoryStorage(new Map());
+  try {
+    Object.defineProperty(window, name, { configurable: true, value: mem });
   } catch {
-    return false;
+    try { (window as any)[name] = mem; } catch {}
   }
 };
 
-const defineWindowStorage = (name: 'localStorage' | 'sessionStorage', value: Storage) => {
-  try {
-    Object.defineProperty(window, name, { configurable: true, value });
-  } catch {
-    try { (window as any)[name] = value; } catch {}
-  }
-};
+ensureWindowStorageUsable('localStorage');
+ensureWindowStorageUsable('sessionStorage');
 
-const memoryMaps = (): Record<string, Map<string, string>> => {
-  if (!w.__openalgoMemoryMaps) w.__openalgoMemoryMaps = {};
-  return w.__openalgoMemoryMaps;
-};
-
-const installOpenAlgoStorageShim = async (): Promise<void> => {
-  try {
-    const bridge: BridgeStorage | undefined = (w.app as any)?.storage;
-    const canBridge = !!bridge && typeof bridge.get === 'function' && typeof bridge.set === 'function';
-    if (!nativeStorageUsable('localStorage')) {
-      const maps = memoryMaps();
-      const map = maps.localStorage || (maps.localStorage = new Map<string, string>());
-      let pending: ReturnType<typeof setTimeout> | undefined;
-      const scheduleFlush = () => {
-        if (!canBridge) return;
-        if (pending !== undefined) clearTimeout(pending);
-        pending = setTimeout(() => {
-          pending = undefined;
-          try {
-            void Promise.resolve(bridge.set(STORAGE_SHIM_KEY, Object.fromEntries(map))).catch(() => {});
-          } catch {
-          }
-        }, FLUSH_DELAY_MS);
-      };
-      defineWindowStorage('localStorage', createMemoryStorage(map, scheduleFlush));
-      if (canBridge) {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-          const stored = await Promise.race([
-            Promise.resolve(bridge.get(STORAGE_SHIM_KEY)),
-            new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), PRELOAD_TIMEOUT_MS); }),
-          ]);
-          if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
-            for (const [k, v] of Object.entries(stored)) {
-              if (!map.has(k)) map.set(k, String(v));
-            }
-          }
-        } catch {
-        } finally {
-          if (timer !== undefined) clearTimeout(timer);
-        }
-      }
-    }
-    if (!nativeStorageUsable('sessionStorage')) {
-      const maps = memoryMaps();
-      const map = maps.sessionStorage || (maps.sessionStorage = new Map<string, string>());
-      defineWindowStorage('sessionStorage', createMemoryStorage(map));
-    }
-  } catch (err) {
-    console.error('[openlvpa] storage shim failed', err);
-  }
-};
-
-try {
-  await installOpenAlgoStorageShim();
-} catch (err) {
-  console.error('[openlvpa] storage shim bootstrap failed', err);
-}
-
-let bootModules: any = null;
-let bootError = '';
-let syncBrokerSession: () => Promise<boolean> = async () => false;
-
-try {
-  bootModules = await Promise.all([
-    import('@/components/ErrorBoundary'),
-    import('@/utils/errorReporter'),
-    import('./src/App.tsx'),
-    import('@/components/auth/AuthSync'),
-  ]);
-  bootModules[1].installGlobalErrorReporter();
-  syncBrokerSession = bootModules[3].syncBrokerSession;
-} catch (err) {
-  console.error('[openlvpa] miniapp startup failed', err);
-  bootError = String((err as any)?.message || err);
-}
-
-const ErrorBoundary: any = bootModules ? bootModules[0].ErrorBoundary : null;
-const App: any = bootModules ? bootModules[2].default : null;
 const root = createRoot(document.getElementById('root')!);
 
-const BootFailure = () => (
-  <div style={{ padding: 24, font: '14px/1.5 sans-serif', color: '#e6e8eb', background: '#14171c', minHeight: '100vh', boxSizing: 'border-box' }}>
-    <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{bootError}</pre>
-    <button type="button" onClick={() => window.location.reload()} style={{ marginTop: 12, padding: '6px 16px', cursor: 'pointer' }}>{t('Retry')}</button>
-  </div>
-);
-
 const Host = () => {
-  const [locale, setLocale] = useState(w.app?.locale || '');
+  const [locale, setLocale] = useState(() => w.app?.locale || 'en-US');
   const [backendState, setBackendState] = useState<'starting' | 'ready' | 'offline'>('starting');
   useEffect(() => {
-    const handlers = w.app?._lifecycleHandlers?.localeChange;
-    const cb = (next?: string) => setLocale(next || w.app?.locale || '');
-    w.app?.onLocaleChange?.(cb);
+    const cb = (next?: string) => setLocale(typeof next === 'string' && next ? next : (w.app?.locale || 'en-US'));
+    w.app?.on?.('localeChange', cb);
+    setLocale(w.app?.locale || 'en-US');
     return () => {
-      if (Array.isArray(handlers)) {
-        const i = handlers.indexOf(cb);
-        if (i >= 0) handlers.splice(i, 1);
-      }
+      w.app?.off?.('localeChange', cb);
     };
   }, []);
   const [notice, setNotice] = useState<{ kind: 'external' | 'login'; text: string } | null>(null);
   useEffect(() => {
     let cancelled = false;
-    let everReady = false;
-    let lastEnsureAt = 0;
-    const ensure = () => {
-      const now = Date.now();
-      if (now - lastEnsureAt < 5000) return;
-      lastEnsureAt = now;
-      Promise.resolve(call('ensureBackend', {})).catch(() => {});
-    };
-    const check = () => call('http', { method: 'GET', path: '/health/status', timeoutMs: 4000 })
-      .then((r: any) => {
-        if (cancelled) return;
-        let parsed: any = null;
-        try { parsed = r && typeof r.body === 'string' ? JSON.parse(r.body) : r?.body; } catch { parsed = null; }
-        if ((r?.status === 200 || r?.status === 503) && parsed && parsed.serviceId === 'openalgo') { everReady = true; setBackendState('ready'); }
-        else { setBackendState(everReady ? 'offline' : 'starting'); ensure(); }
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setBackendState(everReady ? 'offline' : 'starting');
-        ensure();
-      });
-    ensure();
-    void check();
-    const timer = setInterval(() => { if (!cancelled) void check(); }, 3000);
+    let lastEnsureAt = Date.now();
+    Promise.resolve(call('ensureBackend', {}))
+      .then((r: any) => { if (!cancelled && r?.ok) setBackendState('ready'); })
+      .catch(() => {});
+    const timer = setInterval(() => {
+      if (cancelled) return;
+      call('backendStatus', {})
+        .then((s: any) => {
+          if (cancelled) return;
+          if (s?.running) setBackendState('ready');
+          else if (s?.starting) setBackendState('starting');
+          else {
+            setBackendState('offline');
+            const now = Date.now();
+            if (now - lastEnsureAt >= 30000) {
+              lastEnsureAt = now;
+              Promise.resolve(call('ensureBackend', {})).catch(() => {});
+            }
+          }
+        })
+        .catch(() => {});
+    }, 8000);
     return () => { cancelled = true; clearInterval(timer); };
   }, []);
   useEffect(() => {
@@ -1071,21 +985,21 @@ const Host = () => {
   const banner = backendState === 'ready' ? '' : t(backendState === 'starting' ? 'OpenAlgo backend starting...' : 'OpenAlgo backend offline, retrying...');
   return (
     <StrictMode>
-      <ErrorBoundary>
-        <LocaleContext.Provider value={locale}>
+      <LocaleContext.Provider value={{ locale, t }}>
+        <ErrorBoundary>
           <App />
           <DocsLauncher />
-        </LocaleContext.Provider>
-        {banner ? <div style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 100001, textAlign: 'center', fontSize: 12, padding: '2px 8px', background: 'rgba(30,34,42,0.92)', color: '#d1d5db', pointerEvents: 'none' }}>{banner}</div> : null}
-        {notice ? (
-          <div style={{ position: 'fixed', top: 24, left: '50%', transform: 'translateX(-50%)', zIndex: 100002, fontSize: 12, padding: '6px 12px', background: 'rgba(30,34,42,0.95)', color: '#d1d5db', border: '1px solid rgba(128,128,128,0.4)', borderRadius: 6, display: 'flex', gap: 8, alignItems: 'center' }}>
-            <span>{t(notice.text)}</span>
-            {notice.kind === 'login' ? <button type="button" onClick={() => { setNotice(null); w.__openalgoNavigate?.('/login'); }} style={{ background: '#2b3342', color: '#e6e8eb', border: '1px solid #3c4658', borderRadius: 4, padding: '2px 8px', cursor: 'pointer', fontSize: 12 }}>{t('Sign in to sync')}</button> : null}
-            <button type="button" onClick={() => w.__openalgoAuthNoticeClear()} style={{ background: 'transparent', color: '#9ca3af', border: 'none', cursor: 'pointer', fontSize: 12 }}>×</button>
-          </div>
-        ) : null}
-      </ErrorBoundary>
+          {banner ? <div style={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 100001, textAlign: 'center', fontSize: 12, padding: '2px 8px', background: 'rgba(30,34,42,0.92)', color: '#d1d5db', pointerEvents: 'none' }}>{banner}</div> : null}
+          {notice ? (
+            <div style={{ position: 'fixed', top: 24, left: '50%', transform: 'translateX(-50%)', zIndex: 100002, fontSize: 12, padding: '6px 12px', background: 'rgba(30,34,42,0.95)', color: '#d1d5db', border: '1px solid rgba(128,128,128,0.4)', borderRadius: 6, display: 'flex', gap: 8, alignItems: 'center' }}>
+              <span>{t(notice.text)}</span>
+              {notice.kind === 'login' ? <button type="button" onClick={() => { setNotice(null); w.__openalgoNavigate?.('/login'); }} style={{ background: '#2b3342', color: '#e6e8eb', border: '1px solid #3c4658', borderRadius: 4, padding: '2px 8px', cursor: 'pointer', fontSize: 12 }}>{t('Sign in to sync')}</button> : null}
+              <button type="button" onClick={() => w.__openalgoAuthNoticeClear()} style={{ background: 'transparent', color: '#9ca3af', border: 'none', cursor: 'pointer', fontSize: 12 }}>×</button>
+            </div>
+          ) : null}
+        </ErrorBoundary>
+      </LocaleContext.Provider>
     </StrictMode>
   );
 };
-root.render(bootModules ? <Host /> : <BootFailure />);
+root.render(<Host />);

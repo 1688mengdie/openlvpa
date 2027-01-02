@@ -1,11 +1,11 @@
 const fs = require('fs');
 const path = require('path');
-const { spawn, execFile } = require('child_process');
+const { spawn } = require('child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const RUNTIME_FILE = path.join(ROOT_DIR, 'openalgo-runtime.json');
 const DOCS_DIR = path.join(ROOT_DIR, 'app', 'docs');
-const NETSTAT_EXE = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'netstat.exe');
+const COOKIE_FILE = path.join(ROOT_DIR, 'app', 'data', 'session-cookies.json');
 const cookies = new Map();
 const controllers = new Map();
 const docCache = new Map();
@@ -15,8 +15,27 @@ let csrfCache = { cookie: '', token: '' };
 let sessionCookieGen = 0;
 let runtimeCache = { value: null, expiresAt: 0 };
 let flaskCache = { port: 0, expiresAt: 0 };
-let tcpCache = { map: new Map(), expiresAt: 0 };
-let tcpInflight = null;
+let flaskInflight = null;
+
+try {
+  const saved = JSON.parse(fs.readFileSync(COOKIE_FILE, 'utf8'));
+  if (Array.isArray(saved)) {
+    for (const item of saved) {
+      if (Array.isArray(item) && item.length === 2 && typeof item[0] === 'string' && typeof item[1] === 'string') {
+        cookies.set(item[0], item[1]);
+      }
+    }
+  }
+} catch {}
+
+function persistCookies() {
+  try {
+    fs.mkdirSync(path.dirname(COOKIE_FILE), { recursive: true });
+    const tmp = `${COOKIE_FILE}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify([...cookies.entries()]), 'utf8');
+    fs.renameSync(tmp, COOKIE_FILE);
+  } catch {}
+}
 
 function runtimeInfo(fresh = false) {
   if (!fresh && runtimeCache.value && Date.now() < runtimeCache.expiresAt) return runtimeCache.value;
@@ -39,19 +58,9 @@ function validPort(v) {
   return Number.isInteger(n) && n > 0 && n <= 65535 ? n : 0;
 }
 
-function pidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e && e.code === 'EPERM';
-  }
-}
-
 async function isOpenAlgo(port) {
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/health/status`, { signal: AbortSignal.timeout(800) });
+    const res = await fetch(`http://127.0.0.1:${port}/health/status`, { signal: AbortSignal.timeout(3000) });
     if (res.status !== 200 && res.status !== 503) return false;
     const body = await res.json();
     return !!body && body.serviceId === 'openalgo';
@@ -60,65 +69,47 @@ async function isOpenAlgo(port) {
   }
 }
 
-function parseTcpListeners(text) {
-  const map = new Map();
-  for (const line of String(text || '').split(/\r?\n/)) {
-    const cols = line.trim().split(/\s+/);
-    if (cols.length < 5 || cols[0] !== 'TCP' || cols[3] !== 'LISTENING') continue;
-    const m = /:(\d+)$/.exec(cols[1]);
-    const pid = Number(cols[4]);
-    if (!m || !Number.isInteger(pid) || pid <= 0) continue;
-    const port = Number(m[1]);
-    if (!map.has(port)) map.set(port, new Set());
-    map.get(port).add(pid);
+function envFlaskPort() {
+  for (const file of [path.join(ROOT_DIR, 'app', '.env'), path.join(ROOT_DIR, '.env')]) {
+    try {
+      const m = fs.readFileSync(file, 'utf8').match(/^\s*(?:export\s+)?FLASK_PORT\s*=\s*["']?(\d+)/m);
+      if (m && validPort(m[1])) return validPort(m[1]);
+    } catch {}
   }
-  return map;
+  return 0;
 }
 
-function listeningPidsForPort(port) {
-  if (Date.now() < tcpCache.expiresAt) return Promise.resolve(tcpCache.map.get(port) || new Set());
-  if (!tcpInflight) {
-    tcpInflight = new Promise((resolve) => {
-      let child = null;
-      let settled = false;
-      const done = (map) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        tcpInflight = null;
-        if (map) tcpCache = { map, expiresAt: Date.now() + 2000 };
-        resolve(map || new Map());
-      };
-      const timer = setTimeout(() => {
-        try { if (child) child.kill(); } catch {}
-        done(null);
-      }, 1500);
-      timer.unref?.();
-      try {
-        child = execFile(NETSTAT_EXE, ['-ano', '-p', 'TCP'], { windowsHide: true, timeout: 1500, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
-          done(err ? null : parseTcpListeners(stdout));
-        });
-      } catch {
-        done(null);
-      }
-    });
-  }
-  return tcpInflight.then((map) => map.get(port) || new Set());
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function flaskPort(forceRefresh = false) {
   if (!forceRefresh && flaskCache.expiresAt && Date.now() < flaskCache.expiresAt) return flaskCache.port;
-  const info = runtimeInfo(forceRefresh);
-  const port = validPort(info.port);
-  const supervisorPid = Number(info.supervisor_pid);
-  const childPid = Number(info.child_pid);
-  let ok = false;
-  if (info.status === 'ready' && port && pidAlive(supervisorPid) && pidAlive(childPid) && supervisorPid !== childPid) {
-    const owners = await listeningPidsForPort(port);
-    if (owners.has(childPid)) ok = await isOpenAlgo(port);
+  if (!forceRefresh && flaskInflight) return flaskInflight;
+  const task = (async () => {
+    const info = runtimeInfo(forceRefresh);
+    const candidates = [];
+    for (const c of [validPort(info.port), envFlaskPort()]) {
+      if (c && !candidates.includes(c)) candidates.push(c);
+    }
+    for (const cand of candidates) {
+      for (let i = 0; i < 3; i++) {
+        if (await isOpenAlgo(cand)) {
+          flaskCache = { port: cand, expiresAt: Date.now() + 5000 };
+          return cand;
+        }
+        if (i < 2) await sleep(250);
+      }
+    }
+    flaskCache = { port: 0, expiresAt: Date.now() + 2000 };
+    return 0;
+  })();
+  flaskInflight = task;
+  try {
+    return await task;
+  } finally {
+    if (flaskInflight === task) flaskInflight = null;
   }
-  flaskCache = { port: ok ? port : 0, expiresAt: Date.now() + 2000 };
-  return ok ? port : 0;
 }
 
 function jarHeader() {
@@ -128,6 +119,7 @@ function jarHeader() {
 function storeCookies(res, reqGen = sessionCookieGen, allowSessionOverwrite = false) {
   const list = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
   const raw = list.length ? list : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie')] : []);
+  let changed = false;
   for (const line of raw) {
     const pair = String(line).split(';')[0];
     const eq = pair.indexOf('=');
@@ -140,10 +132,13 @@ function storeCookies(res, reqGen = sessionCookieGen, allowSessionOverwrite = fa
         const next = expires ? undefined : val;
         if (cookies.get('session') !== next) sessionCookieGen += 1;
       }
+      const before = cookies.get(name);
       if (expires) cookies.delete(name);
       else cookies.set(name, val);
+      if (cookies.get(name) !== before || (expires && before !== undefined)) changed = true;
     }
   }
+  if (changed) persistCookies();
 }
 
 async function csrf(port) {
@@ -296,7 +291,11 @@ async function sendNative(method, rawPath, body, baseHeaders = {}, params = {}, 
         const hopGen = sessionCookieGen;
         const res = await rawFetch(port, curMethod, curPath, headers, curBody, { ...params, stream: false, timeoutMs: Math.max(1000, remain) }, (r) => {
           storeCookies(r, hopGen, isLogout);
-          if (isLogout) csrfCache = { cookie: '', token: '' };
+          if (isLogout && r.status >= 200 && r.status < 400) {
+            cookies.clear();
+            csrfCache = { cookie: '', token: '' };
+            persistCookies();
+          }
         });
         const loc = res.headers.location;
         if (!csrfRetried && !['GET', 'HEAD', 'OPTIONS'].includes(curMethod) && (
@@ -461,11 +460,17 @@ function wsClose(params) {
   return { closed: true };
 }
 
+async function backendStatus() {
+  const port = await flaskPort(false);
+  const info = runtimeInfo(false);
+  return { running: Boolean(port), starting: !port && info.status === 'starting', port: port || 0 };
+}
+
 async function ensureBackend() {
   const existing = await flaskPort(true);
   if (existing) return { ok: true, port: existing, reused: true };
   const now = Date.now();
-  if (now - lastSpawnAt >= 8000) {
+  if (now - lastSpawnAt >= 15000) {
     lastSpawnAt = now;
     try {
       const pyExe = path.join(ROOT_DIR, 'python', 'python.exe');
@@ -475,10 +480,7 @@ async function ensureBackend() {
         windowsHide: true,
         detached: true,
         stdio: 'ignore',
-        env: {
-          ...process.env,
-          OPENLVPA_HOST_PID: String(process.ppid),
-        },
+        env: { ...process.env },
       });
       child.on('error', () => {});
       child.unref();
@@ -491,6 +493,7 @@ module.exports = {
   http,
   doc,
   ensureBackend,
+  backendStatus,
   backendInfo,
   wsOpen,
   wsSend,

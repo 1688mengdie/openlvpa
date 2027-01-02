@@ -55,6 +55,7 @@ pub fn default_openalgo_mcp_servers(
         "args": [starter, "--mcp", script],
         "workingDirectory": workdir,
         "env": {
+            "OPENALGO_API_KEY": "",
             "OPENALGO_MCP_READ_ONLY": "1",
             "OPENALGO_MCP_TOOLSETS": "orders,account,marketdata,research,utility"
         }
