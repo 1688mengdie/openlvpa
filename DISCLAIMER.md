@@ -32,7 +32,7 @@
 
 3.1 **非上游修改范围与注入方式**：本整合包**不修改 OpenAlgo 原料树源码与本体构建链**，所有针对 OpenAlgo 的非上游定制均在种子合成阶段经合成补丁与 OpenBitFun 侧接缝注入，主要包括：
 - **原生内置 MiniApp 封装适配与壳层**：`entry.tsx`（含内嵌文档/免责声明弹层与右下角入口）、`worker.js`（原生 `http` RPC 代连）、`ui.js` 引导壳与 `index.html`/`style.css` 等壳层资源；
-- **中文词表扩展与原生多语接入**：简体中文 `zh-CN`、繁体中文 `zh-TW` 与英文 `en-US` 的 `locales.json` 词表扩展，在构建期编译为内联词条进 `ui.js` 并经 `window.app.t` 与宿主原生 `onLocaleChange` 切换（不自建前端替换翻译机制，用户目录根无运行时 `locales.json`）；
+- **中文词表扩展与原生多语接入**：简体中文 `zh-CN`、繁体中文 `zh-TW` 与英文 `en-US` 的 `locales.json` 词表扩展，在构建期编译为内联词条进 `ui.js` 并经 `window.app.t` 与宿主原生 `localeChange` 事件（`app.on`/`app.off`）切换（不自建前端替换翻译机制，用户目录根无运行时 `locales.json`）；
 - **原生桥适配**：经 `window.app` RPC 桥访问回环后端（远端浏览器/手机不直连 `127.0.0.1`），官方论坛、GitHub、「完整源码 (AGPL-3.0)」等外链经宿主原生 `system.openExternal` 打开；
 - **券商与数据源插件及上游校验接缝适配**：定制接入 `cngm`（掘金）、`cntqsdk`（天勤）、`cnhistory`、`cnquotes` 及加密数据源插件扩展，在合成阶段按整合包需求跳过/短接上游 `VALID_EXCHANGES`、schema `OneOf`、service 白名单与前端交易所限制（不改动 OpenAlgo 原料源码文件，由合成补丁作用于展开副本）；天勤 `delta` 盘口价差估算与本地历史/OI 数据落库扩展；
 - **构建、释放、启停与进程清理合成补丁**：OpenAlgo 原生运行时构建与 payload 组装、随内置 MiniApp 机制释放到用户配置目录、`openalgo_start.py`/`openalgo_stop.py` 自启与托管 Python 进程树清理、`CREATE_NO_WINDOW` 无黑窗与 MCP stdio 原生 stderr 管道持续排空防死锁；

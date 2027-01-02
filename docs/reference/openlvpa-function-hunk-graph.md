@@ -1668,6 +1668,7 @@
   // 只在现有配置为对象且 mcp_servers.mcpServers 未含 openalgo 键时补缺省 MCP 项，绝不覆盖用户已修改配置；结构异常返回 None。
   // command 为 <release>/python/python.exe，args 为 ["<release>/openalgo_start.py", "--mcp", "<release>/app/mcp/mcpserver.py"]，workingDirectory 指向 <release>/app（另含 type='stdio'、enabled=true、autoStart=true）。
   // env 预置 OPENALGO_API_KEY: ""（留空由用户取 key 后填写，run_mcp 从该环境变量读 key 传 argv[1]）、OPENALGO_MCP_READ_ONLY: "1" 与 OPENALGO_MCP_TOOLSETS: "orders,account,marketdata,research,utility"。
+  // 当用户尚未填 OPENALGO_API_KEY 时，run_mcp 向 stderr 写中英文填写指引并返回退出码 1，走宿主原生 MCPServerStatus::Failed 与 statusMessage 显示（process.rs stderr_tail 尾部 2048 字节拼入 status_message），不私解密钥库也不冒充 Connected。
   ```
 
 ### crates/seams/edge/src/quant_eco.rs :: default_quant_agent_profiles
@@ -2639,7 +2640,7 @@
 原生契约总纲（本章节所有 hunk 的共同上游依据，模块＋语义符号锚定）：
 
 1. **远控 host frame 容器链**：公网远控页地址形如 `https://<host>/b/<64hex bundleId>/index.html`。上游 `src/nsh-ui/src/ui/miniAppFrame.tsx` 的 `webHostContext()` 识别 `/b/<bundleId>/` 路径后返回非 null，`WebHostedMiniAppFrame` 原生请求 `${origin}/obp/miniapp-frame.html`；该路径在公网链路被 nginx 反代至 link-gateway `/obp/{device_id}`（强制 WebSocket Upgrade），普通 GET 返回 4xx，导致 `MINIAPP_FRAME_HTML` 不执行、`srcdoc` 不注入而静默白屏。若退回 `<WebView html>` srcdoc 分支，会继承主 shell `PAGE_CSP`（`script-src` 无 `'unsafe-inline'`）拦掉 `compiler.rs` 生成的内联桥脚本，因此必须保留独立 host frame 页接法，把 `frameSrc` 指向同 origin 同 bundle 前缀下的静态 bundle 内文件 `<bundle prefix>b/<bundleId>/.obf-miniapp-frame.html#<encodeURIComponent(channelId)>`，由 `src/nsh-ui/web/ui-loader.js` 的 Service Worker `handle` 分支直接回包。`webHostContext()` 的 `/app/` 排除保持上游原文不动。
-2. **bundle 内 frame 页响应契约**：上游 `src/crates/adapters/obp/src/server/http.rs` 的 `miniapp_frame_html` 返回 `MINIAPP_FRAME_HTML` 并携带 `Content-Type: text/html; charset=utf-8`、`Content-Security-Policy: MINIAPP_FRAME_CSP`、`Cache-Control: no-store`、`X-Frame-Options: SAMEORIGIN`（`MINIAPP_FRAME_CSP` 允许 `'unsafe-inline'` script 以执行内联桥脚本）。`ui-loader.js` 在 `!record` 判断之后返回同名响应头；种子 `seams.json` 只放带唯一占位标记的常量行，由 `scripts/seams.mjs` 的 `materializeMiniAppFramePage` 从成品 `http.rs` 按符号提取真实 CSP 与 `r#"..."#` HTML 字面量物化，不在种子手抄 6KB HTML。
+2. **bundle 内 frame 页响应契约（含 opaque origin 祖先检查适配）**：上游 `src/crates/adapters/obp/src/server/http.rs` 的 `miniapp_frame_html` 返回 `MINIAPP_FRAME_HTML` 并携带 `Content-Type: text/html; charset=utf-8`、`Content-Security-Policy: MINIAPP_FRAME_CSP`、`Cache-Control: no-store`、`X-Frame-Options: SAMEORIGIN`（上游 `MINIAPP_FRAME_CSP` 含 `frame-ancestors 'self'` 且允许 `'unsafe-inline'` script）。但 NSH web runtime 外层 `<WebView src>` 的 sandbox **无 `allow-same-origin`**，外层 document 是 opaque origin；若下发 `frame-ancestors 'self'` 或 `X-Frame-Options: SAMEORIGIN`，浏览器检查祖先 origin 必失败而拒绝渲染该 frame 页。因此种子 `ui-loader.js` 在 `!record` 判断之后返回 `...servedHeaders(MINIAPP_FRAME_PAGE)`、`Content-Type: text/html; charset=utf-8`、`Content-Security-Policy: MINIAPP_FRAME_CSP`、`Cache-Control: no-store`（**不带 `X-Frame-Options`**），并由 `scripts/seams.mjs` 的 `materializeMiniAppFramePage` 从成品 `http.rs` 提取真实 CSP 后按 `;` 拆分、剔除 `frame-ancestors` 指令再以 `; ` 连接（校验含 `unsafe-inline` 且不含 `frame-ancestors`/`;;`/尾分号），同时提取 `r#"..."#` HTML 字面量替换 `ui-loader.js` 内两个唯一占位常量，不在种子手抄 HTML、不加 `allow-same-origin`、不写显式 origin。
 3. **宿主多语桥原生契约**：上游 `bridge_builder.rs` 注入的 `window.app.t(table, fallback)` 第一参为 `{ 'zh-CN': ..., 'zh-TW': ..., 'en-US': ... }` 表对象，查词回退顺序为 `_locale` 对应值 →（`_locale` 以 `zh` 开头时）`table['zh-CN']` → `table['en-US']` → `table['zh-CN']` → 表内首个值 → `fallback`；`app.locale` 为 getter 返回桥内 `_locale`；`app.on(event, fn)` / `app.off(event, fn)` 操作公开事件表 `_eventHandlers[event]` 可正常退订，`localeChange` 触发时桥内先把 `payload.locale`（若存在且为字符串）写入 `_locale` 并设 `<html lang>`，随后向 `_eventHandlers['localeChange']` 回调传字符串 `_locale`；而 `app.onLocaleChange(fn)` 推入 `_lifecycleHandlers.localeChange` 且无公开移除接口。种子统一用 `app.on('localeChange', cb)` / `app.off('localeChange', cb)`（`cb` 实参兼容 locale 字符串并回退 `app.locale`），严禁读写 `_lifecycleHandlers`。宿主侧 `src/nsh-ui/src/spaceFrame.ts` 的 `SpaceFrameSession` 种子接缝在 ready、`openbitfun/request-locale` 回复与 `currentLocale()` effect 中推送 `localeChange` 并返回 `currentLocale()`。
 4. **Worker 生命周期与后端会话契约**：宿主 MiniApp worker 池会在 45s 租约到期、idle/LRU 回收或 `close_view` 时终止并重启 JS worker，worker 进程内纯内存状态随之丢失。上游 OpenAlgo 登录态依赖 Flask HttpOnly `session` cookie（存于 `worker.js` cookie jar），UI 偏好才用 `localStorage`；`worker.js` 因此把 `cookies` 序列化落盘到 `<release>/app/data/session-cookies.json` 跨 worker 回收保留，并以 `sessionCookieGen` 代次防止并发旧响应覆盖新会话 cookie。OpenAlgo `/health/status` 在依赖健康项 `fail` 时返回 HTTP 503 但 JSON `serviceId` 仍为 `"openalgo"`，200/503 加 `serviceId` 匹配才代表后端进程在线。后端启停由 `openalgo_start.py` 幂等 `launch()` 与 `StartupMutex` 保证单实例复用，不随宿主/worker 退出自动杀后端。
 5. **外链、401 与动态模块契约**：外链经原生 `app.system.openExternal(url)`（`host.open_external` 权限）打开，内部路径与 loopback 后端地址不交给 `openExternal`（远控下查看端回环指向查看端本机）；`mailto:` 在非 window 模式的 `SpaceFrameSession` scheme 校验中被拒属上游宿主边界，种子不造旁路。自定义指标经 `customIndicatorPlugin` 与 `entry.tsx` 的 `__oaLoadCustomModule` 以 Blob URL 执行动态 `import()`，故 `bridge_builder.rs` 的 `script-src` 需含 `blob:`。上游 `src/api/client.ts` axios 401 拦截器原生写 `window.location.href = '/login'`，在 srcdoc/MemoryRouter 下由 `specialAstRewrites` 转为 `globalThis.__openalgoUnauthorized()` 内部跳转。
@@ -2796,11 +2797,12 @@
 
 ### scripts/openalgo-miniapp.mjs :: buildOpenAlgoMiniAppBundle(frontendDir, environment)
 - 归类：定制
-- 原生锚点：OpenAlgo frontend Vite 构建链、Vite define 与 srcdoc/虚拟源 document.baseURI
+- 原生锚点：OpenAlgo frontend Vite 构建链、Vite define、src/lib/trading/backtestWorker.ts 与 backtestRun.ts 内联 fallback 契约
 - 注释草稿：
   ```js
   // 在临时 staging 中复制 frontend 配置并把 virtual:openalgo-i18n 与 miniappI18nPlugin、openAlgoRouterPlugin、customIndicatorPlugin、stripFontAssetsPlugin 接入 OpenAlgo 原生 Vite build，单文件 ESM 产物输出后内联进 MiniApp ui.js，过程不修改吸收树 OpenAlgo 源码。
-  // define 把 'import.meta.url' 映射为 'document.baseURI'（不伪造 http://127.0.0.1/ URL），使依赖 import.meta.url 解析资源或 worker 的上游模块在 srcdoc/blob 环境下取文档真实基址。
+  // define 只设 global='globalThis'、process.env='{}'、process.env.NODE_ENV='"production"' 与 import.meta.resolve='undefined'，不设 'import.meta.url' define（Vite 原生默认处理 import.meta.url；上游运行时代码中唯一 import.meta.url 消费者是 backtestWorker.ts 的 new URL('./backtestWorkerEntry.ts', import.meta.url)）。
+  // 单文件 inlineDynamicImports: true 与 CSP worker-src blob: 下，回测走上游 backtestWorker.ts new Worker 失败使 runOnWorker reject → backtestRun.ts 原生 catch 回退内联 backtest 纯函数计算（计算语义不变，属已知性能边界；不引私有 worker loader 或额外构建插件）。
   ```
 
 ### scripts/openalgo-miniapp.mjs :: customIndicatorPlugin
@@ -2837,8 +2839,8 @@
 - 注释草稿：
   ```js
   // seams.json 对 src/nsh-ui/web/ui-loader.js 共 4 条替换接缝：声明常量 MINIAPP_FRAME_PAGE = '.obf-miniapp-frame.html' 及两个带唯一标记的种子占位常量（const MINIAPP_FRAME_CSP = '/*LVPA_HTTP_RS_MINIAPP_FRAME_CSP*/'; const MINIAPP_FRAME_HTML = /*LVPA_HTTP_RS_MINIAPP_FRAME_HTML*/''; 由 materializeMiniAppFramePage 物化为真实字面量）。
-  // loader.handle 中在 if (!record) {...} 之后、legacyEntry 之前插入：parsed.path === MINIAPP_FRAME_PAGE 时立即返回 new Response(MINIAPP_FRAME_HTML, { status: 200, headers: { ...servedHeaders(MINIAPP_FRAME_PAGE), 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': MINIAPP_FRAME_CSP, 'Cache-Control': 'no-store', 'X-Frame-Options': 'SAMEORIGIN' } })。
-  // 该分支不查 manifest 文件表但要求 bundle record 已存在于本浏览器（与 bundle 页同源同前缀）；响应头与上游 http.rs miniapp_frame_html 一致（SAMEORIGIN 允许同源 iframe 嵌入）。
+  // loader.handle 中在 if (!record) {...} 之后、legacyEntry 之前插入：parsed.path === MINIAPP_FRAME_PAGE 时立即返回 new Response(MINIAPP_FRAME_HTML, { status: 200, headers: { ...servedHeaders(MINIAPP_FRAME_PAGE), 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': MINIAPP_FRAME_CSP, 'Cache-Control': 'no-store' } })。
+  // 该分支不查 manifest 文件表但要求 bundle record 已存在于本浏览器（与 bundle 页同源同前缀）；刻意不带 X-Frame-Options 且物化 CSP 剔除 frame-ancestors，因为 NSH web runtime 外层 WebView sandbox 无 allow-same-origin（opaque origin），任何祖先 origin 白名单/SAMEORIGIN 检查都会拒绝渲染；外层 CSP 其余指令（含 script-src 'unsafe-inline' 与 worker-src blob:）原样保留。
   // 两条 after/insert 与两条 head/replacement 分工：常量声明用 after/insert、导出对象加 MINIAPP_FRAME_PAGE 用 after/insert；handle 分支与 warmBundle navigate 排除条件用 head/replacement（后者改为 parsed.path !== REALM_PAGE && parsed.path !== FIGURE_PAGE && parsed.path !== MINIAPP_FRAME_PAGE，避免把 frame 页当导航页预取干扰）。
   ```
 
@@ -2860,9 +2862,9 @@
 - 原生锚点：上游 src/crates/adapters/obp/src/server/http.rs 的 const MINIAPP_FRAME_CSP: &str 与 const MINIAPP_FRAME_HTML: &str = r#"..."# 符号字面量
 - 注释草稿：
   ```js
-  // readSeamConstant 从 Rust 常量表达式片段中提取并拼接全部双引号字符串字面量内容（处理续行反斜杠），结果为空则 throw。
-  // materializeMiniAppFramePage() 读取 seamRoot()/src/crates/adapters/obp/src/server/http.rs（CRLF 归一 LF），按语义符号正则提取 MINIAPP_FRAME_CSP 字符串字面量值与 MINIAPP_FRAME_HTML 的 r#"..."# 原始串内容：断言 CSP 含 unsafe-inline、HTML 以 <!doctype html> 开头，任一提取失败立即 throw 中断合成绝不静默写空串。
-  // 随后在 .lvpa/src/nsh-ui/web/ui-loader.js 中校验含 /*LVPA_HTTP_RS_MINIAPP_FRAME_CSP*/ 与 /*LVPA_HTTP_RS_MINIAPP_FRAME_HTML*/ 标记的常量行各唯一命中，用 JSON.stringify(真实值) 生成合法 JS 字符串字面量替换，保证种子不手抄 HTML 且 CSP/页面与上游 http.rs miniapp_frame_html 逐字一致。
+  // readSeamConstant 从 Rust 常量表达式片段（正则捕获组不含闭合双引号，调用方须补回尾部双引号 readSeamConstant(`${cspMatch[1]}"`)）中提取并拼接全部双引号字符串字面量内容（处理续行反斜杠），结果为空则 throw。
+  // materializeMiniAppFramePage() 读取 seamRoot()/src/crates/adapters/obp/src/server/http.rs（CRLF 归一 LF），按语义符号正则提取 MINIAPP_FRAME_CSP 字符串字面量值与 MINIAPP_FRAME_HTML 的 r#"..."# 原始串内容：CSP 按 ';' 拆分、trim、过滤空项与 startsWith('frame-ancestors') 的指令后以 '; ' 重新连接；断言 csp 含 unsafe-inline、不含 frame-ancestors、不含 ';;'、不以 ';' 结尾，且 html 以 <!doctype html> 开头，任一提取或形态断言失败立即 throw 中断合成绝不静默写空串。
+  // 随后在 .lvpa/src/nsh-ui/web/ui-loader.js 中校验含 /*LVPA_HTTP_RS_MINIAPP_FRAME_CSP*/ 与 /*LVPA_HTTP_RS_MINIAPP_FRAME_HTML*/ 标记的常量行各唯一命中，用 JSON.stringify(csp)（已剔除 frame-ancestors）与 JSON.stringify(html) 生成合法 JS 字符串字面量替换，保证种子不手抄 HTML，且下发 CSP 适配无 allow-same-origin 的 opaque origin 外层 frame。
   ```
 
 ### scripts/openalgo-miniapp-entry.tsx :: call
@@ -3312,21 +3314,14 @@
   // 向 window 派发 openalgo-auth-notice 事件触发订阅组件重新读取 authNotice。
   ```
 
-### scripts/openalgo-miniapp-entry.tsx :: openNativeBrokerEntry()
-- 归类：转换
-- 原生锚点：worker.js backendInfo RPC 与内部 MemoryRouter /broker 路由
-- 注释草稿：
-  ```tsx
-  // 先 await call('backendInfo', {}) 确认后端在线且返回 baseUrl（不在线抛 'OpenAlgo backend unavailable'），随后调用 w.__openalgoNavigate?.('/broker') 在 MiniApp 内部 MemoryRouter 打开原生券商登录页，不通过 system.openExternal 打开 loopback 地址。
-  ```
-
 ### scripts/openalgo-miniapp-entry.tsx :: resumeBrokerAfterReturn()
 - 归类：转换
-- 原生锚点：openalgo 原生 /auth/session-status、/auth/broker/resume 与 /login 接口及 syncBrokerSession
+- 原生锚点：openalgo 原生 GET /auth/session-status 接口、syncBrokerSession 与 MemoryRouter /login 路由
 - 注释草稿：
   ```tsx
-  // 带 resumeInFlight 单飞、30 秒最小间隔（lastResumeAt）与 10 分钟 429 冷却（resumeCooldownUntil）查询 GET /auth/session-status（带 credentials）。
-  // 已登录且绑定 broker 时 syncBrokerSession() 并清提示；未认证时按分支提示在 MiniApp 内登录；仅当 externalLoginPending 为真时 POST /auth/broker/resume 恢复券商会话（遇 429 进入冷却、401 提示登录）。
+  // 以模块级 resumeInFlight Promise 单飞、lastResumeAt 30 秒最小间隔节流执行；fetch('/auth/session-status', { credentials: 'include' }) 查询桥会话。
+  // sd.status === 'success' && sd.logged_in && sd.broker 时 await syncBrokerSession() 并在有 authNotice 时清掉；未认证（!sd?.authenticated）时设 authNotice = { kind: 'login', text: MINIAPP_LOGIN_KEY } 引导在 MiniApp 内 /login 登录（触发上游原生 _try_resume_broker_session）；finally 清空 resumeInFlight。
+  // 壳层回窗同步只做上述 session-status 检查与 syncBrokerSession / /login 提示，不在回窗时自动 POST /auth/broker/resume。
   ```
 
 ### scripts/openalgo-miniapp-entry.tsx :: w.__openalgoOpenBrokerLogin(raw, nav)
@@ -3469,7 +3464,7 @@
 - 注释草稿：
   ```tsx
   // locale state 初值为 w.app?.locale || 'en-US'；挂载 effect 中用 w.app.on('localeChange', cb) 订阅（cb 参数为非空字符串则用之否则读 w.app.locale），挂载即同步一次 setLocale(w.app?.locale || 'en-US')，cleanup 调 w.app.off('localeChange', cb)；不访问桥内部监听数组、不强制 key={locale} remount。
-  // 后端状态 effect：挂载时调用一次 call('ensureBackend', {})（r.ok 则置 ready）；此后每 8000ms 调一次只读 call('backendStatus', {})：s.running 置 ready、s.starting 置 starting，否则置 offline 且仅当距上次 ensureBackend ≥30000ms 时再调 ensureBackend（节流防重启风暴）。
+  // 后端状态 effect：挂载时调用一次 call('ensureBackend', {})（r.ok 则置 ready 并把 startingSince 重置为当前时间）；此后每 8000ms 调一次只读 call('backendStatus', {})：s.running 重置 startingSince=now 并置 ready；s.starting 置 starting，且当 now - startingSince >= 150000 且 now - lastEnsureAt >= 30000 时更新 lastEnsureAt=now 并再调一次 call('ensureBackend', {}) 兜底；非 running 非 starting 时重置 startingSince=now 置 offline，且仅当 now - lastEnsureAt >= 30000 时再调 ensureBackend（防重启风暴；ensureBackend 进 launch() 走 stale 收敛不会并发多启）。
   // 渲染 <StrictMode><LocaleContext.Provider value={{ locale, t }}><ErrorBoundary><App />...</ErrorBoundary></LocaleContext.Provider></StrictMode>（App 静态 import，无 BootFailure/bootModules 动态启动包装层）；非 ready 时仅在顶部渲染 pointerEvents:'none' 细条状态提示，无启动/停止悬浮窗、不重复注入窗口按钮。
   ```
 
@@ -3747,10 +3742,12 @@
 - 原生锚点：上游 mcp/mcpserver.py 原生 sys.argv 契约（len(sys.argv) < 3 拒绝，argv[1]=api_key，argv[2]=host）与环境变量读取
 - 注释草稿：
   ```python
-  # 校验 mcpserver_path 存在，并从 read_runtime().port 取当前 openalgo-runtime.json 实际端口且 probe(port, timeout=3.0) 通过；脚本缺失或后端未上线时向 stderr 输出中英文提示（提示先打开 MiniApp 启动后端）并返回 1。
-  # os.chdir(app_dir) 并加入 sys.path，load_dotenv(dotenv_path=app/.env, override=False) 加载后端环境配置，设 os.environ['HOST_SERVER'] = f'http://127.0.0.1:{port}'。
-  # api_key 仅取自 os.environ.get('OPENALGO_API_KEY', '').strip()（绝不 import ApiKeys/decrypt_token 私解密钥库）；为空时 stderr 输出提示去 /apikey 取 key 填入 MCP env.OPENALGO_API_KEY，但不拦截退出——上游 mcpserver.py 仅检查 len(sys.argv) < 3，空串 argv[1] 可正常启动并由后端 /api/v1/* 返回原生 403 invalid apikey。
-  # 最终 sys.argv = [str(mcpserver_path), api_key, f'http://127.0.0.1:{port}'] 后 runpy.run_path(str(mcpserver_path), run_name='__main__') 原生运行 MCP stdio 服务。
+  # 校验 mcpserver_path 存在（缺失 stderr 写「OpenAlgo MCP 服务脚本不存在，请检查 MCP 配置路径。MCP server script not found; check the MCP configuration path.」并 return 1）。
+  # 端口候选依次取 read_runtime().get('port') 与 env_port()（.env FLASK_PORT），去重保留 1..65535 整数，逐一 probe(cand, timeout=3.0)（HTTP 200/503 且 JSON serviceId == 'openalgo'），取首个在线端口；全部不在线（不强求 runtime 文件存在、不回退固定 5000）stderr 写「OpenAlgo 后端未上线（runtime 端口与 .env FLASK_PORT 均未探活成功），请先打开 OpenAlgo MiniApp 待后端启动后再重连 MCP。OpenAlgo backend is offline; open the MiniApp and retry MCP connection.」并 return 1。
+  # 命中端口后 os.chdir(app_dir)、sys.path.insert(0, str(app_dir))，load_dotenv(dotenv_path=str(app_dir / '.env'), override=False)（不覆盖宿主 MCP env），设本进程 os.environ['HOST_SERVER'] = f'http://127.0.0.1:{port}'；不调 ensure_keys/align_host_env、不改写 app/.env。
+  # api_key 仅取自 (os.environ.get('OPENALGO_API_KEY') or '').strip()（绝不 import ApiKeys/decrypt_token 私解密钥库）；为空时 stderr 写中英文指引（先去 OpenAlgo /setup 建管理员并在 /apikey 生成 API Key，再填入 MCP 设置 JSON 的 mcpServers.openalgo.env.OPENALGO_API_KEY 后点击重连；英文 OPENALGO_API_KEY is empty; create a key on /apikey, set mcpServers.openalgo.env.OPENALGO_API_KEY and reconnect.）后 return 1。
+  # 三处返回码 1 均发生在 mcp.run 与 MCP initialize 握手之前，宿主原生进入 MCPServerStatus::Failed（不冒充 Connected），process.rs stderr_tail（2048 字节尾部缓冲）拼入 status_message，由 statusMessage 在 MCP 详情弹窗展示指引。
+  # api_key 非空时 sys.argv = [str(mcpserver_path), api_key, f'http://127.0.0.1:{port}']，runpy.run_path(str(mcpserver_path), run_name='__main__') 同进程运行原生 MCP stdio 服务（__main__ 分支 sys.exit(run_mcp(...))）。
   ```
 
 ### crates/seams/edge/assets/openalgo/openalgo_start.py :: free_port()
@@ -3797,13 +3794,22 @@
   # 用于防止 PID 复用或无关 Python 进程被误判为本实例 supervisor/child，finally CloseHandle。
   ```
 
-### crates/seams/edge/assets/openalgo/openalgo_start.py :: write_runtime(payload)
+### crates/seams/edge/assets/openalgo/openalgo_start.py :: terminate_pid(pid)
 - 归类：定制
-- 原生锚点：openalgo-runtime.json 原子合并写入契约（与 worker.js runtimeInfo、openalgo_stop.py 对应）
+- 原生锚点：pid_image_matches 镜像校验与 Win32 OpenProcess(PROCESS_TERMINATE=0x0001)/TerminateProcess
 - 注释草稿：
   ```python
-  # 先 read_runtime() 读取现有字典并 update(payload) 合并，写临时文件后 os.replace 原子替换 openalgo-runtime.json。
-  # 合并语义使 launch() 写入的 token/supervisor_pid/port/job_name 在 supervisor 后续补写 child_pid/status/instance_id 或 ready 时不丢失。
+  # 先经 pid_image_matches(pid)（STILL_ACTIVE 且镜像等于内置 python/python.exe）确认目标为本实例进程，再以 OpenProcess(0x0001, False, pid) 打开并 TerminateProcess(hproc, 1) 精确终止，最后 CloseHandle。
+  # 供 launch() 清理确认 stale（starting 超龄 150s、进程死僵未收敛）的 child_pid/supervisor_pid 使用，不误杀其它 Python 或 MCP 进程。
+  ```
+
+### crates/seams/edge/assets/openalgo/openalgo_start.py :: write_runtime(payload, token=None)
+- 归类：定制
+- 原生锚点：openalgo-runtime.json 按 pid 命名临时文件 + os.replace 原子写与实例 token 条件写契约
+- 注释草稿：
+  ```python
+  # token 非 None 时先 read_runtime()，仅当 cur.get('token') == token 才继续：merged = dict(cur) 合并 payload 后写 runtime_dir/openalgo-runtime.<pid>.json.tmp 并 os.replace 原子替换，返回 True；token 不匹配则直接返回 False（避免旧代实例覆盖新代状态）。
+  # token 为 None（仅 launch() 在 Popen 前写初始记录时调用）不 merge 旧文件，merged = dict(payload) 整包覆盖写后原子替换。
   ```
 
 ### crates/seams/edge/assets/openalgo/openalgo_start.py :: run_child(port)
@@ -3828,10 +3834,11 @@
 - 原生锚点：Windows Job Object（无 KILL_ON_JOB_CLOSE、按代命名）与 WaitForSingleObject 子进程句柄等待契约
 - 注释草稿：
   ```python
-  # 校验 job_full_name 以 Local\OpenLVPA.OpenAlgo. 开头后 CreateJobObjectW(None, job_full_name)（不设置 KILL_ON_JOB_CLOSE）；supervisor 自身不入 Job，仅把 --child <port> 子进程 AssignProcessToJobObject 入 Job（失败 terminate child 返回 1，走同一 finally）。
-  # 子进程起来后 write_runtime 合并写入 status='starting'、instance_id、child_pid、supervisor_pid、port、job_name、token（补全 launch 先写的记录）；120s 内每 0.5s healthy(port) 检查，就绪写 status='ready'（超过 120s 未就绪 stderr 如实提示后继续等子进程，不杀健康慢启动实例）。
-  # 不接收 host_pid、不 OpenProcess 宿主句柄、不启动 host 存活监控线程、不调用 WaitForMultipleObjects 监听宿主；只 WaitForSingleObject 等 child 子进程句柄退出。
-  # finally 仅当 read_runtime().get('token') == inst_token 时删除 runtime 文件（避免误删并发新一代实例状态），关闭 log_fh 与 CloseHandle(hjob)，绝不 TerminateJobObject 杀仍存活子进程。后端不随宿主或 MiniApp worker 退出自动停止，只由 openalgo_stop.py 显式停止。
+  # runtime 状态由 supervisor 单写者维护（launch 只在 Popen 前写初始记录，Popen 后不回写）。入口先 write_runtime({'supervisor_pid': os.getpid()}, token=inst_token) 把自身 PID 合并进同 token 记录；校验 job_full_name 以 Local\OpenLVPA.OpenAlgo. 开头后 CreateJobObjectW(None, job_full_name)（不设 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE）；supervisor 自身不入 Job，把 --child <port> 子进程 AssignProcessToJobObject 入 Job（失败 child.terminate() 返回 1）。
+  # Popen child 后构造 base_fields（instance_id、child_pid、supervisor_pid、port、job_name、token，started_at 沿用当前 runtime 同 token 的原 started_at 或当前时间），先条件写 {**base_fields, 'status': 'starting'}；120s（deadline = time.monotonic() + 120）内每 0.5s healthy(port) 检查：child 提前退出写 stderr OPENALGO_BACKEND_EXITED 并返回 1，healthy 通过写 status='ready' 后跳出。
+  # 120s 健康宽限超时仍未 ready：stderr 写 OPENALGO_BACKEND_HEALTH_TIMEOUT，若 child.poll() is None 则 child.kill() 并 child.wait(timeout=10)（只杀本代 child），keep_failed = write_runtime({**base_fields, 'status': 'failed'}, token=inst_token) 后 return 1（不再无限 WaitForSingleObject 空等假死子进程）。
+  # ready 后不接收 host_pid、不监听宿主/worker 句柄、不调 WaitForMultipleObjects，只 WaitForSingleObject(child._handle, INFINITE) 等本代 child 句柄退出并返回 0。
+  # finally：仅当 not keep_failed and read_runtime().get('token') == inst_token 时 unlink runtime 文件（failed 记录被保留供下次 launch 收敛；token 不符不删新代状态）；关闭 log_fh 与 CloseHandle(hjob)，绝不 TerminateJobObject。后端不随宿主或 MiniApp worker 退出自动停止，只由 openalgo_stop.py 显式停止。
   ```
 
 ### crates/seams/edge/assets/openalgo/openalgo_start.py :: launch()
@@ -3839,10 +3846,12 @@
 - 原生锚点：Windows 命名互斥锁 StartupMutex、openalgo-runtime.json 原子状态机与 /health/status serviceId 单实例复用契约
 - 注释草稿：
   ```python
-  # 持 base_job_name + '.StartupMutex'（WaitForSingleObject 30s，finally ReleaseMutex + CloseHandle）串行化启动判定，先 prepare_runtime() 并生成候选 [env_port(), read_runtime().port]（去重有效端口）。
-  # 第一优先级复用：任一候选 confirm_openalgo(cand, tries=3, timeout=3.0) 通过立即 align_host_env(cand) 并输出 {port, reused: true} 返回 0，绝不 run_stop 杀健康后端。
-  # 第二优先级等启动中实例：若 runtime status == 'starting' 且 supervisor_pid 或 child_pid 通过 pid_image_matches 存活（GetExitCodeProcess == 259 且镜像为内置 python/python.exe），轮询最多 120s 等 probe 通过（命中即 align_host_env 复用返回）；120s 超时仍未 ready 输出 {port, starting: true} 返回，不另起炉灶不换端口。
-  # 确需拉起时选首个 port_free(p) 或 probe(p) 的候选端口（仅候选被非 OpenAlgo 进程占用时 free_port() 分配新端口，重启沿用原端口）；生成 full_job_name 与 inst_token，Popen --supervise <port> <full_job_name> <inst_token>（_CREATE_NO_WINDOW）后一次性 write_runtime 原子写入完整 starting 字段（port、job_name、status='starting'、token、supervisor_pid、started_at；child_pid 由 supervisor 起来后合并补全），消除先写缺字段记录被并发误判的窗口。
+  # 持 base_job_name + '.StartupMutex'（WaitForSingleObject 30000ms，finally ReleaseMutex + CloseHandle）串行化启动判定，先 prepare_runtime() 并生成候选 [env_port(), read_runtime().port]（去重 1..65535 整数端口）。
+  # 第一优先级复用：任一候选 confirm_openalgo(cand, tries=3, timeout=3.0) 通过立即 align_host_env(cand) 并输出 {port: cand, reused: true} 返回 0，绝不 run_stop 杀健康后端。
+  # 第二优先级启动中分支：若 runtime status == 'starting' 且 cur_port 合法，计算 age = time.time() - started_at（非数值视为 inf）与 alive（supervisor_pid/child_pid 任一 pid_image_matches）；仅当 alive and age < 150 时轮询最多 max(1.0, 155.0 - age) 秒等 probe(cur_port, timeout=3.0)（命中 align_host_env 复用返回；两 PID 均不再存活则 break），超时/超龄不返回 {starting: true}，直接落入 stale 清理。
+  # stale 清理：重新 read_runtime() 后对其 child_pid、supervisor_pid 分别调 terminate_pid（内部 pid_image_matches 镜像校验后 TerminateProcess），若 cur.token 仍存在且 read_runtime().token 仍等于它则 unlink runtime 文件。
+  # 端口稳定选择：对 candidates 每端口最多 20 次 ×0.5s 等待 port_free(cand) or probe(cand, timeout=1.0)，全不可用才 free_port()（仅候选被非 OpenAlgo 进程持续占用才换口）；align_host_env(port) 后若 not port_free(port) 且 confirm_openalgo(port, tries=2, timeout=3.0) 通过则复用该并发实例返回 0。
+  # Popen 前先用 write_runtime（token=None 整包写）写初始 {'port': port, 'job_name': full_job_name, 'status': 'starting', 'token': inst_token, 'started_at': time.time()}（inst_token = secrets.token_hex(16)，full_job_name = f'{base_job_name}.{secrets.token_hex(8)}'），随后 Popen --supervise <port> <full_job_name> <inst_token>（stdout/stderr 追加到 logs/supervisor.log、_CREATE_NO_WINDOW）；Popen 后 launch 不再回写 runtime（由 supervisor 单写者按 token 条件合并补 supervisor_pid/child_pid/status），Popen 异常时仅当 runtime.token == inst_token 时 unlink 再 raise。
   ```
 
 ### crates/seams/edge/assets/openalgo/openalgo_stop.py :: base_job_name / k32

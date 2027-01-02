@@ -45,8 +45,8 @@ OpenLVPA 是**多 Agent 协同量化交易开源软件汉化整合包**（基于
 | 数据底座 | 掘金主连与普通合约历史带真实 `oi`；天勤 `delta` 采用实时盘口价差法在独立 WAL 库真实累积估算（标注估算来源、买卖量与成交量守恒、不伪造更早历史）；加密 1m 历史、OI 与按需逐笔 `aggTrades` 落 `app/db/history_1m/`（带磁盘空间闸、同源连续 OI；逐笔可经原生 `POST /api/v1/history` 传 `data_type: "aggTrades"` 读取；Binance 源故障时共享取数层回退 Bybit/OKX 公共端点，OI 历史整段切单一备源、不跨源差分、不补零） |
 | 四象与乾坤指标 | 内置原生自定义指标 `sixiang.js`（副图 `pane`）与 `qiankun.js`（主图 `onchart` 八色 K 线替换），固定常量参数、走原生 `POST /api/v1/history`，缺 `oi`/`delta` 置 `null` 不补零 |
 | OpenAlgo 内置 MiniApp | 释放至 `%APPDATA%\openbitfun\data\miniapps\openalgo`，自带托管 Python（`python/python.exe`）与自启后端（动态空闲端口），桌面与远控均经 `window.app` RPC 桥访问，外链经 `system.openExternal` 打开 |
-| 三语与热更新 | 种子 `locales.json` 为唯一词表（14,423 键，`zh-CN`/`zh-TW`/`en-US`），生成 `.miniapp-locales-data` 模块单份内联进 `ui.js`；壳层与业务展示位统一经宿主原生 `window.app.t` 查词，构建期 `miniappI18nPlugin`（AST 转换，不做运行期 DOM 替换）对 JSX 文本、原生白名单展示属性、白名单自定义组件 `label`/`placeholder` 及 `toast`/`alert` 首参字符串做展示位转换，根组件 `Host` 订阅 `onLocaleChange` 更新 `LocaleContext.Provider` 触发消费组件原地重渲染（Context 穿透 `memo`，不卸载重挂 `<App />`，保留路由与局部 state）；业务枚举与逻辑值不改写，10 个歧义词（如 `Open`/`Close`）及非白名单位置（如菜单对象 `label`、class `render`、模块顶层常量 JSX）保持英文；用户释放目录根不写入也不读取 `locales.json` |
-| 进程与黑窗防护 | 后端 `CREATE_NO_WINDOW` + Windows Job Object 随宿主回收，`openalgo_stop.py` 校验托管 Python 路径不误杀 MCP；MCP stdio 保持原生 `Stdio::piped()` 持续排空 stderr 防管道死锁 |
+| 三语与热更新 | 种子 `locales.json` 为唯一词表（14,472 键，`zh-CN`/`zh-TW`/`en-US`），生成 `.miniapp-locales-data` 模块单份内联进 `ui.js`；壳层与业务展示位统一经宿主原生 `window.app.t` 查词，构建期 `miniappI18nPlugin`（AST 转换，不做运行期 DOM 替换）对 JSX 文本、原生白名单展示属性、白名单自定义组件 `label`/`placeholder` 及 `toast`/`alert` 首参字符串做展示位转换，根组件 `Host` 经公开 `app.on('localeChange', cb)` 订阅更新 `<LocaleContext.Provider value={{ locale, t }}>` 触发消费组件原地重渲染（Context 穿透 `memo`，不卸载重挂 `<App />`，保留路由与局部 state）；业务枚举与逻辑值不改写，10 个歧义词（如 `Open`/`Close`）及非白名单位置（如菜单对象 `label`、class `render`、模块顶层常量 JSX）保持英文；用户释放目录根不写入也不读取 `locales.json` |
+| 进程与黑窗防护 | 后端 `CREATE_NO_WINDOW` + 按代命名 Job Object 供 `openalgo_stop.py` 显式停止清理（后端独立存续，不随宿主/worker 退出自动终止），`openalgo_stop.py` 校验托管 Python 路径不误杀 MCP；MCP stdio 保持原生 `Stdio::piped()` 持续排空 stderr 防管道死锁 |
 
 ## 快速开始（安装包用户）
 

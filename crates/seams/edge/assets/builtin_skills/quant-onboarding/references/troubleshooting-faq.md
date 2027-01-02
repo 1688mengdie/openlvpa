@@ -38,7 +38,7 @@
 
 ### 数据库锁定 `database is locked`
 
-1. 正常关闭 OpenAlgo MiniApp（让后端进程完整退出并关闭数据库句柄）。
+1. 先关闭 OpenAlgo MiniApp 标签页，再显式运行 `<MiniApp根>/python/python.exe <MiniApp根>/openalgo_stop.py`（仅关标签页不会停后端），让后端进程完整退出并关闭数据库句柄。
 2. 确认没有残留的后台 Python/行情子进程仍在写同一个库，再重新打开 MiniApp。
 3. 若反复锁库，检查是否有外部程序（如你自己用 `sqlite3` 开着写事务没关、云同步软件锁文件）占用了 `<MiniApp根>\app\db\*.db`。
 

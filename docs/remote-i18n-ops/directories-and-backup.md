@@ -258,7 +258,7 @@ Write-Output "备份完成：$Dest"
    }
    ```
 
-4. 重新启动桌面端并打开「空间」→ OpenAlgo 算法交易，宿主会从安装包资源重新释放一个全新的 MiniApp（自动生成新 `.env` 与 `openalgo.db`）。之后按 [首次运行](../getting-started/first-run-and-apikey.md) 重新 `/setup` 建号（自动生成平台 API Key）并配好券商，保持 MiniApp 后端处于运行状态；随后在 NSH 原生 MCP 设置界面重连 `openalgo` 即可。预置 MCP 配置的 `args`（`["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]`）不含端口或明文 Key，`openalgo_start.py` 的 `run_mcp` 每次启动都会重新读取 `openalgo-runtime.json` 的实际 `port` 并从数据库解密最新平台 API Key，无需手工改 MCP 配置里的 Key 或端口（若此前自定义改过 `args` 覆盖了预置模板，先恢复预置模板再重连）。
+4. 重新启动桌面端并打开「空间」→ OpenAlgo 算法交易，宿主会从安装包资源重新释放一个全新的 MiniApp（自动生成新 `.env` 与 `openalgo.db`）。之后按 [首次运行](../getting-started/first-run-and-apikey.md) 重新 `/setup` 建号（自动生成平台 API Key）并配好券商，保持 MiniApp 后端处于运行状态；随后在 NSH 原生 MCP 设置界面重连 `openalgo` 即可。预置 MCP 配置的 `args`（`["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]`）不含端口或 Key，但预置 `env.OPENALGO_API_KEY` 为 `""` 待填：重置数据库后原 Key 已失效，必须到新的 `/apikey` 页面复制新平台 API Key，填入 MCP 设置的 `mcpServers.openalgo.env.OPENALGO_API_KEY`（磁盘路径 `mcp_servers.mcpServers.openalgo.env.OPENALGO_API_KEY`）后再重连 `openalgo`；`openalgo_start.py` 的 `run_mcp` 每次启动会重新解析实际后端端口（runtime `port` 或 `.env` `FLASK_PORT`）并读取该 `env` 值（若此前自定义改过 `args` 覆盖了预置模板，先恢复预置模板再重连）。
 
 ## 常见问题与后续步骤
 

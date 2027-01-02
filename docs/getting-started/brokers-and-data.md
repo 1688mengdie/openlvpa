@@ -119,13 +119,13 @@ OpenLVPA 的券商与行情源统一走 OpenAlgo 原生机制：自建定制插�
    - `entry.tsx` 通过模块级 `bindActivateOnce` 单次注册宿主桥 `app.onActivate`，并监听窗口 `focus`/`visibilitychange`（≥30 秒节流，无 `setInterval` 轮询），切回 MiniApp 窗口即触发恢复函数 `resumeBrokerAfterReturn`；
    - 若 MiniApp 桥会话已经登录（`/auth/session-status` 返回已认证），直接调用 `syncBrokerSession()` 从 session 拉取 `api_key` 与券商信息更新 `useAuthStore`；
    - 若 MiniApp 桥会话尚未登录（`!authenticated`），界面弹出可关闭的轻提示引导用户点击「登录以同步」：在 MiniApp 内原生 `/login` 页用 OpenAlgo 用户名密码登录一次即可（上游 `blueprints/auth.py` `login()` 成功时会自动调用 `_try_resume_broker_session(username)` 从数据库把该用户的券商 token 恢复到 session）；
-   - 若已登录且处于待同步窗口内，前端会单次调用 `POST /auth/broker/resume` 把数据库 token 恢复到当前 session（该接口上游限流 `5/minute; 25/hour`：返回 `429` 时前端冷却 10 分钟不再自动重试，返回 `401` 也不循环重试），成功后刷新状态。
+   - 壳层回窗同步只做 `/auth/session-status` 检查与 `syncBrokerSession()`（或引导 `/login`），不自动调用 `POST /auth/broker/resume`；在 MiniApp `/broker` 原生页面内由上游前端自身流程同步会话。
 
 ### 4.3 远控（手机 App / 远端浏览器）下做外部 OAuth 的边界
 
 `system.openExternal` 在**运行当前界面客户端的设备本机**执行：桌面 WebView 下打开 `http://127.0.0.1:<port>/broker` 能直达桌面本机后端；但在手机上，`openExternal` 调起的是**手机自己的系统浏览器**，访问 `127.0.0.1` 指向手机自身而非桌面电脑，且外部 OAuth 回调若配 `127.0.0.1` 也回不到桌面。因此：
 
-- **推荐桌面完成 OAuth、远控恢复会话**：先在桌面 MiniApp 中按 4.2 节步骤完成系统浏览器 OAuth 授权（token 已写入同一后端数据库），再到手机端打开同一个 OpenAlgo MiniApp 触发窗口激活恢复（若提示则点「登录以同步」在 `/login` 登录一次），即可通过 `/auth/broker/resume` 或 `/login` 的 `_try_resume_broker_session` 拿到已入库 token。
+- **推荐桌面完成 OAuth、远控恢复会话**：先在桌面 MiniApp 中按 4.2 节步骤完成系统浏览器 OAuth 授权（token 已写入同一后端数据库），再到手机端打开同一个 OpenAlgo MiniApp 触发窗口激活恢复（若提示则点「登录以同步」在 `/login` 登录一次），即可通过 `/auth/session-status` + `syncBrokerSession()` 或在 MiniApp `/login` 的 `_try_resume_broker_session` 拿到已入库 token。
 - **需在手机端浏览器直接完成 OAuth 跳转的前提**：将后端监听地址（`app/.env` 的 `FLASK_HOST_IP`）与 `HOST_SERVER` 配成手机网络可达的局域网 IP 或域名（如 `http://192.168.1.50:<port>`），并确保券商侧登记的回调地址也使用该可达地址。`openalgo_start.py` `align_host_env(port)` 每次启动时会把 `HOST_SERVER` 端口修正为真实 `port` 但**保留非 loopback 的自定义 hostname**；若用户显式配置了非 loopback 且端口匹配的 `REDIRECT_URL` 会予以保留，否则由上游 `default_redirect_url(broker)` 按 `HOST_SERVER` 推导。仅 loopback 可达环境下代码不伪造远控 OAuth 闭环，可直接用桌面授权或站内账号密码/`saved_keys`/终端 token 直连方式。详细网络与安全纪律见 [远控与多端访问](../remote-i18n-ops/remote-access.md)。
 
 > **单会话与切换规则**：一个 OpenAlgo 实例同一时刻只维持**一个活跃券商会话**（凭据可保存多套）。切换到另一券商前，先停止相关实盘策略/自动化任务；切换失败时旧连接保持有效。登录后上游 `start_master_contract_for_login` 会在后台线程拉取合约表，下载进度只影响合约搜索与原生 `validate_symbol_exchange` 校验，不影响已建立的登录会话。

@@ -60,7 +60,7 @@
 - 把 Key 当交易密码对待：存进密码管理器或环境变量（如 `OPENALGO_API_KEY`）。
 - 绝不提交进 git、贴到公开 Issue/群聊/截图里，也不要写进给 AI 的公开提示词模板。
 - 怀疑泄露立即在 `/apikey` 点重新生成。**重新生成立即作废旧 Key，没有宽限期、也不支持一个用户同时挂多把有效 Key**。
-- 轮换后必须同步更新外部客户端与 Webhook、Python 策略、SDK 客户端、Excel 配置中的 Key。OpenBitFun 预置的 OpenAlgo MCP 无需改配置（`args` 为 `[<释放目录>/openalgo_start.py, "--mcp", "<释放目录>/app/mcp/mcpserver.py"]`，不含 Key），在原生 MCP 设置界面重连即可由 `run_mcp` 启动时自动从数据库读取最新 Key。验证顺序：先调只读接口，再在 Analyzer 模式测下单行为。
+- 轮换后必须同步更新外部客户端与 Webhook、Python 策略、SDK 客户端、Excel 配置中的 Key。OpenBitFun 预置的 OpenAlgo MCP `args` 为 `[<释放目录>/openalgo_start.py, "--mcp", "<释放目录>/app/mcp/mcpserver.py"]`（不含 Key），Key 由 `run_mcp` 从 MCP 配置 `env.OPENALGO_API_KEY` 读取；轮换后必须把新 Key 更新到 MCP 设置 JSON 的 `mcpServers.openalgo.env.OPENALGO_API_KEY`，再在原生 MCP 设置界面重连生效。验证顺序：先调只读接口，再在 Analyzer 模式测下单行为。
 
 ### 怎么用 Key 调接口
 

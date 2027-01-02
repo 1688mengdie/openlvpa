@@ -107,15 +107,15 @@ description: 调用 OpenAlgo 原生 MCP 工具查询行情、持仓量、资金�
 - 预置 stdio 形态（路径以实际释放落点为准）：
   - `command`：`<OpenAlgo MiniApp 释放根>/python/python.exe`
   - `args`：`["<OpenAlgo MiniApp 释放根>/openalgo_start.py", "--mcp", "<OpenAlgo MiniApp 释放根>/app/mcp/mcpserver.py"]`（第 1 项为包装器脚本，第 2 项为 `--mcp` 子命令，第 3 项为传给 `run_mcp` 的原生脚本路径）
-  - `env`：预置含 `OPENALGO_MCP_READ_ONLY`（默认 `"1"`）与 `OPENALGO_MCP_TOOLSETS`。
-  - 端口与 Key 读取：启动包装器 `openalgo_start.py` 的 `run_mcp` 每次启动时读取 `<OpenAlgo MiniApp 释放根>/openalgo-runtime.json` 中的 **`port`** 字段（不要编造 `proxy_port` 反向代理端口）并探活 `http://127.0.0.1:<port>/health/status`，从本地数据库解密平台 API Key，再在同进程内设置 `sys.argv = [mcpserver_path, api_key, "http://127.0.0.1:<port>"]` 通过 `runpy.run_path` 执行原生 `mcpserver.py`。原生 `mcpserver.py` 保持上游原文零补丁，只认 `sys.argv[1]`（API Key）与 `sys.argv[2]`（后端 base URL），不读 `API_KEY` 环境变量；`app.json` 的 `args` 与 `env` 中均无需填写明文 Key 或端口。释放根即用户配置目录 `data/miniapps/openalgo/`。
-- **改配置后必须在 NSH 原生 MCP 设置界面点击启动/重连（或开关一次 server）才生效**：MCP 子进程只在连接建立时读取环境变量与参数，改完 JSON 不重连不会生效；后端重启端口变化或轮换 Key 后，MCP 连接内 `base_url` 不自动刷新，同样需点重连。
-- 若工具列表为空或连接失败，依次正读排查：MiniApp 后端是否已启动并通过 `/health/status` 探活（`openalgo-runtime.json` 是否存在且记录端口在监听）、是否已完成 `/setup` 建号生成可解密的 API Key、`args` 是否保留 `openalgo_start.py --mcp` 包装器形态、toolsets 与只读开关是否组合出 0 工具、配置改后是否点了重连。
+  - `env`：预置含 `OPENALGO_API_KEY`（默认 `""` 待用户填入 `/apikey` 取得的 Key）、`OPENALGO_MCP_READ_ONLY`（默认 `"1"`）与 `OPENALGO_MCP_TOOLSETS`。
+  - 端口与 Key 读取：启动包装器 `openalgo_start.py` 的 `run_mcp` 每次启动时依次探活 `<OpenAlgo MiniApp 释放根>/openalgo-runtime.json` 中的 **`port`** 字段（不要编造 `proxy_port` 反向代理端口）与 `app/.env` 的 `FLASK_PORT` 对应 `/health/status`，取首个在线端口，并从环境变量 `OPENALGO_API_KEY` 读取平台 API Key，再在同进程内设置 `sys.argv = [mcpserver_path, api_key, "http://127.0.0.1:<port>"]` 通过 `runpy.run_path` 执行原生 `mcpserver.py`。原生 `mcpserver.py` 保持上游原文零补丁，只认 `sys.argv[1]`（API Key）与 `sys.argv[2]`（后端 base URL），不读 `API_KEY` 环境变量；Key 填在 `mcpServers.openalgo.env.OPENALGO_API_KEY`（不写进 `args`），端口由 `run_mcp` 自动解析无需填写。释放根即用户配置目录 `data/miniapps/openalgo/`。
+- **改配置后必须在 NSH 原生 MCP 设置界面点击启动/重连（或开关一次 server）才生效**：MCP 子进程只在连接建立时读取环境变量与参数，改完 JSON 不重连不会生效；后端重启端口变化后点重连即可刷新端口；轮换 Key 后须先把新 Key 更新进 `env.OPENALGO_API_KEY` 再点重连。
+- 若工具列表为空或连接失败，依次正读排查：MiniApp 后端是否已启动并通过 `/health/status` 探活、是否已完成 `/setup` 建号并在 `/apikey` 取得 API Key 且已填入 `env.OPENALGO_API_KEY`、`args` 是否保留 `openalgo_start.py --mcp` 包装器形态、toolsets 与只读开关是否组合出 0 工具、配置改后是否点了重连。
 
 ## 4. 缺 API Key 与鉴权失败处理
 
 - 首次使用 OpenAlgo 必须先在后端 Web 界面完成 `/setup` 创建管理员账户并设置密码（此时会自动生成平台 API Key 并加密存入 `app/db/openalgo.db`），也可在 `/apikey` 页面查看或重新生成 Key。
-- 预置模式下 `run_mcp` 自动从本地数据库解密读取 API Key，无需把 Key 填入 MCP 配置。若 `run_mcp` 在启动阶段提示未找到可用 API Key 并以退出码 1 结束，或 MCP 调用返回鉴权失败、401，**如实提示用户**：「尚未完成 `/setup` 建号、API Key 不可用或后端未在记录端口上线，请先打开 OpenAlgo MiniApp 完成 `/setup` 建号（必要时到 `/apikey` 生成 API Key）并在设置界面重连 `openalgo` MCP」。
+- 预置模式下 `run_mcp` 从 MCP 配置环境变量 `OPENALGO_API_KEY` 读取 API Key（预置 `""` 待用户填写，不自动从数据库解密）。若 `env.OPENALGO_API_KEY` 为空，`run_mcp` 会向 stderr 写中英文指引并以退出码 1 结束，宿主原生 MCP 状态显示为失败（`Failed`），`statusMessage` 中可看到 `/setup` 建号、`/apikey` 取 Key、填入 `mcpServers.openalgo.env.OPENALGO_API_KEY` 后重连的指引。若 MCP 调用返回鉴权失败、401，**如实提示用户**：「请在 `/apikey` 确认当前有效 Key（旧 Key 可能已被轮换失效）并核对 `mcpServers.openalgo.env.OPENALGO_API_KEY` 中填入的 Key 一致后重连 `openalgo` MCP」。
 - 严禁编造一个 Key、严禁伪造连接成功返回，也不要把 API Key 明文打印到无关日志或文档里。
 
 ## 5. 国内券商与加密数据源口径（缺数据不造假）

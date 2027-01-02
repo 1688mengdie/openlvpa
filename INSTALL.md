@@ -59,13 +59,13 @@ if ($actual -eq $expected) { "SHA256 OK" } else { throw "SHA256 mismatch" }
 3. **打开 OpenAlgo MiniApp**：在 NSH 主界面的 MiniApp 入口中点击 **OpenAlgo**。
    - 释放后的 `ui.js` 引导壳会自动运行 `python/python.exe openalgo_start.py` 启动 Flask-SocketIO 后端（`CREATE_NO_WINDOW` 无黑窗），监听 `127.0.0.1` 上的**操作系统分配动态空闲端口**（没有固定 18741 端口，也没有本地反向代理）。
    - 实时运行信息写在 MiniApp 根目录 `openalgo-runtime.json`：`instance_id`、`child_pid`、`supervisor_pid`、`port`、`job_name`。取端口只读 `port`。
-   - 页面关闭/停止 worker 或宿主退出时，后端由 `miniapp_worker_stop` → `openalgo_stop.py` 与 Job Object 回收（只终止该 MiniApp 自己的托管 `python/python.exe` 进程树，不强杀 MCP 或其他 Python 进程）。
+   - 页面关闭、JS worker 被池回收或退出宿主进程时，OpenAlgo 后端均继续独立运行（不自动回收），持续供托管策略与 MCP 使用。需要停止后端时，先关闭 OpenAlgo MiniApp 标签页，再显式运行 `<MiniApp根>\python\python.exe <MiniApp根>\openalgo_stop.py`（按本代命名 Job 与镜像校验只终止该 MiniApp 自己的托管 `python/python.exe` 进程树，不强杀 MCP 或其他 Python 进程；Job 不设 `KILL_ON_JOB_CLOSE`）。
 4. **创建管理员与获取 API Key**：
    - 在 OpenAlgo 界面路由中打开 **`/setup`**，设置管理员用户名与密码并登录（上游路由 `App.tsx` 中的 `/setup`）。
    - 登录后打开 **`/apikey`** 创建/复制 API Key。此 Key 用于 OpenAlgo 原生接口鉴权与 MCP 配置，**只保存在本地，勿泄露给他人**。
    - 数据库文件：`<MiniApp根>\app\db\openalgo.db`（由 `app\.env` 的 `DATABASE_URL = 'sqlite:///db/openalgo.db'` 与后端 cwd `app/` 决定）。
    - 密钥文件：`<MiniApp根>\app\.env`（首次启动自动生成 `APP_KEY`、`API_KEY_PEPPER`、`FERNET_SALT` 等）。**`app/.env` 与 `app/db/openalgo.db` 必须配对备份**，手工修改 `API_KEY_PEPPER` 或 `FERNET_SALT` 会导致库内加密的券商凭据与 API Key 无法解密。代码中不存在 `data/.env` 镜像或自动迁移到 `data/openalgo.db` 的机制。
-5. **切换三语**：在 NSH 原生「设置 → 语言」中切换 **简体中文（zh-CN）/ 繁体中文（zh-TW）/ English（en-US）**。宿主通过 `onLocaleChange` 实时通知 MiniApp，MiniApp 壳层入口直接导入由种子 `locales.json`（14,423 键，含 `zh-CN`/`zh-TW`/`en-US`）生成的 `.miniapp-locales-data` 词表对象并内联进单文件 `ui.js`，壳层文案经原生 `window.app.t(ROWS[key], key)` 查词（回退顺序：当前 locale 精确命中 → `zh*` 回退 `zh-CN` → `en-US` → `zh-CN` → 词表行首值 → fallback key），根组件 `Host` 用一次 `useEffect` 订阅 `window.app.onLocaleChange` 更新 state 触发壳层原地重渲染（不重启后端；用户释放目录根不写入也不读取 `locales.json`）。多语同步覆盖壳层（文档/免责声明入口与状态横幅等）与已接入构建期展示位转换的业务文案（组件内 `JSXText`、白名单展示属性及 `toast`/`alert` 提示首参），经 `LocaleContext` 原地重渲染生效；`'BUY'`/`'LIMIT'` 等业务枚举与取值代码不改写，10 个歧义词（如 `Open`/`Close`）及菜单对象 `label`、模块顶层常量 JSX、class `render` 等非白名单位置保持英文原文。界面使用原生窗口最小化/最大化按钮，无悬浮控制窗。
+5. **切换三语**：在 NSH 原生「设置 → 语言」中切换 **简体中文（zh-CN）/ 繁体中文（zh-TW）/ English（en-US）**。宿主通过 `localeChange` 事件实时通知 MiniApp，MiniApp 壳层入口直接导入由种子 `locales.json`（14,472 键，含 `zh-CN`/`zh-TW`/`en-US`）生成的 `.miniapp-locales-data` 词表对象并内联进单文件 `ui.js`，壳层文案经原生 `window.app.t(ROWS[key], key)` 查词（回退顺序：当前 locale 精确命中 → `zh*` 回退 `zh-CN` → `en-US` → `zh-CN` → 词表行首值 → fallback key），根组件 `Host` 用一次 `useEffect` 以 `window.app.on('localeChange', cb)` 订阅、`window.app.off('localeChange', cb)` 退订，更新 state 并经 `<LocaleContext.Provider value={{ locale, t }}>` 触发原地重渲染（不重启后端；用户释放目录根不写入也不读取 `locales.json`）。多语同步覆盖壳层（文档/免责声明入口与状态横幅等）与已接入构建期展示位转换的业务文案（组件内 `JSXText`、展示属性、对象展示键 getter 及 `toast`/`alert` 提示首参等），经 `LocaleContext` 原地重渲染生效；`'BUY'`/`'LIMIT'` 等业务枚举与取值代码不改写，歧义词（如 `Open`/`Close`）与模块顶层常量 JSX、class `render` 等非转换位置保持英文原文。界面使用原生窗口最小化/最大化按钮，无悬浮控制窗。
 
 ## 四、选择券商与数据源接入
 
@@ -141,7 +141,7 @@ pnpm run desktop:dev
 
 ## 八、常见问题速查
 
-- **MCP 连接失败或修改配置不生效**：预置 `command` 为 `<MiniApp根>/python/python.exe`，预置 `args` 为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]`（第 1 项为启动包装器脚本，第 2 项为 `--mcp` 子命令，第 3 项为传给 `run_mcp` 的原生脚本路径，不是 base URL）。`run_mcp` 启动时读取 `openalgo-runtime.json` 的 `port` 探活后端、从数据库解密平台 API Key，再在同进程内以 `sys.argv = [mcpserver_path, api_key, "http://127.0.0.1:<port>"]` 执行未修改的原生 `mcpserver.py`（重启后端端口会变，需重连 MCP 刷新）。外部修改 `%APPDATA%\openbitfun\config\app.json` 不会自动启动新 MCP 子进程，需在 NSH MCP 设置界面卡片点启动/重连或经界面 JSON 视图保存。详见 [docs/agent/openalgo-mcp.md](docs/agent/openalgo-mcp.md)。
+- **MCP 连接失败或修改配置不生效**：预置 `command` 为 `<MiniApp根>/python/python.exe`，预置 `args` 为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]`（第 1 项为启动包装器脚本，第 2 项为 `--mcp` 子命令，第 3 项为传给 `run_mcp` 的原生脚本路径，不是 base URL）。`run_mcp` 启动时按候选顺序探活 `openalgo-runtime.json` 的 `port` 与 `.env` `FLASK_PORT` 解析后端端口，并从 `env.OPENALGO_API_KEY` 读取平台 API Key（预置为 `""` 待填；为空或后端未上线时退出码 1 进入原生 `Failed` 并在详情弹窗 `statusMessage` 显示指引，不查库解密），再在同进程内以 `sys.argv = [mcpserver_path, api_key, "http://127.0.0.1:<port>"]` 执行未修改的原生 `mcpserver.py`（重启后端端口变化后重连即可刷新；轮换 Key 后需先更新该 `env` 值再重连）。外部修改 `%APPDATA%\openbitfun\config\app.json` 不会自动启动新 MCP 子进程，需在 NSH MCP 设置界面卡片点启动/重连或经界面 JSON 视图保存。详见 [docs/agent/openalgo-mcp.md](docs/agent/openalgo-mcp.md)。
 - **调度时间差 2.5 小时**：OpenAlgo 的 Python 策略与 OpenScript 调度硬编码使用 IST（`Asia/Kolkata`，UTC+5:30），比北京时间（UTC+8）晚 2.5 小时且不可配置。例如北京时间 09:00 对应页面填写 `06:30`。
 - **升级后自写策略消失**：`app/strategies/`（含 `scripts/`、`openscript/`）、`strategy_configs.json` 均在 `openalgo_user_path` 保护范围内，且 `openalgo_sync_tree` 不删除目标目录多余文件，正常重释放不会删除它们。丢失通常源于手工误删、外部清理或整目录重置（删除整个 MiniApp 落点），可从外部备份恢复；内置 `sixiang.js` 与 `qiankun.js` 会在每次重释放时被内置新版覆写。
 

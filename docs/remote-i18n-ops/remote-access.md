@@ -83,7 +83,7 @@ OpenAlgo 原生界面里有官方论坛、GitHub 仓库等外部链接；OpenLVP
 3. 回到 MiniApp 窗口后，会话同步由 `entry.tsx` 的 `bindActivateOnce`（监听宿主桥 `app.onActivate`）加窗口 `focus`/`visibilitychange`（≥30 秒节流，无后台 `setInterval` 轮询）触发 `resumeBrokerAfterReturn`：
    - 先 `GET /auth/session-status`：worker session 已登录则直接 `syncBrokerSession()` 更新 `useAuthStore`；
    - 若 worker session 未登录（`!authenticated`），**不盲目调用 `resume`**（避免触发接口限流），而是弹出可关闭轻提示，引导用户点击「登录以同步」在 MiniApp 内 `/login` 原生登录一次（上游 `blueprints/auth.py` `login()` 成功时会自动调用 `_try_resume_broker_session(username)` 把数据库中的券商 token 恢复到 session）；
-   - 已认证且在待同步窗口内，单次调用 `POST /auth/broker/resume`（上游限流 `5/minute; 25/hour`；遇 `429` 冷却 10 分钟不自动重试，遇 `401` 不循环重试），成功后 `syncBrokerSession()` 刷新前端状态。
+   - 已认证但未绑定券商时，轻提示可在 MiniApp 内 `/broker` 页面或重新 `/login`（上游登录链 `_try_resume_broker_session`）完成同步；壳层不再自动 POST `/auth/broker/resume`、不维护 `externalLoginPending`。
 
 **`system.openExternal` 的客户端执行位置决定了 loopback 可达性**：
 
@@ -92,7 +92,7 @@ OpenAlgo 原生界面里有官方论坛、GitHub 仓库等外部链接；OpenLVP
 
 因此在远控端做外部 OAuth 有两种可行方式：
 
-- **方式 A（推荐，免改网络配置，在宿主本机浏览器完成 OAuth 回调）**：外部券商 OAuth 回调（`blueprints/brlogin.py`）要求回调落在券商后台登记且后端可达的地址，并校验发起浏览器 session 中的 `"user"` 与 pending nonce。原生桥没有 `isRemote` 字段，`system.openExternal` 在远控下只会在控制端本机打开 `http://127.0.0.1:<port>/broker`，因此**不要**在远控手机/远端电脑浏览器里强点该链接走 OAuth（那会指向控制端自身 loopback）。正确操作：在**运行后端的宿主 Windows 电脑**上打开 OpenAlgo MiniApp 点券商登录（或直接在宿主本机默认浏览器访问 `http://127.0.0.1:<port>/broker`），由 `system.openExternal` 调起的宿主本机系统浏览器完成 OpenAlgo 登录、券商授权与 `127.0.0.1` OAuth 回调，券商 token 加密入库；随后回到手机/远端 MiniApp 界面点一次窗口或切回前台触发 `resumeBrokerAfterReturn`（若提示「登录以同步」则在 MiniApp `/login` 登录一次），由 `/auth/broker/resume` 或 `/login` 原生链自动把已入库的券商 token 同步到当前远控会话。代码保留 `openNativeBrokerEntry` 经 `openExternal` 打开 `baseUrl + '/broker'` 与回窗自动同步的既有安全闭环，不伪造跨机跳转、不搬运 session cookie。
+- **方式 A（推荐，免改网络配置，在宿主本机浏览器完成 OAuth 回调）**：外部券商 OAuth 回调（`blueprints/brlogin.py`）要求回调落在券商后台登记且后端可达的地址，并校验发起浏览器 session 中的 `"user"` 与 pending nonce。原生桥没有 `isRemote` 字段，`system.openExternal` 在远控下只会在控制端本机打开 `http://127.0.0.1:<port>/broker`，因此**不要**在远控手机/远端电脑浏览器里强点该链接走 OAuth（那会指向控制端自身 loopback）。正确操作：在**运行后端的宿主 Windows 电脑**上打开 OpenAlgo MiniApp 点券商登录（或直接在宿主本机默认浏览器访问 `http://127.0.0.1:<port>/broker`），由 `system.openExternal` 调起的宿主本机系统浏览器完成 OpenAlgo 登录、券商授权与 `127.0.0.1` OAuth 回调，券商 token 加密入库；随后回到手机/远端 MiniApp 界面点一次窗口或切回前台触发 `resumeBrokerAfterReturn`（若提示「登录以同步」则在 MiniApp `/login` 登录一次），由 `resumeBrokerAfterReturn` 检查 `/auth/session-status` 并调 `syncBrokerSession()`（或在 MiniApp 内 `/login` 登录，触发上游原生 `_try_resume_broker_session`）把已入库的券商 token 同步到当前会话，也可在 MiniApp 内路由跳 `/broker` 进入原生券商页；壳层不自动 POST `/auth/broker/resume`、不通过 `openExternal` 打开 loopback 地址，不伪造跨机跳转、不搬运 session cookie。
 - **方式 B（需要在手机端直接走通 OAuth 跳转）**：让后端与回调地址都对手机网络可达——把 OpenAlgo 后端监听地址（`.env` 的 `FLASK_HOST_IP`，注意防火墙放行）和 `app/.env` 的 `HOST_SERVER` 配置为手机可达的局域网 IP 或域名（例如 `http://192.168.x.x:<port>`；修改 `app/.env` 后重启 OpenAlgo 后端生效，`align_host_env(port)` 在后端启动时会原子写回修正端口并保留非 loopback 的自定义 hostname（若显式设置 `REDIRECT_URL`，须为非 loopback 且端口与真实 `port` 匹配才会保留，否则由 `default_redirect_url(broker)` 按 `HOST_SERVER` 推导）。同时确保券商后台登记的回调 URL 与该可达地址一致，并从**能访问该局域网地址的那一侧系统浏览器**完成 OpenAlgo 登录与券商授权。切勿把未加反向代理鉴权与 HTTPS 的后端端口直接暴露到公网。
 
 若当前环境仅具备 loopback 可达条件，建议直接使用不依赖外部浏览器跳转的站内直连券商方式（如 `cngm` 本机终端 token、`cntqsdk` 已保存账号密码、5 个免 key 公共源），同样完整可用。更多券商登录细节见 [券商与数据源说明](../getting-started/brokers-and-data.md)。

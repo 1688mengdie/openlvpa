@@ -60,7 +60,7 @@
 - [ ] 所有 Markdown 相对链接指向真实存在的文件（含 `docs/INDEX.md`、`getting-started/`、`agent/`、`strategy/`、`remote-i18n-ops/`、`releasing/` 与根目录治理文件）。
 - [ ] 文档所写命令、路径、端口、配置键、工具数与代码一致，特别核对：
   - 真实数据库为 `app/db/openalgo.db`，1m 库在 `app/db/history_1m/`，密钥文件在 `app/.env`（**没有** `data/.env` 镜像）；
-  - `openalgo-runtime.json` 记录真实 `port` 字段（**无 `proxy_port`**）；MCP `args` 为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]` 3 项，端口与平台 API Key 由 `run_mcp` 每次启动动态解析；
+  - `openalgo-runtime.json` 记录真实 `port` 字段（**无 `proxy_port`**）；MCP `args` 为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]` 3 项，端口由 `run_mcp` 每次启动动态解析，平台 API Key 由用户在 `env.OPENALGO_API_KEY` 填入 `/apikey` 取得的 Key；
   - MCP 工具集共 5 个 toolset（`orders`、`account`、`marketdata`、`utility`、`research`），未开只读时 51 个工具、开 `OPENALGO_MCP_READ_ONLY=1` 时 37 个只读工具（工具数以实际源码枚举复核为准）；
   - 已清除旧私有 HTTP 服务、已拆除的 `/api/v1/orderflow` 旁路、写死的 `18741` 端口与 `proxy_port` 旧描述。
 - [ ] 安装包未 Authenticode 签名、更新检查仍指上游 OpenBitFun 更新源等已知边界已在 README / 发行说明中如实写明，未把计划写成已支持。
@@ -131,10 +131,10 @@ New-Item -ItemType Directory -Force $env:OPENBITFUN_USER_ROOT, $env:OPENBITFUN_H
 - [ ] **三语切换**：在原生语言设置中依次切换 `zh-CN`（简中）、`zh-TW`（繁中）、`en-US`（英文），OpenAlgo MiniApp 词表随之切换且无残留旧键。
 - [ ] **OpenAlgo MiniApp 自启与 `/setup` 建号**：在隔离用户根 `$env:OPENBITFUN_USER_ROOT\data\miniapps\openalgo\` 下释放新版 MiniApp；MiniApp 自启后端（Flask-SocketIO 监听 OS 动态空闲端口，`openalgo-runtime.json` 记录实际 `port`）；在 `/setup` 创建隔离测试管理员账户并登录，在 `/apikey` 生成测试 API Key；确认界面无悬浮「启动/停止后端」控制窗、右上角用原生窗口按钮。
 - [ ] **数据源/券商登录**：至少用一类不依赖本机既有会话的数据源/模拟账号完成登录与合约搜索（如公共源 `cnquotes`/`cnhistory` 或测试用加密源拉取真实 K 线；若测天勤使用独立模拟账号，不抢占实盘会话）。
-- [ ] **MCP stdio 连接与只读拉数**：确认 `mcp_servers.mcpServers.openalgo` 预置生效（`command` 指向该隔离 MiniApp 的 `python/python.exe`，`args` 为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]` 3 项，端口（读 `openalgo-runtime.json`）与平台 API Key（从 `app/db/openalgo.db` 解密）由 `openalgo_start.py` `run_mcp` 每次启动动态解析并同进程拉起未修改的原生 `mcpserver.py`，预置 `OPENALGO_MCP_READ_ONLY=1`）。先打开 MiniApp 让后端自启并在 `/setup`、`/apikey` 建号取 Key，再到 MCP 设置界面点重连；`tools/list` 返回 37 个只读工具，调用 `get_quote` 等只读工具拉到真实返回（缺数据如实返回空/错误而非伪造）。
+- [ ] **MCP stdio 连接与只读拉数**：确认 `mcp_servers.mcpServers.openalgo` 预置生效（`command` 指向该隔离 MiniApp 的 `python/python.exe`，`args` 为 `["<MiniApp根>/openalgo_start.py", "--mcp", "<MiniApp根>/app/mcp/mcpserver.py"]` 3 项，端口由 `openalgo_start.py` `run_mcp` 从 `openalgo-runtime.json` 与 `.env` `FLASK_PORT` 候选探活解析，平台 API Key 从 `env.OPENALGO_API_KEY` 读取——预置该项为 `""`，缺 Key 时退出码 1 进入原生 `Failed` 并在 `statusMessage` 显示指引——同进程拉起未修改的原生 `mcpserver.py`，预置 `OPENALGO_MCP_READ_ONLY=1`）。先打开 MiniApp 让后端自启并在 `/setup`、`/apikey` 建号取 Key，把 Key 填入 `mcpServers.openalgo.env.OPENALGO_API_KEY` 后再到 MCP 设置界面点重连；`tools/list` 返回 37 个只读工具，调用 `get_quote` 等只读工具拉到真实返回（缺数据如实返回空/错误而非伪造）。
 - [ ] **多 Agent 会话调用 MCP**：在非极简模式会话下，按军团角色派发单级别量价时空分析子任务，子 Agent 经 MCP 拉取行情/OI/delta 并只做单级别分析、不给直接买卖信号，跨级别收敛由汇总角色完成；开启 Analyzer 模拟模式后由人工确认完成一次模拟下单并查单核仓。
 - [ ] **桌面与远控桥路径与外链**：核对前端 `entry.tsx` 将回环请求转 `window.app.call('http')` 交 `worker.js` 代连本机回环后端的桥代码路径生效，不直连远端浏览器自身的 `127.0.0.1`；界面官方论坛/GitHub/「完整源码 (AGPL-3.0)」等外链通过原生 `system.openExternal` 能力正常打开浏览器。
-- [ ] **正常退出与无残留**：通过正常退出应用（而非只关 MiniApp 标签页）关闭隔离 NSH；在任务管理器或 PowerShell 中确认该隔离目录下的 `openbitfun-desktop.exe`、`openbitfun-nsh.exe` 与 MiniApp `python.exe` 整棵进程树均已退出，无孤儿进程、无残留黑色控制台窗口。
+- [ ] **正常退出与后端显式停止**：先确认退出 NSH 宿主不会自动杀后端（设计事实）；随后在关闭 MiniApp 标签页后显式运行 `<MiniApp根>/python/python.exe <MiniApp根>/openalgo_stop.py`，在任务管理器或 PowerShell 中确认 `openbitfun-desktop.exe`、`openbitfun-nsh.exe` 以及该释放目录下的 MiniApp `python.exe`（supervisor 与 child）整棵进程树均已退出、无孤儿进程与无框黑控制台残留；独立的 MCP stdio 进程归宿主 MCP 管理器管理。
 
 ### 4. 验收后清理
 
