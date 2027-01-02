@@ -7,7 +7,14 @@ import { LocaleContext } from 'virtual:openalgo-i18n';
 const w = globalThis as any;
 const BASE = 'http://127.0.0.1/';
 const call = (m: string, p: any = {}) => w.app.call(m, p || {});
-const t = (key: string): string => w.app?.t ? w.app.t((ROWS as Record<string, Record<string, string>>)[key], key) : key;
+const t = (key: string, values?: Array<string | number>): string => {
+  const row = (ROWS as Record<string, Record<string, string>>)[key];
+  const text = w.app?.t ? w.app.t(row, key) : (row?.['en-US'] ?? key);
+  if (!values) return text;
+  let out = text;
+  for (let i = 0; i < values.length; i++) out = out.split('{' + i + '}').join(String(values[i]));
+  return out;
+};
 let nextStreamId = 0;
 const allocStreamId = () => 's' + Date.now().toString(36) + '-' + (++nextStreamId);
 const _origFetch = w.fetch.bind(w);

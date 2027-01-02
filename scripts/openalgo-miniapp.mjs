@@ -6,16 +6,15 @@ import { run } from './target-dir.mjs';
 
 const I18N_VIRTUAL_ID = 'virtual:openalgo-i18n';
 const I18N_RESOLVED_ID = '\0openalgo-i18n';
-const I18N_AMBIGUOUS_SKIP = new Set(['Open', 'Close', 'Day', 'Week', 'Month', 'Year', 'High', 'Low', 'Change', 'Exit']);
-const NATIVE_DISPLAY_ATTRS = new Set(['title', 'placeholder', 'aria-label', 'alt', 'label']);
-const CUSTOM_LABEL_TAGS = new Set([
-  'KV', 'Pair', 'Fig', 'SideRow', 'SortableHead', 'RowField', 'ClientFact', 'Row', 'TipRow', 'Choice',
-  'ValueRow', 'TimeField', 'ErrorFact', 'Segmented', 'SwitchField', 'MetricCell', 'StripCell', 'SettingField',
-  'ToggleRow', 'KeyFigure', 'SpeedBand', 'RevealList', 'SignalPayload', 'Caret', 'Action', 'Count', 'RowPnl',
-  'InlineText', 'CardSection', 'ToolGroup', 'ActionButton', 'PageRow', 'DepthSide', 'SliderRow', 'TabButton',
-  'QuoteSide', 'SettingRow', 'JsonPane', 'RejectLine', 'LegendToggle',
+const I18N_DISPLAY_ATTRS = new Set([
+  'label', 'title', 'aria-label', 'placeholder', 'description', 'hint', 'note', 'meta',
+  'caption', 'heading', 'alt', 'text', 'noun', 'footnote', 'sub',
 ]);
-const CUSTOM_PLACEHOLDER_TAGS = new Set(['Input', 'SelectValue', 'Textarea', 'CommandInput', 'StrikeSelect']);
+const I18N_OBJECT_LABEL_KEYS = new Set([
+  'label', 'title', 'description', 'subtitle', 'caption', 'heading',
+  'hint', 'placeholder', 'sub', 'tooltip', 'footnote',
+]);
+const I18N_BUSINESS_TEXT = new Set(['BUY', 'SELL', 'LIMIT', 'MARKET', 'NRML', 'MIS', 'CNC', 'BO', 'CO', 'CE', 'PE']);
 const AST_IGNORE_KEYS = new Set(['loc', 'start', 'end', 'range', 'extra', 'leadingComments', 'trailingComments', 'innerComments', 'comments', 'tokens']);
 
 function loadFrontendParser(frontend) {
@@ -37,7 +36,9 @@ function isComponentFunction(node, parent) {
     if (parent?.type === 'ExportDefaultDeclaration') return true;
     if (parent?.type === 'CallExpression') {
       const callee = parent.callee;
-      const name = callee?.type === 'Identifier' ? callee.name : (callee?.type === 'MemberExpression' && !callee.computed ? callee.property?.name : '');
+      const name = callee?.type === 'Identifier'
+        ? callee.name
+        : (callee?.type === 'MemberExpression' && !callee.computed ? callee.property?.name : '');
       if (name === 'memo' || name === 'forwardRef') return true;
     }
   }
@@ -55,25 +56,52 @@ function ownerComponent(stack) {
   return null;
 }
 
-function makeKeyNormalizer(ROWS) {
-  const norm = (s) => s.replace(/\s+/g, ' ').trim();
-  const eligible = (raw) => {
-    const key = norm(raw);
-    if (key.length < 2 || key.length > 120 || !/[A-Za-z]/.test(key)) return null;
-    if (I18N_AMBIGUOUS_SKIP.has(key) || !Object.prototype.hasOwnProperty.call(ROWS, key)) return null;
-    if (/^(https?:\/\/|mailto:|www\.)/i.test(key)) return null;
-    if (/^[#@\\]/.test(key) || /^\.[a-z]/i.test(key) || /^\/(?! )/.test(key)) return null;
-    if (/^[a-z][a-z0-9]*$/.test(key) || /^[a-z0-9]+([_-][a-z0-9]+)+$/.test(key)) return null;
-    if (/\{\{/.test(key)) return null;
-    if (/\.(tsx?|jsx?|py|js|json|csv|exe|toml|md|env|zip|sh|bat|ps1|mjs|cjs|yml|yaml|sql|db|log|css|html|xml)(?:\b|$)/i.test(key)) return null;
-    return key;
-  };
-  return { norm, eligible };
+function isInsideClassBody(stack) {
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const t = stack[i].node.type;
+    if (t === 'ClassBody' || t === 'ClassMethod' || t === 'ClassProperty') return true;
+  }
+  return false;
 }
 
-function displayI18nReplacements(code, ROWS, parser) {
+function makeKeyNormalizer(ROWS) {
+  const norm = (s) => s.replace(/\s+/g, ' ').trim();
+  const cleanShape = (key) => {
+    if (key.length < 2 || key.length > 300 || !/[A-Za-z]/.test(key)) return false;
+    if (!Object.prototype.hasOwnProperty.call(ROWS, key)) return false;
+    if (I18N_BUSINESS_TEXT.has(key)) return false;
+    if (/^(https?:\/\/|mailto:|www\.)/i.test(key)) return false;
+    if (/^[#@\\]/.test(key) || /^\.[a-z]/i.test(key) || /^\/(?! )/.test(key)) return false;
+    if (/^[a-z][a-z0-9]*$/.test(key) || /^[a-z0-9]+([_-][a-z0-9]+)+$/.test(key)) return false;
+    if (key.includes('{{')) return false;
+    if (/\.(tsx?|jsx?|py|js|json|csv|exe|toml|md|env|zip|sh|bat|ps1|mjs|cjs|yml|yaml|sql|db|log|css|html|xml)(?:\b|$)/i.test(key)) return false;
+    return true;
+  };
+  const allowedByContext = (key, ctx = {}) => {
+    const fieldLabel = (ctx.kind === 'attr' || ctx.kind === 'object') && ctx.name === 'label';
+    if (key === 'Open' || key === 'Close') return fieldLabel || (key === 'Open' && ctx.kind === 'jsx' && ctx.tag === 'SelectItem');
+    if (key.startsWith('Close ') && key.includes('{')) return fieldLabel;
+    if (key === 'Change' && ctx.kind === 'jsx') return !['button', 'Button', 'a', 'Link'].includes(ctx.tag || '');
+    return true;
+  };
+  const eligible = (raw, ctx) => {
+    const key = norm(raw);
+    return cleanShape(key) && allowedByContext(key, ctx) ? key : null;
+  };
+  const templateKey = (node) => {
+    let key = '';
+    node.quasis.forEach((q, i) => {
+      key += q.value.cooked;
+      if (i < node.expressions.length) key += `{${i}}`;
+    });
+    return norm(key);
+  };
+  return { norm, cleanShape, allowedByContext, eligible, templateKey };
+}
+
+export function displayI18nReplacements(code, ROWS, parser, isTSX = true) {
   const ast = parser.parse(code, { sourceType: 'module', plugins: ['jsx', 'typescript'], errorRecovery: false });
-  const { eligible } = makeKeyNormalizer(ROWS);
+  const { norm, cleanShape, allowedByContext, eligible, templateKey } = makeKeyNormalizer(ROWS);
   const identNames = new Set();
   const visitIds = (node) => {
     if (!node || typeof node.type !== 'string') return;
@@ -87,6 +115,21 @@ function displayI18nReplacements(code, ROWS, parser) {
   };
   visitIds(ast.program);
 
+  const comparedLiterals = new Set();
+  const collectCompared = (node) => {
+    if (!node || typeof node.type !== 'string') return;
+    if (node.type === 'BinaryExpression' && ['===', '!==', '==', '!='].includes(node.operator)) {
+      for (const side of [node.left, node.right]) if (side?.type === 'StringLiteral') comparedLiterals.add(norm(side.value));
+    }
+    for (const k of Object.keys(node)) {
+      if (AST_IGNORE_KEYS.has(k)) continue;
+      const v = node[k];
+      if (Array.isArray(v)) for (const item of v) collectCompared(item);
+      else if (v && typeof v.type === 'string') collectCompared(v);
+    }
+  };
+  collectCompared(ast.program);
+
   const uniqueName = (base) => {
     let name = base;
     while (identNames.has(name)) name += '_';
@@ -95,10 +138,12 @@ function displayI18nReplacements(code, ROWS, parser) {
   };
   const tAlias = uniqueName('__oaT');
   const useTAlias = uniqueName('__oaUseT');
+  const plainTAlias = uniqueName('__oaPlainT');
 
   const edits = [];
   const components = new Set();
-  const stats = { jsxText: 0, nativeAttr: 0, customAttr: 0, toast: 0, skippedAmbiguous: {} };
+  let usesPlainT = false;
+  const stats = { jsxText: 0, attr: 0, objectProp: 0, template: 0, jsxExpr: 0, toast: 0, ambiguousKept: 0 };
   const usedKeys = new Set();
   let lastImportEnd = 0;
   for (const stmt of ast.program.body) if (stmt.type === 'ImportDeclaration') lastImportEnd = stmt.end;
@@ -109,80 +154,151 @@ function displayI18nReplacements(code, ROWS, parser) {
     return true;
   };
 
-  const attrString = (attr) => {
-    const v = attr.value;
-    if (!v) return null;
-    if (v.type === 'StringLiteral') return { value: v.value, start: v.start, end: v.end, wrap: true };
-    if (v.type === 'JSXExpressionContainer' && v.expression?.type === 'StringLiteral') {
-      return { value: v.expression.value, start: v.expression.start, end: v.expression.end, wrap: false };
+  const slice = (n) => code.slice(n.start, n.end);
+
+  const renderExpr = (node, ctx, fnName) => {
+    if (!node) return null;
+    if (node.type === 'StringLiteral') {
+      if (ctx.kind === 'object' && comparedLiterals.has(norm(node.value))) return null;
+      const key = eligible(node.value, ctx);
+      if (!key) return null;
+      return { text: `${fnName}(${JSON.stringify(key)})`, keys: [key], templates: 0 };
+    }
+    if (node.type === 'TemplateLiteral' && node.expressions.length > 0) {
+      const key = templateKey(node);
+      if (!cleanShape(key) || !allowedByContext(key, ctx)) return null;
+      if (ctx.kind === 'object' && comparedLiterals.has(key)) return null;
+      const args = node.expressions.map((e) => {
+        const raw = slice(e);
+        return /^[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*$/.test(raw) ? raw : `(${raw})`;
+      }).join(', ');
+      return { text: `${fnName}(${JSON.stringify(key)}, [${args}])`, keys: [key], templates: 1 };
+    }
+    if (node.type === 'ConditionalExpression') {
+      const cons = renderExpr(node.consequent, ctx, fnName);
+      const alt = renderExpr(node.alternate, ctx, fnName);
+      if (!cons && !alt) return null;
+      const consText = cons ? `(${cons.text})` : `(${slice(node.consequent)})`;
+      const altText = alt ? `(${alt.text})` : `(${slice(node.alternate)})`;
+      return {
+        text: `(${slice(node.test)}) ? ${consText} : ${altText}`,
+        keys: [...(cons?.keys || []), ...(alt?.keys || [])],
+        templates: (cons?.templates || 0) + (alt?.templates || 0),
+      };
+    }
+    if (node.type === 'LogicalExpression' && ['||', '??', '&&'].includes(node.operator)) {
+      const right = renderExpr(node.right, ctx, fnName);
+      if (!right) return null;
+      return {
+        text: `((${slice(node.left)}) ${node.operator} (${right.text}))`,
+        keys: right.keys,
+        templates: right.templates,
+      };
     }
     return null;
+  };
+
+  const recordResult = (res, comp) => {
+    for (const key of res.keys) usedKeys.add(key);
+    if (comp) components.add(comp);
+    else usesPlainT = true;
+    stats.template += res.templates;
+  };
+
+  const enclosingTag = (stack) => {
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const n = stack[i].node;
+      if (n.type === 'JSXElement' && n.openingElement.name?.type === 'JSXIdentifier') return n.openingElement.name.name;
+    }
+    return '';
   };
 
   const walk = (node, parent, stack) => {
     if (!node || typeof node.type !== 'string') return;
     const nextStack = [...stack, { node, parent }];
-    if (node.type === 'JSXText') {
-      const normText = node.value.replace(/\s+/g, ' ').trim();
-      if (I18N_AMBIGUOUS_SKIP.has(normText)) stats.skippedAmbiguous[normText] = (stats.skippedAmbiguous[normText] || 0) + 1;
-      const key = eligible(node.value);
-      if (key) {
+
+    if (isTSX && node.type === 'JSXText') {
+      const tag = parent?.type === 'JSXElement' && parent.openingElement.name?.type === 'JSXIdentifier' ? parent.openingElement.name.name : '';
+      const key = eligible(node.value, { kind: 'jsx', tag });
+      if (!key) {
+        const nt = norm(node.value);
+        if (['Open', 'Close', 'Change'].includes(nt)) stats.ambiguousKept++;
+      } else if (!isInsideClassBody(nextStack)) {
         const comp = ownerComponent(nextStack);
-        if (comp) {
-          const raw = code.slice(node.start, node.end);
-          const lead = /^[ \t]+/.test(raw) ? ' ' : '';
-          const tail = /[ \t]$/.test(raw) ? ' ' : '';
-          if (pushEdit(node.start, node.end, `${lead}{${tAlias}(${JSON.stringify(key)})}${tail}`)) {
-            components.add(comp);
-            usedKeys.add(key);
-            stats.jsxText++;
+        const fn = comp ? tAlias : plainTAlias;
+        const raw = slice(node);
+        const lead = /^[ \t]+/.test(raw) ? ' ' : '';
+        const tail = /[ \t]$/.test(raw) ? ' ' : '';
+        if (pushEdit(node.start, node.end, `${lead}{${fn}(${JSON.stringify(key)})}${tail}`)) {
+          recordResult({ keys: [key], templates: 0 }, comp);
+          stats.jsxText++;
+        }
+      }
+    } else if (isTSX && node.type === 'JSXOpeningElement') {
+      const tagNode = node.name;
+      const tag = tagNode?.type === 'JSXIdentifier' ? tagNode.name : '';
+      const hasValueAttr = node.attributes.some((a) => a.type === 'JSXAttribute' && a.name?.name === 'value');
+      if (!(tag === 'option' && !hasValueAttr) && !isInsideClassBody(nextStack)) {
+        for (const attr of node.attributes) {
+          if (attr.type !== 'JSXAttribute' || attr.name?.type !== 'JSXIdentifier') continue;
+          const an = attr.name.name;
+          if (!I18N_DISPLAY_ATTRS.has(an) || !attr.value) continue;
+          const comp = ownerComponent(nextStack);
+          const fn = comp ? tAlias : plainTAlias;
+          const ctx = { kind: 'attr', name: an, tag };
+          if (attr.value.type === 'StringLiteral') {
+            const key = eligible(attr.value.value, ctx);
+            if (key && pushEdit(attr.value.start, attr.value.end, `{${fn}(${JSON.stringify(key)})}`)) {
+              recordResult({ keys: [key], templates: 0 }, comp);
+              stats.attr++;
+            }
+          } else if (attr.value.type === 'JSXExpressionContainer' && attr.value.expression.type !== 'JSXEmptyExpression') {
+            const expr = attr.value.expression;
+            const res = renderExpr(expr, ctx, fn);
+            if (res && pushEdit(expr.start, expr.end, res.text)) {
+              recordResult(res, comp);
+              stats.attr++;
+            }
           }
         }
       }
-    } else if (node.type === 'JSXOpeningElement' && node.name?.type === 'JSXIdentifier') {
-      const tag = node.name.name;
-      const isNative = /^[a-z]/.test(tag) && !tag.includes('-');
-      const hasValueAttr = node.attributes.some((a) => a.type === 'JSXAttribute' && a.name?.name === 'value');
-      for (const attr of node.attributes) {
-        if (attr.type !== 'JSXAttribute' || attr.name?.type !== 'JSXIdentifier') continue;
-        const an = attr.name.name;
-        let kind = null;
-        if (isNative && NATIVE_DISPLAY_ATTRS.has(an)) kind = 'nativeAttr';
-        else if (!isNative && an === 'label' && CUSTOM_LABEL_TAGS.has(tag)) kind = 'customAttr';
-        else if (!isNative && an === 'placeholder' && CUSTOM_PLACEHOLDER_TAGS.has(tag)) kind = 'customAttr';
-        if (!kind || (tag === 'option' && !hasValueAttr)) continue;
-        const rawAttr = attrString(attr);
-        if (!rawAttr) continue;
-        const normText = rawAttr.value.replace(/\s+/g, ' ').trim();
-        if (I18N_AMBIGUOUS_SKIP.has(normText)) stats.skippedAmbiguous[normText] = (stats.skippedAmbiguous[normText] || 0) + 1;
-        const key = eligible(rawAttr.value);
-        if (!key) continue;
-        const comp = ownerComponent(nextStack);
-        if (!comp) continue;
-        const expr = `${tAlias}(${JSON.stringify(key)})`;
-        if (pushEdit(rawAttr.start, rawAttr.end, rawAttr.wrap ? `{${expr}}` : expr)) {
-          components.add(comp);
-          usedKeys.add(key);
-          stats[kind]++;
+    } else if (isTSX && node.type === 'JSXExpressionContainer' && parent?.type !== 'JSXAttribute' && node.expression.type !== 'JSXEmptyExpression' && !isInsideClassBody(nextStack)) {
+      const tag = enclosingTag(stack);
+      const ctx = { kind: 'jsx', tag };
+      const comp = ownerComponent(nextStack);
+      const fn = comp ? tAlias : plainTAlias;
+      const res = renderExpr(node.expression, ctx, fn);
+      if (res && pushEdit(node.expression.start, node.expression.end, res.text)) {
+        recordResult(res, comp);
+        stats.jsxExpr++;
+      }
+    } else if (node.type === 'ObjectProperty' && parent?.type === 'ObjectExpression' && !node.computed) {
+      const prop = node.key?.type === 'Identifier' ? node.key.name : (node.key?.type === 'StringLiteral' ? node.key.value : null);
+      if (I18N_OBJECT_LABEL_KEYS.has(prop)) {
+        const res = renderExpr(node.value, { kind: 'object', name: prop }, plainTAlias);
+        if (res) {
+          const getter = `get ${slice(node.key)}() { return ${res.text}; }`;
+          if (pushEdit(node.start, node.end, getter)) {
+            recordResult(res, null);
+            stats.objectProp++;
+          }
         }
       }
     } else if (node.type === 'CallExpression' && node.arguments[0]?.type === 'StringLiteral') {
       const c = node.callee;
-      let isToast = false;
-      if (c?.type === 'MemberExpression' && !c.computed && c.object?.type === 'Identifier' && c.object.name === 'toast' && ['success', 'error', 'info', 'warning'].includes(c.property?.name)) isToast = true;
-      if (c?.type === 'Identifier' && c.name === 'alert') isToast = true;
-      if (c?.type === 'MemberExpression' && !c.computed && c.object?.name === 'window' && c.property?.name === 'alert') isToast = true;
+      const isToast = (c?.type === 'MemberExpression' && !c.computed && c.object?.type === 'Identifier' && c.object.name === 'toast' && ['success', 'error', 'info', 'warning'].includes(c.property?.name))
+        || (c?.type === 'Identifier' && c.name === 'alert')
+        || (c?.type === 'MemberExpression' && !c.computed && c.object?.type === 'Identifier' && c.object.name === 'window' && c.property?.name === 'alert');
       if (isToast) {
         const arg = node.arguments[0];
-        const key = eligible(arg.value);
-        if (key && pushEdit(arg.start, arg.end, `${tAlias}(${JSON.stringify(key)})`)) {
-          const comp = ownerComponent(nextStack);
-          if (comp) components.add(comp);
-          usedKeys.add(key);
+        const key = eligible(arg.value, { kind: 'toast' });
+        if (key && pushEdit(arg.start, arg.end, `${plainTAlias}(${JSON.stringify(key)})`)) {
+          recordResult({ keys: [key], templates: 0 }, null);
           stats.toast++;
         }
       }
     }
+
     for (const k of Object.keys(node)) {
       if (AST_IGNORE_KEYS.has(k)) continue;
       const v = node[k];
@@ -192,18 +308,23 @@ function displayI18nReplacements(code, ROWS, parser) {
   };
   walk(ast.program, null, []);
 
-  if (!edits.length) return { code, changed: false, stats: { jsxText: 0, nativeAttr: 0, customAttr: 0, toast: 0, skippedAmbiguous: stats.skippedAmbiguous }, usedKeys, tAlias };
+  if (!edits.length) {
+    return { code, changed: false, stats, usedKeys, tAlias: plainTAlias, componentCount: 0 };
+  }
 
   for (const comp of components) {
     if (comp.body.type === 'BlockStatement') {
-      edits.push({ start: comp.body.start + 1, end: comp.body.start + 1, text: `const ${tAlias} = ${useTAlias}();` });
+      pushEdit(comp.body.start + 1, comp.body.start + 1, `\nconst ${tAlias} = ${useTAlias}();`);
     } else {
-      edits.push({ start: comp.body.start, end: comp.body.start, text: `{ const ${tAlias} = ${useTAlias}(); return ` });
-      edits.push({ start: comp.body.end, end: comp.body.end, text: `; }` });
+      pushEdit(comp.body.start, comp.body.start, `{ const ${tAlias} = ${useTAlias}(); return (`);
+      pushEdit(comp.body.end, comp.body.end, `); }`);
     }
   }
-  const importText = `\nimport { t as ${tAlias}, useT as ${useTAlias} } from ${JSON.stringify(I18N_VIRTUAL_ID)};\n`;
-  edits.push({ start: lastImportEnd, end: lastImportEnd, text: importText });
+  const importNames = [
+    ...(usesPlainT || !components.size ? [`t as ${plainTAlias}`] : []),
+    ...(components.size ? [`useT as ${useTAlias}`] : []),
+  ].join(', ');
+  pushEdit(lastImportEnd, lastImportEnd, `\nimport { ${importNames} } from ${JSON.stringify(I18N_VIRTUAL_ID)};\n`);
 
   edits.sort((a, b) => b.start - a.start || b.end - a.end);
   let out = code;
@@ -231,14 +352,19 @@ export function miniappI18nPlugin(frontendDir, i18nDataPath, onFileTransform) {
         "import { createContext, useContext } from 'react';",
         `import ROWS from ${JSON.stringify(localesImportPath)};`,
         "export const LocaleContext = createContext(globalThis.app?.locale || '');",
-        "export const t = (key) => (globalThis.app?.t ? globalThis.app.t(ROWS[key], key) : key);",
+        "export const t = (key, values) => {",
+        "  const table = ROWS[key];",
+        "  let out = globalThis.app?.t ? globalThis.app.t(table, key) : (table?.['en-US'] ?? key);",
+        "  if (values) for (let i = 0; i < values.length; i++) out = out.split('{' + i + '}').join(String(values[i]));",
+        "  return out;",
+        "};",
         'export const useT = () => { useContext(LocaleContext); return t; };',
       ].join('\n');
     },
     transform(code, id) {
       const clean = id.split('?')[0].replace(/\\/g, '/');
-      if (!clean.startsWith(srcPrefix) || !clean.endsWith('.tsx') || /\.(test|spec|bench)\.tsx$/.test(clean)) return null;
-      const result = displayI18nReplacements(code, ROWS, parser);
+      if (!clean.startsWith(srcPrefix) || !/\.tsx?$/.test(clean) || /\.(test|spec|bench)\.tsx?$/.test(clean)) return null;
+      const result = displayI18nReplacements(code, ROWS, parser, clean.endsWith('.tsx'));
       if (!result.changed) return null;
       onFileTransform?.(clean, result);
       return result.code;
