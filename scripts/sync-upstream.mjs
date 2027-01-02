@@ -139,11 +139,11 @@ export async function cloneSource(project, at, environment = process.env) {
         await runGit([
           ...GIT_NET_ARGS, 'clone', '--depth', '1', '--single-branch',
           ...(project.branch ? ['--branch', project.branch] : []), url, at,
-        ], { environment, timeoutMs: 90_000 });
+        ], { environment, timeoutMs: 900_000 });
         if (await checkedHead(at, environment) !== expected) {
           await runGit([
             ...GIT_NET_ARGS, '-C', at, 'fetch', '--depth', '1', url, expected,
-          ], { environment, timeoutMs: 60_000 });
+          ], { environment, timeoutMs: 600_000 });
           await runGit(['-C', at, 'checkout', '--detach', expected], { environment, timeoutMs: 30_000 });
         }
         const head = await checkedHead(at, environment);
