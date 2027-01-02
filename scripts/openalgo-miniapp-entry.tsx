@@ -11,9 +11,10 @@ const t = (key: string, values?: Array<string | number>): string => {
   const row = (ROWS as Record<string, Record<string, string>>)[key];
   const text = w.app?.t ? w.app.t(row, key) : (row?.['en-US'] ?? key);
   if (!values) return text;
-  let out = text;
-  for (let i = 0; i < values.length; i++) out = out.split('{' + i + '}').join(String(values[i]));
-  return out;
+  return text.replace(/\{(\d+)\}/g, (m: string, d: string) => {
+    const i = Number(d);
+    return i < values.length ? String(values[i]) : m;
+  });
 };
 let nextStreamId = 0;
 const allocStreamId = () => 's' + Date.now().toString(36) + '-' + (++nextStreamId);
